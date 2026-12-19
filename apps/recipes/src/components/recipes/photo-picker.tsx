@@ -5,11 +5,12 @@ import {
   type ImagePickerOptions,
 } from 'expo-image-picker';
 import { useState } from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { FieldError } from '@/components/recipes/form-field';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { Button, ButtonText } from '@/components/ui/button';
+import { ThemedIonicons } from '@/components/themed-icon';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { VStack } from '@/components/ui/vstack';
@@ -32,6 +33,7 @@ const CAN_TAKE_PHOTO = Platform.OS !== 'web';
 export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
   const [pickerError, setPickerError] = useState<string | undefined>();
   const form = es.recipeForm;
+  const hasPhoto = uri !== '';
 
   async function pick(launch: typeof launchImageLibraryAsync) {
     setPickerError(undefined);
@@ -60,13 +62,25 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
     }
   }
 
-  const hasPhoto = uri !== '';
-
   return (
-    <VStack space="md">
-      <Heading size="lg">{form.photo}</Heading>
-      <RecipePhoto uri={uri} label={form.photoPreview} />
-      <HStack space="md" className="flex-wrap">
+    <VStack space="md" className="overflow-hidden rounded-xl border border-border bg-card">
+      <Heading size="lg" className="px-4 pt-4">
+        {form.photo}
+      </Heading>
+      {hasPhoto ? (
+        <RecipePhoto uri={uri} label={form.photoPreview} />
+      ) : (
+        <View className="mx-4 aspect-[4/3] items-center justify-center rounded-lg border border-dashed border-border bg-muted">
+          <ThemedIonicons
+            name="camera-outline"
+            size={40}
+            colorClassName="accent-muted-foreground"
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          />
+        </View>
+      )}
+      <HStack space="md" className="flex-wrap px-4 pb-4">
         {CAN_TAKE_PHOTO ? (
           <Button variant="outline" className="min-h-11" onPress={() => void takePhoto()}>
             <ButtonText>{form.takePhoto}</ButtonText>
@@ -92,7 +106,11 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
           </Button>
         ) : null}
       </HStack>
-      <FieldError message={pickerError} />
+      {pickerError === undefined ? null : (
+        <View className="px-4 pb-4">
+          <FieldError message={pickerError} />
+        </View>
+      )}
     </VStack>
   );
 }

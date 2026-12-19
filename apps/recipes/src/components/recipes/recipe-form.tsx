@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ScrollView, type ScrollViewInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { IngredientRow } from '@/components/recipes/ingredient-row';
 import { PhotoPicker } from '@/components/recipes/photo-picker';
+import { ServingsStepper } from '@/components/recipes/servings-stepper';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
+import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
 import { removeAt, replaceAt } from '@/lib/list-edit';
+import { parseServingsParam } from '@/lib/servings';
 import { keepPhoto, releasePickedPhoto, removePhoto } from '@/lib/photo-storage';
 import {
   emptyIngredient,
@@ -56,6 +60,7 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
   const stepKeys = useRowKeys(initialDraft.steps.length);
   const form = es.recipeForm;
   const scrollView = useRef<ScrollViewInstance>(null);
+  const insets = useSafeAreaInsets();
 
   function update(changes: Partial<RecipeDraft>) {
     setDraft((current) => ({ ...current, ...changes }));
@@ -120,161 +125,175 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
   }
 
   return (
-    <ScrollView
-      ref={scrollView}
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       className="flex-1 bg-background"
-      contentContainerClassName="gap-6 p-6"
-      keyboardShouldPersistTaps="handled"
     >
-      <VStack space="md">
-        <FormField
-          label={form.title}
-          value={draft.title}
-          placeholder={form.titlePlaceholder}
-          error={errors.fields.title}
-          onChangeText={(title) => update({ title })}
-        />
-        <FormField
-          label={form.description}
-          value={draft.description}
-          multiline
-          onChangeText={(description) => update({ description })}
-        />
-        <HStack space="md">
-          <FormField
-            className="flex-1"
-            label={form.cuisine}
-            value={draft.cuisine}
-            placeholder={form.cuisinePlaceholder}
-            onChangeText={(cuisine) => update({ cuisine })}
-          />
-          <FormField
-            className="flex-1"
-            label={form.course}
-            value={draft.course}
-            placeholder={form.coursePlaceholder}
-            onChangeText={(course) => update({ course })}
-          />
-        </HStack>
-        <FormField
-          label={form.baseServings}
-          value={draft.baseServings}
-          hint={form.baseServingsHint}
-          keyboardType="number-pad"
-          error={errors.fields.baseServings}
-          onChangeText={(baseServings) => update({ baseServings })}
-        />
-        <HStack space="md">
-          <FormField
-            className="flex-1"
-            label={form.prepMinutes}
-            value={draft.prepMinutes}
-            keyboardType="number-pad"
-            error={errors.fields.prepMinutes}
-            onChangeText={(prepMinutes) => update({ prepMinutes })}
-          />
-          <FormField
-            className="flex-1"
-            label={form.cookMinutes}
-            value={draft.cookMinutes}
-            keyboardType="number-pad"
-            error={errors.fields.cookMinutes}
-            onChangeText={(cookMinutes) => update({ cookMinutes })}
-          />
-        </HStack>
-        <FormField
-          label={form.sourceUrl}
-          value={draft.sourceUrl}
-          keyboardType="url"
-          error={errors.fields.sourceUrl}
-          onChangeText={(sourceUrl) => update({ sourceUrl })}
-        />
-      </VStack>
-
-      <PhotoPicker
-        uri={draft.photoUri}
-        onChange={(photoUri) => {
-          releasePickedPhoto(draft.photoUri);
-          setPhotoError(undefined);
-          update({ photoUri });
-        }}
-      />
-
-      <VStack space="md">
-        <Heading size="lg">{form.ingredients}</Heading>
-        {draft.ingredients.map((row, index) => (
-          <IngredientRow
-            key={ingredientKeys.keys[index]}
-            row={row}
-            position={index + 1}
-            error={errors.ingredients[index]}
-            onChange={(next) => update({ ingredients: replaceAt(draft.ingredients, index, next) })}
-            onRemove={() => {
-              ingredientKeys.remove(index);
-              update({ ingredients: removeAt(draft.ingredients, index, emptyIngredient) });
-            }}
-          />
-        ))}
-        <Button
-          variant="outline"
-          className="min-h-11 self-start"
-          onPress={() => {
-            ingredientKeys.add();
-            update({ ingredients: [...draft.ingredients, emptyIngredient] });
+      <ScrollView
+        ref={scrollView}
+        className="flex-1"
+        contentContainerClassName="mx-auto w-full max-w-3xl gap-4 p-4"
+        keyboardShouldPersistTaps="handled"
+      >
+        <PhotoPicker
+          uri={draft.photoUri}
+          onChange={(photoUri) => {
+            releasePickedPhoto(draft.photoUri);
+            setPhotoError(undefined);
+            update({ photoUri });
           }}
-        >
-          <ButtonText>{form.addIngredient}</ButtonText>
-        </Button>
-      </VStack>
+        />
 
-      <VStack space="md">
-        <Heading size="lg">{form.steps}</Heading>
-        {draft.steps.map((step, index) => (
-          <HStack key={stepKeys.keys[index]} space="sm" className="items-end">
+        <VStack space="md" className="gap-4 rounded-xl border border-border bg-card p-4">
+          <Heading size="lg">{form.details}</Heading>
+          <FormField
+            label={form.title}
+            value={draft.title}
+            placeholder={form.titlePlaceholder}
+            error={errors.fields.title}
+            onChangeText={(title) => update({ title })}
+          />
+          <FormField
+            label={form.description}
+            value={draft.description}
+            multiline
+            onChangeText={(description) => update({ description })}
+          />
+          <HStack space="md">
             <FormField
               className="flex-1"
-              label={form.stepLabel(index + 1)}
-              value={step}
-              multiline
-              onChangeText={(text) => update({ steps: replaceAt(draft.steps, index, text) })}
+              label={form.cuisine}
+              value={draft.cuisine}
+              placeholder={form.cuisinePlaceholder}
+              onChangeText={(cuisine) => update({ cuisine })}
             />
-            <Button
-              variant="ghost"
-              size="sm"
-              className="min-h-11"
-              accessibilityLabel={form.removeStep(index + 1)}
-              onPress={() => {
-                stepKeys.remove(index);
-                update({ steps: removeAt(draft.steps, index, '') });
-              }}
-            >
-              <ButtonText>{form.remove}</ButtonText>
-            </Button>
+            <FormField
+              className="flex-1"
+              label={form.course}
+              value={draft.course}
+              placeholder={form.coursePlaceholder}
+              onChangeText={(course) => update({ course })}
+            />
           </HStack>
-        ))}
-        <Button
-          variant="outline"
-          className="min-h-11 self-start"
-          onPress={() => {
-            stepKeys.add();
-            update({ steps: [...draft.steps, ''] });
-          }}
-        >
-          <ButtonText>{form.addStep}</ButtonText>
-        </Button>
-      </VStack>
+          <VStack space="xs">
+            <ServingsStepper
+              label={form.baseServings}
+              servings={parseServingsParam(draft.baseServings, 4)}
+              onChange={(servings) => update({ baseServings: String(servings) })}
+            />
+            <Text size="sm" className="text-muted-foreground">
+              {form.baseServingsHint}
+            </Text>
+          </VStack>
+          <HStack space="md">
+            <FormField
+              className="flex-1"
+              label={form.prepMinutes}
+              value={draft.prepMinutes}
+              keyboardType="number-pad"
+              error={errors.fields.prepMinutes}
+              onChangeText={(prepMinutes) => update({ prepMinutes })}
+            />
+            <FormField
+              className="flex-1"
+              label={form.cookMinutes}
+              value={draft.cookMinutes}
+              keyboardType="number-pad"
+              error={errors.fields.cookMinutes}
+              onChangeText={(cookMinutes) => update({ cookMinutes })}
+            />
+          </HStack>
+          <FormField
+            label={form.sourceUrl}
+            value={draft.sourceUrl}
+            keyboardType="url"
+            error={errors.fields.sourceUrl}
+            onChangeText={(sourceUrl) => update({ sourceUrl })}
+          />
+        </VStack>
 
-      <VStack space="sm">
+        <VStack space="md" className="gap-4 rounded-xl border border-border bg-card p-4">
+          <Heading size="lg">{form.ingredients}</Heading>
+          {draft.ingredients.map((row, index) => (
+            <IngredientRow
+              key={ingredientKeys.keys[index]}
+              row={row}
+              position={index + 1}
+              error={errors.ingredients[index]}
+              onChange={(next) =>
+                update({ ingredients: replaceAt(draft.ingredients, index, next) })
+              }
+              onRemove={() => {
+                ingredientKeys.remove(index);
+                update({ ingredients: removeAt(draft.ingredients, index, emptyIngredient) });
+              }}
+            />
+          ))}
+          <Button
+            variant="outline"
+            className="min-h-11 self-start"
+            onPress={() => {
+              ingredientKeys.add();
+              update({ ingredients: [...draft.ingredients, emptyIngredient] });
+            }}
+          >
+            <ButtonText>{form.addIngredient}</ButtonText>
+          </Button>
+        </VStack>
+
+        <VStack space="md" className="gap-4 rounded-xl border border-border bg-card p-4">
+          <Heading size="lg">{form.steps}</Heading>
+          {draft.steps.map((step, index) => (
+            <HStack key={stepKeys.keys[index]} space="sm" className="items-end">
+              <FormField
+                className="flex-1"
+                label={form.stepLabel(index + 1)}
+                value={step}
+                multiline
+                onChangeText={(text) => update({ steps: replaceAt(draft.steps, index, text) })}
+              />
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-11"
+                accessibilityLabel={form.removeStep(index + 1)}
+                onPress={() => {
+                  stepKeys.remove(index);
+                  update({ steps: removeAt(draft.steps, index, '') });
+                }}
+              >
+                <ButtonText>{form.remove}</ButtonText>
+              </Button>
+            </HStack>
+          ))}
+          <Button
+            variant="outline"
+            className="min-h-11 self-start"
+            onPress={() => {
+              stepKeys.add();
+              update({ steps: [...draft.steps, ''] });
+            }}
+          >
+            <ButtonText>{form.addStep}</ButtonText>
+          </Button>
+        </VStack>
+      </ScrollView>
+      {/* Fixed, so saving is always one tap away however long the recipe is. */}
+      <VStack
+        space="sm"
+        className="border-t border-border bg-card px-4 pt-3"
+        style={{ paddingBottom: Math.max(insets.bottom, 12) }}
+      >
         <FieldError message={showErrors ? form.fixErrors : photoError} />
-        <HStack space="md" className="justify-end">
-          <Button variant="outline" className="min-h-11" isDisabled={saving} onPress={cancel}>
+        <HStack space="md">
+          <Button variant="outline" className="min-h-12" isDisabled={saving} onPress={cancel}>
             <ButtonText>{form.cancel}</ButtonText>
           </Button>
-          <Button className="min-h-11" isDisabled={saving} onPress={() => void save()}>
+          <Button className="min-h-12 flex-1" isDisabled={saving} onPress={() => void save()}>
             <ButtonText>{saving ? form.saving : form.save}</ButtonText>
           </Button>
         </HStack>
       </VStack>
-    </ScrollView>
+    </KeyboardAvoidingView>
   );
 }

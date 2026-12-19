@@ -9,11 +9,17 @@ import { MAX_SERVINGS, MIN_SERVINGS, stepServings } from '@/lib/servings';
 
 type ServingsStepperProps = Readonly<{
   servings: number;
+  /** Defaults to "Porciones"; the recipe form says what the number stands for. */
+  label?: string;
   onChange: (servings: number) => void;
 }>;
 
 /** "Porciones" selector: − and + buttons around the current number of servings. */
-export function ServingsStepper({ servings, onChange }: ServingsStepperProps) {
+export function ServingsStepper({
+  servings,
+  label = es.recipeDetail.servings,
+  onChange,
+}: ServingsStepperProps) {
   function change(step: number) {
     const next = stepServings(servings, step);
     onChange(next);
@@ -31,7 +37,7 @@ export function ServingsStepper({ servings, onChange }: ServingsStepperProps) {
           accessibilityElementsHidden
           importantForAccessibility="no"
         />
-        <Text bold>{es.recipeDetail.servings}</Text>
+        <Text bold>{label}</Text>
       </HStack>
       <HStack space="xs" className="items-center">
         <Button
