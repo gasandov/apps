@@ -7,7 +7,7 @@ import {
   removeExtraItem,
   setItemChecked,
 } from '../grocery';
-import { addDish, removeDish, updateDish } from '../menus';
+import { addDish, removeDish, setMealOut, updateDish } from '../menus';
 import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
 import { pastaInput, testDeps } from './helpers';
 
@@ -30,7 +30,14 @@ function setup() {
     }),
     deps,
   );
-  const dish = { weekStart: WEEK, day: 0, meal: 'lunch' as const, course: 'main', servings: 4 };
+  const dish = {
+    weekStart: WEEK,
+    day: 0,
+    meal: 'lunch' as const,
+    course: 'main',
+    servings: 4,
+    days: 1,
+  };
   return { store, deps, pastaId, salsaId, dish };
 }
 
@@ -41,6 +48,7 @@ function list(store: AppStore, weekStart = WEEK) {
     recipeIngredients: store.getTable('recipeIngredients'),
     ingredients: store.getTable('ingredients'),
     groceryItems: store.getTable('groceryItems'),
+    mealsOut: store.getTable('mealsOut'),
   });
 }
 
@@ -59,6 +67,24 @@ function summary(store: AppStore, weekStart = WEEK) {
 }
 
 describe('groceryListFromTables', () => {
+  it('buys enough for every day a dish is eaten, counting it once', () => {
+    const { store, deps, pastaId, dish } = setup();
+    // 500 g of pasta makes 4 servings: 4 servings a day over 3 days is 1.5 kg.
+    addDish(store, { ...dish, recipeId: pastaId, servings: 4, days: 3 }, deps);
+    expect(item(store, 'pasta')).toMatchObject({ quantity: 1.5, unit: 'kg' });
+  });
+
+  it('skips the days of a dish that are marked «Comemos fuera», even after a sync collision', () => {
+    const { store, deps, pastaId, dish } = setup();
+    addDish(store, { ...dish, recipeId: pastaId, servings: 4, days: 3 }, deps);
+    // Another device marks the second day out after this dish was planned.
+    setMealOut(store, WEEK, 1, 'lunch', true);
+    expect(item(store, 'pasta')).toMatchObject({ quantity: 1, unit: 'kg' });
+    // Marking dinner doesn't touch lunch.
+    setMealOut(store, WEEK, 2, 'dinner', true);
+    expect(item(store, 'pasta')).toMatchObject({ quantity: 1, unit: 'kg' });
+  });
+
   it('is empty when the week has no menu', () => {
     const { store } = setup();
     expect(list(store)).toEqual([]);
@@ -92,7 +118,7 @@ describe('groceryListFromTables', () => {
     const pasta = addDish(store, { ...dish, recipeId: pastaId }, deps);
     const salsa = addDish(store, { ...dish, recipeId: salsaId }, deps);
 
-    updateDish(store, pasta, { day: 0, meal: 'lunch', course: 'main', servings: 2 });
+    updateDish(store, pasta, { day: 0, meal: 'lunch', course: 'main', servings: 2, days: 1 });
     expect(summary(store)).toContain('pasta 250 g');
 
     removeDish(store, salsa);
@@ -127,7 +153,7 @@ describe('ticking items', () => {
     setItemChecked(store, WEEK, item(store, 'sal'), true);
 
     addDish(store, { ...dish, recipeId: salsaId }, deps);
-    updateDish(store, pasta, { day: 3, meal: 'dinner', course: 'main', servings: 6 });
+    updateDish(store, pasta, { day: 3, meal: 'dinner', course: 'main', servings: 6, days: 1 });
     expect(summary(store)).toEqual(['jitomates 500 g', '✓ pasta 750 g', '✓ sal -']);
   });
 

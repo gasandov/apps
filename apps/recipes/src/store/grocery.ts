@@ -11,7 +11,9 @@ import type { UnitCode } from '@/lib/units';
 import type { Table } from 'tinybase/with-schemas';
 
 import type { AppSchemas, AppStore } from './create-store';
-import { menuIdForWeek, weekDishesFromTables } from './menus';
+import { homeDays } from '@/lib/menu';
+
+import { menuIdForWeek, weekDishesFromTables, weekMealsOutFromTables } from './menus';
 import { defaultDeps, type Deps, type IngredientLine } from './recipes';
 
 type AppTables = AppSchemas[0];
@@ -23,6 +25,7 @@ export type GroceryTables = Readonly<{
   recipeIngredients: Table<AppTables, 'recipeIngredients'>;
   ingredients: Table<AppTables, 'ingredients'>;
   groceryItems: Table<AppTables, 'groceryItems'>;
+  mealsOut: Table<AppTables, 'mealsOut'>;
 }>;
 
 /** One item of the grocery list as the screen shows it. */
@@ -77,8 +80,11 @@ function groceryDishes(weekStart: string, tables: GroceryTables): GroceryDish[] 
     lines.push({ position, quantity, unit, ingredientName, note, scalable });
     linesByRecipe.set(recipeId, lines);
   }
+  const mealsOut = weekMealsOutFromTables(weekStart, tables.mealsOut);
   return weekDishesFromTables(weekStart, tables).map((dish) => ({
-    servings: dish.servings,
+    // Cooked once for every day it is eaten at home; a day marked «Comemos fuera»
+    // doesn't count, even if a dish and a mark met through sync.
+    servings: dish.servings * homeDays(dish, mealsOut),
     baseServings: tables.recipes[dish.recipeId]?.baseServings ?? dish.servings,
     lines: (linesByRecipe.get(dish.recipeId) ?? []).sort((a, b) => a.position - b.position),
   }));
@@ -208,6 +214,7 @@ function tablesOf(store: AppStore): GroceryTables {
     recipeIngredients: store.getTable('recipeIngredients'),
     ingredients: store.getTable('ingredients'),
     groceryItems: store.getTable('groceryItems'),
+    mealsOut: store.getTable('mealsOut'),
   };
 }
 

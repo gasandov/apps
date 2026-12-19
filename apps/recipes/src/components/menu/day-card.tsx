@@ -7,17 +7,18 @@ import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
-import type { PlannedDay } from '@/lib/menu';
+import type { Meal, PlannedDay } from '@/lib/menu';
 import { dayLabel } from '@/lib/week';
 
 type DayCardProps = Readonly<{
   weekStart: string;
   plannedDay: PlannedDay;
   isToday: boolean;
+  onSetMealOut: (day: number, meal: Meal, out: boolean) => void;
 }>;
 
 /** One day of the menu: its date, each visible meal with its dishes, and "Agregar platillo". */
-export function DayCard({ weekStart, plannedDay, isToday }: DayCardProps) {
+export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCardProps) {
   const label = dayLabel(weekStart, plannedDay.day);
   // With only lunch on, the meal's name adds nothing, so it is left out.
   const showMealNames = plannedDay.meals.length > 1;
@@ -40,7 +41,7 @@ export function DayCard({ weekStart, plannedDay, isToday }: DayCardProps) {
           </Text>
         ) : null}
       </HStack>
-      {plannedDay.meals.map(({ meal, dishes }) => (
+      {plannedDay.meals.map(({ meal, dishes, eatingOut }) => (
         <VStack key={meal} space="xs">
           {showMealNames ? (
             <Text size="sm" bold className="uppercase tracking-wide text-muted-foreground">
@@ -48,9 +49,24 @@ export function DayCard({ weekStart, plannedDay, isToday }: DayCardProps) {
             </Text>
           ) : null}
           {dishes.length === 0 ? (
-            <Text size="sm" className="py-1 text-muted-foreground">
-              {es.menu.noDishes}
-            </Text>
+            <HStack space="sm" className="min-h-11 items-center">
+              <Text size="sm" className="flex-1 text-muted-foreground">
+                {eatingOut ? es.menu.eatingOut : es.menu.noDishes}
+              </Text>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-11"
+                accessibilityLabel={(eatingOut
+                  ? es.menu.clearEatingOutLabel
+                  : es.menu.markEatingOutLabel)(label, es.menu.meals[meal])}
+                onPress={() => onSetMealOut(plannedDay.day, meal, !eatingOut)}
+              >
+                <ButtonText>
+                  {eatingOut ? es.menu.clearEatingOut : es.menu.markEatingOut}
+                </ButtonText>
+              </Button>
+            </HStack>
           ) : (
             dishes.map((dish) => <DishRow key={dish.id} dish={dish} />)
           )}

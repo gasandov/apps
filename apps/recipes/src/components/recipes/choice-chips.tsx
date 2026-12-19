@@ -44,7 +44,7 @@ export function ChoiceChips<T extends string | number>({
         key={`${index}-${option.label}`}
         size="sm"
         variant={selected ? 'default' : 'outline'}
-        className="min-h-11"
+        className="min-h-11 min-w-11"
         // gluestack's Button reads `role`; it ignores accessibilityRole and forces "button".
         role="radio"
         aria-checked={selected}

@@ -13,7 +13,8 @@ import { planWeek, weekColumns } from '@/lib/menu';
 import { GRID_MAX_WIDTH } from '@/lib/recipe-grid';
 import { dayIndexOf } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
-import { weekDishesFromTables } from '@/store/menus';
+import { setMealOut, weekDishesFromTables, weekMealsOutFromTables } from '@/store/menus';
+import { useAppStore } from '@/store/store-provider';
 
 const CONTENT_STYLE = { maxWidth: GRID_MAX_WIDTH };
 
@@ -38,7 +39,9 @@ export default function MenuScreen() {
     }
   }
 
+  const store = useAppStore();
   const menuItems = useTable('menuItems');
+  const mealsOut = useTable('mealsOut');
   const recipes = useTable('recipes');
   const showBreakfast = useValue('showBreakfast');
   const showDinner = useValue('showDinner');
@@ -50,9 +53,13 @@ export default function MenuScreen() {
     () => weekDishesFromTables(weekStart, { menuItems, recipes }),
     [weekStart, menuItems, recipes],
   );
+  const mealsOutOfWeek = useMemo(
+    () => weekMealsOutFromTables(weekStart, mealsOut),
+    [weekStart, mealsOut],
+  );
   const week = useMemo(
-    () => planWeek(dishes, { showBreakfast, showDinner }),
-    [dishes, showBreakfast, showDinner],
+    () => planWeek(dishes, { showBreakfast, showDinner }, mealsOutOfWeek),
+    [dishes, showBreakfast, showDinner, mealsOutOfWeek],
   );
   const todayIndex = dayIndexOf(weekStart, today);
 
@@ -96,6 +103,7 @@ export default function MenuScreen() {
                 weekStart={weekStart}
                 plannedDay={plannedDay}
                 isToday={plannedDay.day === todayIndex}
+                onSetMealOut={(day, meal, out) => setMealOut(store, weekStart, day, meal, out)}
               />
             </View>
           ))}

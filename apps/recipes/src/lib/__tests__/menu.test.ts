@@ -2,6 +2,10 @@ import {
   courseForRecipe,
   courseLabel,
   isCourse,
+  homeDays,
+  isEatenOn,
+  maxDishDays,
+  mealOutKey,
   type MenuDish,
   planWeek,
   visibleMeals,
@@ -17,6 +21,7 @@ function dish(overrides: Partial<MenuDish>): MenuDish {
     meal: 'lunch',
     course: 'main',
     servings: 4,
+    days: 1,
     recipeId: 'r1',
     title: 'Mole',
     photoUri: '',
@@ -87,7 +92,7 @@ describe('planWeek', () => {
     const week = planWeek([], NO_EXTRA_MEALS);
     expect(week).toHaveLength(7);
     expect(week.map((day) => day.day)).toEqual([0, 1, 2, 3, 4, 5, 6]);
-    expect(week[3]?.meals).toEqual([{ meal: 'lunch', dishes: [] }]);
+    expect(week[3]?.meals).toEqual([{ meal: 'lunch', eatingOut: false, dishes: [] }]);
   });
 
   it('puts each dish in its day and meal, in serving order then by name', () => {
@@ -112,5 +117,70 @@ describe('weekColumns', () => {
     expect(weekColumns(390)).toBe(1);
     expect(weekColumns(700)).toBe(2);
     expect(weekColumns(1280)).toBe(3);
+  });
+});
+
+describe('dishes over several days', () => {
+  it('knows which days a dish is eaten', () => {
+    const dish = { day: 1, days: 3 };
+    expect([0, 1, 2, 3, 4].map((day) => isEatenOn(dish, day))).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+  });
+
+  it('cannot last past Sunday', () => {
+    expect(maxDishDays(0)).toBe(7);
+    expect(maxDishDays(4)).toBe(3);
+    expect(maxDishDays(6)).toBe(1);
+  });
+
+  it('shows a dish on each day, as leftovers after the first', () => {
+    const week = planWeek([dish({ id: 'a', day: 0, days: 3 })], NO_EXTRA_MEALS);
+    const lunches = week.map((day) => day.meals[0]?.dishes.map((item) => item.leftover));
+    expect(lunches).toEqual([[false], [true], [true], [], [], [], []]);
+  });
+
+  it('keeps a dish that starts on a day apart from leftovers of an earlier one', () => {
+    const week = planWeek(
+      [
+        dish({ id: 'a', day: 0, days: 2, title: 'Mole' }),
+        dish({ id: 'b', day: 1, title: 'Pozole', course: 'soup' }),
+      ],
+      NO_EXTRA_MEALS,
+    );
+    expect(week[1]?.meals[0]?.dishes.map((item) => [item.id, item.leftover])).toEqual([
+      ['b', false],
+      ['a', true],
+    ]);
+  });
+});
+
+describe('homeDays', () => {
+  it('counts the days of a dish not marked out for its meal', () => {
+    const dishDays = { day: 1, days: 4, meal: 'lunch' } as const;
+    expect(homeDays(dishDays, new Set())).toBe(4);
+    expect(homeDays(dishDays, new Set([mealOutKey(2, 'lunch'), mealOutKey(4, 'lunch')]))).toBe(2);
+    expect(homeDays(dishDays, new Set([mealOutKey(2, 'dinner'), mealOutKey(6, 'lunch')]))).toBe(4);
+  });
+});
+
+describe('eating out', () => {
+  it('shows a marked meal as eating out, with no dishes', () => {
+    const week = planWeek([], NO_EXTRA_MEALS, new Set([mealOutKey(6, 'lunch')]));
+    expect(week[6]?.meals).toEqual([{ meal: 'lunch', eatingOut: true, dishes: [] }]);
+    expect(week[5]?.meals[0]?.eatingOut).toBe(false);
+  });
+
+  it('marks only that meal', () => {
+    const settings = { showBreakfast: false, showDinner: true };
+    const week = planWeek([], settings, new Set([mealOutKey(2, 'dinner')]));
+    expect(week[2]?.meals.map((meal) => [meal.meal, meal.eatingOut])).toEqual([
+      ['lunch', false],
+      ['dinner', true],
+    ]);
   });
 });

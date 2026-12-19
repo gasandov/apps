@@ -61,7 +61,16 @@ export function createAppStore() {
         meal: { enum: MEALS, default: 'lunch' },
         course: { type: 'string', default: '' },
         recipeId: { type: 'string', default: '' },
+        // Servings for each day; the dish is cooked once and eaten `days` days in a row.
         servings: { type: 'number', default: 4 },
+        days: { type: 'number', default: 1 },
+      },
+      // «Comemos fuera» marks: a meal of a day with no cooking. Row id from
+      // `mealOutRowId`, so a meal can only be marked once.
+      mealsOut: {
+        menuId: { type: 'string', default: '' },
+        day: { type: 'number', default: 0 },
+        meal: { enum: MEALS, default: 'lunch' },
       },
       groceryItems: {
         menuId: { type: 'string', default: '' },

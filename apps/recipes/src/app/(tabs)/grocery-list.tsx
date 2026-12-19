@@ -42,6 +42,7 @@ export default function GroceryListScreen() {
   const recipeIngredients = useTable('recipeIngredients');
   const ingredients = useTable('ingredients');
   const groceryItems = useTable('groceryItems');
+  const mealsOut = useTable('mealsOut');
   const items = useMemo(
     () =>
       groceryListFromTables(weekStart, {
@@ -50,8 +51,9 @@ export default function GroceryListScreen() {
         recipeIngredients,
         ingredients,
         groceryItems,
+        mealsOut,
       }),
-    [weekStart, menuItems, recipes, recipeIngredients, ingredients, groceryItems],
+    [weekStart, menuItems, recipes, recipeIngredients, ingredients, groceryItems, mealsOut],
   );
 
   const bought = items.filter((item) => item.cleared);

@@ -1,8 +1,9 @@
 import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
+import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
-import { COURSES, courseLabel, isCourse, type Meal } from '@/lib/menu';
+import { COURSES, courseLabel, isCourse, maxDishDays, type Meal } from '@/lib/menu';
 import { DAYS_IN_WEEK, dateOfDay, dayLabel } from '@/lib/week';
 import type { DishPlacement } from '@/store/menus';
 
@@ -33,6 +34,14 @@ export function DishForm({ weekStart, value, meals, onChange }: DishFormProps) {
       accessibilityLabel: dayLabel(weekStart, day),
     }),
   );
+  const dayCountOptions: readonly ChipOption<number>[] = Array.from(
+    { length: maxDishDays(value.day) },
+    (_, index) => ({
+      value: index + 1,
+      label: String(index + 1),
+      accessibilityLabel: es.menu.daysValue(index + 1),
+    }),
+  );
   const mealOptions: readonly ChipOption<Meal>[] = meals.map((meal) => ({
     value: meal,
     label: es.menu.meals[meal],
@@ -58,8 +67,25 @@ export function DishForm({ weekStart, value, meals, onChange }: DishFormProps) {
         value={value.day}
         allowAny={false}
         wrap
-        onChange={(day) => onChange({ ...value, day: day ?? value.day })}
+        // A later start leaves fewer days in the week, so the dish never runs past Sunday.
+        onChange={(day) => {
+          const next = day ?? value.day;
+          onChange({ ...value, day: next, days: Math.min(value.days, maxDishDays(next)) });
+        }}
       />
+      <VStack space="xs">
+        <ChoiceChips
+          label={es.dishForm.days}
+          options={dayCountOptions}
+          value={value.days}
+          allowAny={false}
+          wrap
+          onChange={(days) => onChange({ ...value, days: days ?? value.days })}
+        />
+        <Text size="sm" className="text-muted-foreground">
+          {es.dishForm.daysHint}
+        </Text>
+      </VStack>
       {mealOptions.length > 1 ? (
         <ChoiceChips
           label={es.dishForm.meal}
