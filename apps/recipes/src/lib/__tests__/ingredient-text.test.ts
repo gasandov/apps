@@ -1,6 +1,6 @@
 import type { IngredientLine } from '@/store/recipes';
 
-import { ingredientText } from '../ingredient-text';
+import { ingredientParts, ingredientText } from '../ingredient-text';
 
 function line(overrides: Partial<IngredientLine>): IngredientLine {
   return { quantity: 1, unit: null, ingredientName: 'x', note: '', scalable: true, ...overrides };
@@ -17,5 +17,22 @@ describe('ingredientText', () => {
     [{ quantity: 0, unit: 'g', ingredientName: 'azúcar' }, '0 g de azúcar'],
   ])('%o is shown as %s', (overrides, expected) => {
     expect(ingredientText(line(overrides))).toBe(expected);
+  });
+});
+
+describe('ingredientParts', () => {
+  it('splits the amount from the name', () => {
+    expect(
+      ingredientParts(line({ quantity: 500, unit: 'g', ingredientName: 'pasta corta' })),
+    ).toEqual({
+      amount: '500 g',
+      name: 'pasta corta',
+    });
+  });
+
+  it('has no amount for an ingredient without a quantity', () => {
+    expect(
+      ingredientParts(line({ quantity: null, unit: null, ingredientName: 'sal', scalable: false })),
+    ).toEqual({ amount: '', name: 'sal' });
   });
 });
