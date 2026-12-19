@@ -252,19 +252,20 @@ describe('clearTicked', () => {
     expect(shown(store)).toEqual(['pasta', 'sal']);
   });
 
-  it('deletes tick rows that no longer count, and leaves other weeks alone', () => {
+  it('deletes unticked rows, keeps ticks of lines off the menu, and leaves other weeks alone', () => {
     const { store, deps, pastaId, salsaId, dish } = setup();
     const salsa = addDish(store, { ...dish, recipeId: salsaId }, deps);
     addDish(store, { ...dish, recipeId: pastaId, weekStart: NEXT_WEEK }, deps);
-    const jitomates = item(store, 'jitomates');
-    setItemChecked(store, WEEK, jitomates, true);
+    setItemChecked(store, WEEK, item(store, 'jitomates'), true);
     setItemChecked(store, WEEK, item(store, 'Sal'), false);
     setItemChecked(store, NEXT_WEEK, item(store, 'pasta', NEXT_WEEK), true);
     removeDish(store, salsa);
 
     expect(clearTicked(store, WEEK)).toBe(0);
-    expect(store.hasRow('groceryItems', jitomates.id)).toBe(false);
     expect(store.hasRow('groceryItems', groceryItemId(WEEK, 'sal|none'))).toBe(false);
     expect(item(store, 'pasta', NEXT_WEEK).checked).toBe(true);
+    // The salsa comes back: its tick is still there.
+    addDish(store, { ...dish, recipeId: salsaId }, deps);
+    expect(item(store, 'jitomates').checked).toBe(true);
   });
 });

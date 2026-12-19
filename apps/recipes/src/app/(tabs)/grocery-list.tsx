@@ -9,6 +9,7 @@ import { GroceryRow } from '@/components/grocery-list/grocery-row';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
+import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useShownWeek } from '@/hooks/use-shown-week';
@@ -26,7 +27,7 @@ import { useTable } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
 
 /**
- * Lista de compras: the shown week's list, built from its menu, grouped by
+ * Grocery list screen: the shown week's list, built from its menu, grouped by
  * store section. Everything is read from the device, so it works offline.
  */
 export default function GroceryListScreen() {
@@ -53,10 +54,10 @@ export default function GroceryListScreen() {
     [weekStart, menuItems, recipes, recipeIngredients, ingredients, groceryItems],
   );
 
-  const boughtCount = items.filter((item) => item.cleared).length;
+  const bought = items.filter((item) => item.cleared);
   const tickedCount = items.filter((item) => item.checked && !item.cleared).length;
-  const remaining = items.length - boughtCount - tickedCount;
-  const sections = groupBySection(showBought ? items : items.filter((item) => !item.cleared));
+  const remaining = items.length - bought.length - tickedCount;
+  const sections = groupBySection(items.filter((item) => !item.cleared));
 
   function toggle(item: GroceryListItem) {
     setItemChecked(store, weekStart, item, !item.checked);
@@ -93,9 +94,20 @@ export default function GroceryListScreen() {
               </Link>
             </VStack>
           ) : (
-            <Text className="text-muted-foreground" aria-live="polite">
-              {remaining === 0 ? strings.allBought : strings.remaining(remaining)}
-            </Text>
+            <HStack space="md" className="flex-wrap items-center justify-between">
+              <Text className="text-muted-foreground" aria-live="polite">
+                {remaining === 0 ? strings.allBought : strings.remaining(remaining)}
+              </Text>
+              {tickedCount > 0 ? (
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  onPress={() => setConfirmClear(true)}
+                >
+                  <ButtonText>{strings.clearTicked(tickedCount)}</ButtonText>
+                </Button>
+              ) : null}
+            </HStack>
           )}
 
           <VStack space="xs">
@@ -119,28 +131,25 @@ export default function GroceryListScreen() {
             </VStack>
           ))}
 
-          {tickedCount > 0 || boughtCount > 0 ? (
-            <VStack space="sm" className="items-start">
-              {tickedCount > 0 ? (
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  onPress={() => setConfirmClear(true)}
-                >
-                  <ButtonText>{strings.clearTicked(tickedCount)}</ButtonText>
-                </Button>
-              ) : null}
-              {boughtCount > 0 ? (
-                <Button
-                  variant="link"
-                  className="min-h-11"
-                  aria-expanded={showBought}
-                  onPress={() => setShowBought((shown) => !shown)}
-                >
-                  <ButtonText>
-                    {showBought ? strings.hideBought : strings.showBought(boughtCount)}
-                  </ButtonText>
-                </Button>
+          {bought.length > 0 ? (
+            <VStack space="xs">
+              <Button
+                variant="link"
+                className="min-h-11 self-start"
+                aria-expanded={showBought}
+                onPress={() => setShowBought((shown) => !shown)}
+              >
+                <ButtonText>
+                  {showBought ? strings.hideBought : strings.showBought(bought.length)}
+                </ButtonText>
+              </Button>
+              {showBought ? (
+                <>
+                  <Heading size="md">{strings.bought}</Heading>
+                  {bought.map((item) => (
+                    <GroceryRow key={item.id} item={item} onToggle={toggle} />
+                  ))}
+                </>
               ) : null}
             </VStack>
           ) : null}
