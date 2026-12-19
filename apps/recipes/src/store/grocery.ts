@@ -1,0 +1,193 @@
+import { buildGroceryList, isStillTicked, type GroceryDish } from '@/lib/grocery-list';
+import { normalizeForSearch } from '@/lib/recipe-search';
+import {
+  STORE_SECTIONS,
+  isStoreSection,
+  sectionForIngredient,
+  type StoreSection,
+} from '@/lib/store-sections';
+import type { UnitCode } from '@/lib/units';
+
+import type { Table } from 'tinybase/with-schemas';
+
+import type { AppSchemas, AppStore } from './create-store';
+import { menuIdForWeek, weekDishesFromTables } from './menus';
+import { defaultDeps, type Deps, type IngredientLine } from './recipes';
+
+type AppTables = AppSchemas[0];
+
+/** The tables a week's grocery list is read from, as `useTable` returns them. */
+export type GroceryTables = Readonly<{
+  menuItems: Table<AppTables, 'menuItems'>;
+  recipes: Table<AppTables, 'recipes'>;
+  recipeIngredients: Table<AppTables, 'recipeIngredients'>;
+  ingredients: Table<AppTables, 'ingredients'>;
+  groceryItems: Table<AppTables, 'groceryItems'>;
+}>;
+
+/** One item of the grocery list as the screen shows it. */
+export type GroceryListItem = Readonly<{
+  /** The `groceryItems` row id that holds its tick (and, for extras, the item itself). */
+  id: string;
+  name: string;
+  quantity: number | null;
+  unit: UnitCode | null;
+  section: StoreSection;
+  checked: boolean;
+  /** True for items the user added by hand. */
+  extra: boolean;
+}>;
+
+/**
+ * The row id that holds the tick of a list line built from the menu: the
+ * week's menu id plus the line's key (ingredient and kind of unit). Made
+ * from data rather than random, so it stays the same when the menu changes
+ * and two devices ticking the same line offline merge into one row on sync.
+ */
+export function groceryItemId(weekStart: string, entryKey: string): string {
+  return `${menuIdForWeek(weekStart)}/${entryKey}`;
+}
+
+/** Sections the user picked for ingredients, keyed by normalized name. */
+function chosenSections(ingredients: GroceryTables['ingredients']): Map<string, StoreSection> {
+  const chosen = new Map<string, StoreSection>();
+  for (const { name, storeSection } of Object.values(ingredients)) {
+    if (isStoreSection(storeSection)) {
+      chosen.set(normalizeForSearch(name).replaceAll(/\s+/g, ' '), storeSection);
+    }
+  }
+  return chosen;
+}
+
+/** Every dish of the week with its recipe's base servings and ingredient lines. */
+function groceryDishes(weekStart: string, tables: GroceryTables): GroceryDish[] {
+  const linesByRecipe = new Map<string, (IngredientLine & { position: number })[]>();
+  for (const {
+    recipeId,
+    position,
+    quantity,
+    unit,
+    ingredientName,
+    note,
+    scalable,
+  } of Object.values(tables.recipeIngredients)) {
+    const lines = linesByRecipe.get(recipeId) ?? [];
+    lines.push({ position, quantity, unit, ingredientName, note, scalable });
+    linesByRecipe.set(recipeId, lines);
+  }
+  return weekDishesFromTables(weekStart, tables).map((dish) => ({
+    servings: dish.servings,
+    baseServings: tables.recipes[dish.recipeId]?.baseServings ?? dish.servings,
+    lines: (linesByRecipe.get(dish.recipeId) ?? []).sort((a, b) => a.position - b.position),
+  }));
+}
+
+/**
+ * The grocery list of the week that starts on `weekStart`: every ingredient
+ * of the week's dishes, scaled and added up (see `buildGroceryList`), plus the
+ * items added by hand. It is built from the menu each time it is read, so it
+ * always matches the menu; ticks and extras live in `groceryItems` and are
+ * kept when the menu changes. A ticked line comes back unticked when the menu
+ * now needs more of it. Everything is on the device, so it works offline.
+ */
+export function groceryListFromTables(weekStart: string, tables: GroceryTables): GroceryListItem[] {
+  const sections = chosenSections(tables.ingredients);
+  const fromMenu = buildGroceryList(groceryDishes(weekStart, tables), sections).map((entry) => {
+    const id = groceryItemId(weekStart, entry.key);
+    return {
+      id,
+      name: entry.name,
+      quantity: entry.quantity,
+      unit: entry.unit,
+      section: entry.section,
+      checked: isStillTicked(entry, tables.groceryItems[id]),
+      extra: false,
+    };
+  });
+  const menuId = menuIdForWeek(weekStart);
+  const extras = Object.entries(tables.groceryItems)
+    .filter(([, row]) => row.menuId === menuId && row.extra)
+    .map(([id, row]) => ({
+      id,
+      name: row.ingredientName,
+      quantity: row.totalQuantity,
+      unit: row.unit,
+      section: sectionForIngredient(row.ingredientName, sections),
+      checked: row.checked,
+      extra: true,
+    }));
+  // Extras go after the menu's lines of their section, in the order they were added.
+  return [...fromMenu, ...extras].sort(
+    (a, b) =>
+      STORE_SECTIONS.indexOf(a.section) - STORE_SECTIONS.indexOf(b.section) ||
+      Number(a.extra) - Number(b.extra),
+  );
+}
+
+/**
+ * Ticks or unticks an item. For a line built from the menu it also saves the
+ * total at that moment, so the tick can be dropped when the menu needs more.
+ */
+export function setItemChecked(
+  store: AppStore,
+  weekStart: string,
+  item: GroceryListItem,
+  checked: boolean,
+): void {
+  if (item.extra) {
+    if (store.hasRow('groceryItems', item.id)) {
+      store.setCell('groceryItems', item.id, 'checked', checked);
+    }
+    return;
+  }
+  store.setRow('groceryItems', item.id, {
+    menuId: menuIdForWeek(weekStart),
+    ingredientName: item.name,
+    totalQuantity: item.quantity,
+    unit: item.unit,
+    checked,
+    extra: false,
+  });
+}
+
+export type ExtraItemInput = Readonly<{
+  name: string;
+  quantity?: number | null;
+  unit?: UnitCode | null;
+}>;
+
+/** Adds an item by hand ("servilletas") to a week's list. Returns its id. */
+export function addExtraItem(
+  store: AppStore,
+  weekStart: string,
+  input: ExtraItemInput,
+  deps: Deps = defaultDeps,
+): string {
+  const name = input.name.trim();
+  if (name === '') {
+    throw new Error('Grocery item name must not be empty');
+  }
+  const quantity = input.quantity ?? null;
+  if (quantity !== null && (!Number.isFinite(quantity) || quantity <= 0)) {
+    throw new Error('Grocery item quantity must be empty or a positive number');
+  }
+  const id = deps.newId();
+  store.setRow('groceryItems', id, {
+    menuId: menuIdForWeek(weekStart),
+    ingredientName: name,
+    totalQuantity: quantity,
+    unit: quantity === null ? null : (input.unit ?? null),
+    checked: false,
+    extra: true,
+  });
+  return id;
+}
+
+/** Removes an item added by hand. Lines built from the menu can't be removed. Returns false if none. */
+export function removeExtraItem(store: AppStore, id: string): boolean {
+  if (!store.hasRow('groceryItems', id) || !store.getCell('groceryItems', id, 'extra')) {
+    return false;
+  }
+  store.delRow('groceryItems', id);
+  return true;
+}
