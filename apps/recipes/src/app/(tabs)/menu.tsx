@@ -1,5 +1,4 @@
-import { useFocusEffect } from 'expo-router';
-import { type ComponentRef, useCallback, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useMemo, useRef } from 'react';
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -8,18 +7,18 @@ import { WeekSwitcher } from '@/components/menu/week-switcher';
 import { Heading } from '@/components/ui/heading';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { useShownWeek } from '@/hooks/use-shown-week';
 import { es } from '@/i18n/es';
 import { planWeek, weekColumns } from '@/lib/menu';
 import { GRID_MAX_WIDTH } from '@/lib/recipe-grid';
-import { dayIndexOf, toIsoDate, weekStartOf } from '@/lib/week';
+import { dayIndexOf } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
 import { weekDishesFromTables } from '@/store/menus';
 
 const CONTENT_STYLE = { maxWidth: GRID_MAX_WIDTH };
 
 export default function MenuScreen() {
-  const [today, setToday] = useState(() => new Date());
-  const [weekStart, setWeekStart] = useState(() => weekStartOf(today));
+  const { today, weekStart, setWeekStart } = useShownWeek();
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   // True until today's card has been scrolled to, once, when the screen first opens.
   const scrollToToday = useRef(true);
@@ -38,19 +37,6 @@ export default function MenuScreen() {
       scrollView.current?.scrollTo({ y: daysTop.current + todayTop.current, animated: false });
     }
   }
-
-  // The tab stays open in the background, so check the date again on each visit:
-  // after midnight "Hoy" moves, and a week left on "this week" follows the calendar.
-  useFocusEffect(
-    useCallback(() => {
-      const now = new Date();
-      if (toIsoDate(now) === toIsoDate(today)) {
-        return;
-      }
-      setToday(now);
-      setWeekStart((shown) => (shown === weekStartOf(today) ? weekStartOf(now) : shown));
-    }, [today]),
-  );
 
   const menuItems = useTable('menuItems');
   const recipes = useTable('recipes');

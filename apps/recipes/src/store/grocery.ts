@@ -36,6 +36,8 @@ export type GroceryListItem = Readonly<{
   checked: boolean;
   /** True for items the user added by hand. */
   extra: boolean;
+  /** Ticked and put away with "Limpiar marcados": the screen hides it unless asked to show it. */
+  cleared: boolean;
 }>;
 
 /**
@@ -94,14 +96,16 @@ export function groceryListFromTables(weekStart: string, tables: GroceryTables):
   const sections = chosenSections(tables.ingredients);
   const fromMenu = buildGroceryList(groceryDishes(weekStart, tables), sections).map((entry) => {
     const id = groceryItemId(weekStart, entry.key);
+    const checked = isStillTicked(entry, tables.groceryItems[id]);
     return {
       id,
       name: entry.name,
       quantity: entry.quantity,
       unit: entry.unit,
       section: entry.section,
-      checked: isStillTicked(entry, tables.groceryItems[id]),
+      checked,
       extra: false,
+      cleared: checked && tables.groceryItems[id]?.cleared === true,
     };
   });
   const menuId = menuIdForWeek(weekStart);
@@ -115,6 +119,7 @@ export function groceryListFromTables(weekStart: string, tables: GroceryTables):
       section: sectionForIngredient(row.ingredientName, sections),
       checked: row.checked,
       extra: true,
+      cleared: false,
     }));
   // Extras go after the menu's lines of their section, by name.
   return [...fromMenu, ...extras].sort(
@@ -148,6 +153,7 @@ export function setItemChecked(
     unit: item.unit,
     checked,
     extra: false,
+    cleared: false,
   });
 }
 
@@ -180,6 +186,7 @@ export function addExtraItem(
     unit: quantity === null ? null : (input.unit ?? null),
     checked: false,
     extra: true,
+    cleared: false,
   });
   return id;
 }
@@ -191,4 +198,44 @@ export function removeExtraItem(store: AppStore, id: string): boolean {
   }
   store.delRow('groceryItems', id);
   return true;
+}
+
+/** The tables of the store that a grocery list is read from. */
+function tablesOf(store: AppStore): GroceryTables {
+  return {
+    menuItems: store.getTable('menuItems'),
+    recipes: store.getTable('recipes'),
+    recipeIngredients: store.getTable('recipeIngredients'),
+    ingredients: store.getTable('ingredients'),
+    groceryItems: store.getTable('groceryItems'),
+  };
+}
+
+/**
+ * "Limpiar marcados" for a week: ticked items added by hand are deleted;
+ * ticked lines from the menu are put away (`cleared`), so they leave the list
+ * but stay bought, and come back unticked only if the menu needs more. The
+ * week's unticked rows are deleted too; ticks of lines the menu no longer has
+ * are kept, so a dish removed and added back keeps them. Returns how many
+ * items were cleared.
+ */
+export function clearTicked(store: AppStore, weekStart: string): number {
+  const items = groceryListFromTables(weekStart, tablesOf(store));
+  const ticked = items.filter((item) => item.checked && !item.cleared);
+  const menuId = menuIdForWeek(weekStart);
+  store.transaction(() => {
+    for (const item of ticked) {
+      if (item.extra) {
+        store.delRow('groceryItems', item.id);
+      } else {
+        store.setCell('groceryItems', item.id, 'cleared', true);
+      }
+    }
+    for (const [id, row] of Object.entries(store.getTable('groceryItems'))) {
+      if (row.menuId === menuId && !row.extra && !row.checked) {
+        store.delRow('groceryItems', id);
+      }
+    }
+  });
+  return ticked.length;
 }

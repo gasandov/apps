@@ -212,7 +212,24 @@ export const es = {
   },
   groceryList: {
     title: 'Lista de compras',
-    empty: 'Tu lista se armará sola a partir del menú semanal.',
+    empty: 'Tu lista se arma sola con los platillos del menú de la semana.',
+    goToMenu: 'Ir al menú',
+    remaining: (count: number) =>
+      count === 1 ? 'Te falta 1 artículo' : `Te faltan ${count} artículos`,
+    allBought: 'Ya tienes todo lo de la semana.',
+    addLabel: 'Agregar a la lista',
+    addPlaceholder: 'Ej. servilletas',
+    add: 'Agregar',
+    removeExtra: (name: string) => `Quitar «${name}» de la lista`,
+    clearTicked: (count: number) => `Limpiar marcados (${count})`,
+    clearTitle: '¿Limpiar lo marcado?',
+    clearMessage:
+      'Lo que agregaste a mano se borra. Lo del menú se oculta; puedes verlo en «Ver comprados».',
+    clearConfirm: 'Limpiar',
+    clearCancel: 'Cancelar',
+    showBought: (count: number) => `Ver comprados (${count})`,
+    hideBought: 'Ocultar comprados',
+    bought: 'Comprados',
     sections: {
       produce: 'Frutas y verduras',
       meat: 'Carnes y pescados',
