@@ -1,6 +1,7 @@
 import { createAppStore, type AppStore } from '../create-store';
 import {
   addExtraItem,
+  clearTicked,
   groceryItemId,
   groceryListFromTables,
   removeExtraItem,
@@ -78,6 +79,7 @@ describe('groceryListFromTables', () => {
         section: 'produce',
         checked: false,
         extra: false,
+        cleared: false,
       },
       expect.objectContaining({ name: 'pasta', quantity: 1, unit: 'kg', section: 'pantry' }),
       expect.objectContaining({ name: 'sal', quantity: null, unit: null, section: 'spices' }),
@@ -194,5 +196,75 @@ describe('extra items', () => {
     expect(() => addExtraItem(store, WEEK, { name: 'pan', quantity: 0 }, deps)).toThrow('quantity');
     const id = addExtraItem(store, WEEK, { name: 'pan', unit: 'piece' }, deps);
     expect(store.getCell('groceryItems', id, 'unit')).toBeNull();
+  });
+});
+
+describe('clearTicked', () => {
+  function shown(store: AppStore, weekStart = WEEK) {
+    return list(store, weekStart)
+      .filter((entry) => !entry.cleared)
+      .map(({ name, checked }) => `${checked ? '✓ ' : ''}${name}`);
+  }
+
+  it('hides ticked menu lines and deletes ticked extras', () => {
+    const { store, deps, pastaId, salsaId, dish } = setup();
+    addDish(store, { ...dish, recipeId: pastaId }, deps);
+    addDish(store, { ...dish, recipeId: salsaId }, deps);
+    const extraId = addExtraItem(store, WEEK, { name: 'servilletas' }, deps);
+    addExtraItem(store, WEEK, { name: 'café' }, deps);
+    setItemChecked(store, WEEK, item(store, 'pasta'), true);
+    setItemChecked(store, WEEK, item(store, 'servilletas'), true);
+
+    expect(clearTicked(store, WEEK)).toBe(2);
+    expect(shown(store)).toEqual(['jitomates', 'sal', 'café']);
+    expect(store.hasRow('groceryItems', extraId)).toBe(false);
+    // Still bought, just put away.
+    expect(item(store, 'pasta')).toMatchObject({ checked: true, cleared: true });
+    // Nothing left to clear.
+    expect(clearTicked(store, WEEK)).toBe(0);
+  });
+
+  it('brings a cleared line back unticked when the menu needs more', () => {
+    const { store, deps, pastaId, dish } = setup();
+    addDish(store, { ...dish, recipeId: pastaId }, deps);
+    setItemChecked(store, WEEK, item(store, 'pasta'), true);
+    clearTicked(store, WEEK);
+
+    addDish(store, { ...dish, recipeId: pastaId, day: 2 }, deps);
+    expect(item(store, 'pasta')).toMatchObject({
+      quantity: 1,
+      unit: 'kg',
+      checked: false,
+      cleared: false,
+    });
+
+    // Ticking it again saves the new total and shows it as ticked.
+    setItemChecked(store, WEEK, item(store, 'pasta'), true);
+    expect(item(store, 'pasta')).toMatchObject({ checked: true, cleared: false });
+  });
+
+  it('unticking a cleared line puts it back on the list', () => {
+    const { store, deps, pastaId, dish } = setup();
+    addDish(store, { ...dish, recipeId: pastaId }, deps);
+    setItemChecked(store, WEEK, item(store, 'pasta'), true);
+    clearTicked(store, WEEK);
+    setItemChecked(store, WEEK, item(store, 'pasta'), false);
+    expect(shown(store)).toEqual(['pasta', 'sal']);
+  });
+
+  it('deletes tick rows that no longer count, and leaves other weeks alone', () => {
+    const { store, deps, pastaId, salsaId, dish } = setup();
+    const salsa = addDish(store, { ...dish, recipeId: salsaId }, deps);
+    addDish(store, { ...dish, recipeId: pastaId, weekStart: NEXT_WEEK }, deps);
+    const jitomates = item(store, 'jitomates');
+    setItemChecked(store, WEEK, jitomates, true);
+    setItemChecked(store, WEEK, item(store, 'Sal'), false);
+    setItemChecked(store, NEXT_WEEK, item(store, 'pasta', NEXT_WEEK), true);
+    removeDish(store, salsa);
+
+    expect(clearTicked(store, WEEK)).toBe(0);
+    expect(store.hasRow('groceryItems', jitomates.id)).toBe(false);
+    expect(store.hasRow('groceryItems', groceryItemId(WEEK, 'sal|none'))).toBe(false);
+    expect(item(store, 'pasta', NEXT_WEEK).checked).toBe(true);
   });
 });

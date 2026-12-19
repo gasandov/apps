@@ -70,6 +70,8 @@ export function createAppStore() {
         unit: { enum: UNIT_CODES, allowNull: true, default: null },
         checked: { type: 'boolean', default: false },
         extra: { type: 'boolean', default: false },
+        // A ticked menu line put away with "Limpiar marcados": hidden until the menu needs more.
+        cleared: { type: 'boolean', default: false },
       },
     },
     {
