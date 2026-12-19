@@ -1,18 +1,18 @@
 import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { FlatList, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
 import { RecipeCard } from '@/components/recipes/recipe-card';
+import { ThemedIonicons } from '@/components/themed-icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
-import { HStack } from '@/components/ui/hstack';
 import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
-import { recipeDetails } from '@/lib/recipe-details';
+import { recipeSubtitle, recipeTimeLabel } from '@/lib/recipe-details';
 import {
   activeFilterCount,
   distinctChoices,
@@ -85,17 +85,24 @@ export default function RecipesScreen() {
   // The header scrolls with the list, so an open filter panel never squeezes the results.
   const header = (
     <VStack space="md" className="px-1.5 pb-2 pt-6">
-      <HStack space="md" className="items-center justify-between">
+      <VStack>
+        {hasRecipes ? (
+          <Text size="sm" className="text-muted-foreground">
+            {es.recipes.count(all.length)}
+          </Text>
+        ) : null}
         <Heading size="2xl">{es.recipes.title}</Heading>
-        <Link href="/recipes/new" asChild>
-          <Button className="min-h-11">
-            <ButtonText>{es.recipeActions.add}</ButtonText>
-          </Button>
-        </Link>
-      </HStack>
+      </VStack>
       {hasRecipes ? (
         <>
-          <Input>
+          <Input className="min-h-12 rounded-[10px] bg-secondary px-4">
+            <ThemedIonicons
+              name="search-outline"
+              size={20}
+              colorClassName="accent-muted-foreground"
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+            />
             <InputField
               value={query}
               onChangeText={setQuery}
@@ -105,7 +112,11 @@ export default function RecipesScreen() {
               returnKeyType="search"
             />
           </Input>
-          <HStack space="sm">
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerClassName="gap-2"
+          >
             <Button
               size="sm"
               variant={filters.favoritesOnly ? 'default' : 'outline'}
@@ -131,7 +142,7 @@ export default function RecipesScreen() {
                   : strings.filters}
               </ButtonText>
             </Button>
-          </HStack>
+          </ScrollView>
           {showFilters ? (
             <RecipeFiltersPanel
               filters={filters}
@@ -163,17 +174,18 @@ export default function RecipesScreen() {
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={header}
         // On wide web windows the grid stops growing and sits in the middle.
-        contentContainerClassName="w-full self-center px-4 pb-6"
+        contentContainerClassName="w-full self-center px-4 pb-28"
         contentContainerStyle={GRID_CONTENT_STYLE}
         renderItem={({ item }) => {
           const row = recipes[item.id];
           return (
             // A fixed share of the row, not flex-1, so a lone last card keeps its size.
-            <View style={cellStyle}>
+            <View style={cellStyle} className="p-1.5">
               <RecipeCard
                 id={item.id}
                 title={item.title}
-                details={row === undefined ? '' : recipeDetails(row)}
+                subtitle={row === undefined ? '' : recipeSubtitle(row)}
+                time={row === undefined ? '' : recipeTimeLabel(row)}
                 photoUri={row?.photoUri ?? ''}
                 favorite={item.favorite}
               />
@@ -181,6 +193,19 @@ export default function RecipesScreen() {
           );
         }}
       />
+      {/* Floating so it stays within thumb reach however far the list is scrolled. */}
+      <View
+        pointerEvents="box-none"
+        className="absolute inset-x-0 bottom-4 w-full self-center px-4"
+        style={GRID_CONTENT_STYLE}
+      >
+        <Link href="/recipes/new" asChild>
+          <Button className="min-h-14 self-end rounded-xl px-5 shadow-lg">
+            <ThemedIonicons name="add" size={22} colorClassName="accent-primary-foreground" />
+            <ButtonText>{es.recipeActions.add}</ButtonText>
+          </Button>
+        </Link>
+      </View>
     </SafeAreaView>
   );
 }

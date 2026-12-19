@@ -12,6 +12,7 @@ export const es = {
   },
   recipes: {
     title: 'Recetas',
+    count: (count: number) => (count === 1 ? '1 receta guardada' : `${count} recetas guardadas`),
     empty: (addLabel: string) =>
       `Aún no tienes recetas. Toca «${addLabel}» para agregar la primera.`,
     searchPlaceholder: 'Buscar receta',
