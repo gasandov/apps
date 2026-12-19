@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { ScrollView } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -59,6 +59,7 @@ export default function GroceryListScreen() {
   const bought = items.filter((item) => item.cleared);
   const tickedCount = items.filter((item) => item.checked && !item.cleared).length;
   const remaining = items.length - bought.length - tickedCount;
+  const doneCount = items.length - remaining;
   const sections = groupBySection(items.filter((item) => !item.cleared));
 
   function toggle(item: GroceryListItem) {
@@ -96,23 +97,37 @@ export default function GroceryListScreen() {
               </Link>
             </VStack>
           ) : (
-            <HStack space="md" className="flex-wrap items-center justify-between">
-              <Text className="text-muted-foreground" aria-live="polite">
-                {remaining === 0 ? strings.allBought : strings.remaining(remaining)}
-              </Text>
-              {tickedCount > 0 ? (
-                <Button
-                  variant="outline"
-                  className="min-h-11"
-                  onPress={() => setConfirmClear(true)}
-                >
-                  <ButtonText>{strings.clearTicked(tickedCount)}</ButtonText>
-                </Button>
-              ) : null}
-            </HStack>
+            <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
+              <HStack space="md" className="flex-wrap items-center justify-between">
+                <Text bold aria-live="polite">
+                  {remaining === 0 ? strings.allBought : strings.remaining(remaining)}
+                </Text>
+                {tickedCount > 0 ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11"
+                    onPress={() => setConfirmClear(true)}
+                  >
+                    <ButtonText>{strings.clearTicked(tickedCount)}</ButtonText>
+                  </Button>
+                ) : null}
+              </HStack>
+              {/* Bought and ticked items count as done; the text above says it in words, so screen readers skip the bar. */}
+              <View
+                aria-hidden
+                importantForAccessibility="no-hide-descendants"
+                className="h-2 overflow-hidden rounded-full border border-border bg-muted"
+              >
+                <View
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${(doneCount / items.length) * 100}%` }}
+                />
+              </View>
+            </VStack>
           )}
 
-          <VStack space="xs">
+          <VStack space="xs" className="rounded-xl border border-border bg-card p-4">
             <Text size="sm" bold>
               {strings.addLabel}
             </Text>
@@ -120,8 +135,14 @@ export default function GroceryListScreen() {
           </VStack>
 
           {sections.map(({ section, items: sectionItems }) => (
-            <VStack key={section} space="xs">
-              <Heading size="md">{strings.sections[section]}</Heading>
+            <VStack
+              key={section}
+              space="xs"
+              className="rounded-xl border border-border bg-card p-3"
+            >
+              <Heading size="md" className="px-1">
+                {strings.sections[section]}
+              </Heading>
               {sectionItems.map((item) => (
                 <GroceryRow
                   key={item.id}

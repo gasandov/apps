@@ -42,7 +42,7 @@ export function GroceryRow({ item, onToggle, onRemove }: GroceryRowProps) {
           <ThemedIonicons
             name={item.checked ? 'checkbox' : 'square-outline'}
             size={24}
-            colorClassName={item.checked ? 'accent-primary' : 'accent-muted-foreground'}
+            colorClassName={item.checked ? 'accent-highlight' : 'accent-muted-foreground'}
           />
         </View>
         <Text
