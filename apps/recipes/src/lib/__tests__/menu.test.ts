@@ -2,6 +2,7 @@ import {
   courseForRecipe,
   courseLabel,
   isCourse,
+  homeDays,
   isEatenOn,
   maxDishDays,
   mealOutKey,
@@ -155,6 +156,15 @@ describe('dishes over several days', () => {
       ['b', false],
       ['a', true],
     ]);
+  });
+});
+
+describe('homeDays', () => {
+  it('counts the days of a dish not marked out for its meal', () => {
+    const dishDays = { day: 1, days: 4, meal: 'lunch' } as const;
+    expect(homeDays(dishDays, new Set())).toBe(4);
+    expect(homeDays(dishDays, new Set([mealOutKey(2, 'lunch'), mealOutKey(4, 'lunch')]))).toBe(2);
+    expect(homeDays(dishDays, new Set([mealOutKey(2, 'dinner'), mealOutKey(6, 'lunch')]))).toBe(4);
   });
 });
 

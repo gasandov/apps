@@ -109,12 +109,26 @@ function compareDishes(a: MenuDish, b: MenuDish): number {
 
 /** The most days a dish starting on `day` can last: it can't go past Sunday. */
 export function maxDishDays(day: number): number {
-  return Math.max(1, DAYS_IN_WEEK - day);
+  return DAYS_IN_WEEK - day;
 }
 
 /** True when a dish is eaten on `day`: the day it is cooked or one of its leftover days. */
 export function isEatenOn(dish: Pick<MenuDish, 'day' | 'days'>, day: number): boolean {
   return day >= dish.day && day < dish.day + dish.days;
+}
+
+/** How many of a dish's days are eaten at home: those not marked «Comemos fuera» for its meal. */
+export function homeDays(
+  dish: Pick<MenuDish, 'day' | 'days' | 'meal'>,
+  mealsOut: ReadonlySet<string>,
+): number {
+  let count = 0;
+  for (let day = dish.day; day < dish.day + dish.days; day++) {
+    if (!mealsOut.has(mealOutKey(day, dish.meal))) {
+      count++;
+    }
+  }
+  return count;
 }
 
 /** The key of one meal of one day, used to look up its «Comemos fuera» mark. */

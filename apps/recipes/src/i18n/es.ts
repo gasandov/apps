@@ -150,9 +150,9 @@ export const es = {
     addDishTo: (day: string) => `Agregar platillo para el ${day.toLowerCase()}`,
     dishDetails: (course: string, servings: string) => `${course} · ${servings}`,
     daysValue: (days: number) => `${days} ${days === 1 ? 'día' : 'días'}`,
-    /** Extra details of a dish eaten over several days; `leftover` on the days after it was cooked. */
-    dishSpan: (details: string, days: string, leftover: boolean) =>
-      leftover ? `Sobras · ${details} · ${days}` : `${details} · ${days}`,
+    /** Details of a dish eaten over several days: the days it lasts on the day it is cooked, "Sobras" after. */
+    dishSpan: (details: string, days: string) => `${details} · ${days}`,
+    leftoverDetails: (details: string) => `Sobras · ${details}`,
     eatingOut: 'Comemos fuera',
     markEatingOut: 'Marcar «Comemos fuera»',
     markEatingOutLabel: (day: string, meal: string) =>

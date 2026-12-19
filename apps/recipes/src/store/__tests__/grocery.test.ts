@@ -7,7 +7,7 @@ import {
   removeExtraItem,
   setItemChecked,
 } from '../grocery';
-import { addDish, removeDish, updateDish } from '../menus';
+import { addDish, removeDish, setMealOut, updateDish } from '../menus';
 import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
 import { pastaInput, testDeps } from './helpers';
 
@@ -48,6 +48,7 @@ function list(store: AppStore, weekStart = WEEK) {
     recipeIngredients: store.getTable('recipeIngredients'),
     ingredients: store.getTable('ingredients'),
     groceryItems: store.getTable('groceryItems'),
+    mealsOut: store.getTable('mealsOut'),
   });
 }
 
@@ -71,6 +72,17 @@ describe('groceryListFromTables', () => {
     // 500 g of pasta makes 4 servings: 4 servings a day over 3 days is 1.5 kg.
     addDish(store, { ...dish, recipeId: pastaId, servings: 4, days: 3 }, deps);
     expect(item(store, 'pasta')).toMatchObject({ quantity: 1.5, unit: 'kg' });
+  });
+
+  it('skips the days of a dish that are marked «Comemos fuera», even after a sync collision', () => {
+    const { store, deps, pastaId, dish } = setup();
+    addDish(store, { ...dish, recipeId: pastaId, servings: 4, days: 3 }, deps);
+    // Another device marks the second day out after this dish was planned.
+    setMealOut(store, WEEK, 1, 'lunch', true);
+    expect(item(store, 'pasta')).toMatchObject({ quantity: 1, unit: 'kg' });
+    // Marking dinner doesn't touch lunch.
+    setMealOut(store, WEEK, 2, 'dinner', true);
+    expect(item(store, 'pasta')).toMatchObject({ quantity: 1, unit: 'kg' });
   });
 
   it('is empty when the week has no menu', () => {

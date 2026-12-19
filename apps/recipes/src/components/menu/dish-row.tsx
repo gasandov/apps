@@ -11,9 +11,13 @@ export function DishRow({ dish }: Readonly<{ dish: PlannedDish }>) {
     courseLabel(dish.course),
     es.recipeDetail.servingsValue(dish.servings),
   );
-  // A dish eaten over several days says so, and its later days say "Sobras".
-  const details =
-    dish.days > 1 ? es.menu.dishSpan(basics, es.menu.daysValue(dish.days), dish.leftover) : basics;
+  // A dish eaten over several days says how long it lasts on the day it is cooked,
+  // and its later days say "Sobras".
+  const details = dish.leftover
+    ? es.menu.leftoverDetails(basics)
+    : dish.days > 1
+      ? es.menu.dishSpan(basics, es.menu.daysValue(dish.days))
+      : basics;
   return (
     <Link href={{ pathname: '/menu/dish/[id]', params: { id: dish.id } }} asChild>
       <RecipeRow

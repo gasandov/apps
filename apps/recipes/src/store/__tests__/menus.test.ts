@@ -143,6 +143,23 @@ describe('dishes over several days', () => {
   });
 });
 
+describe('saved dishes without days', () => {
+  it('count as one day, from the schema default', () => {
+    const { store, recipeId } = setup();
+    // A row saved before multi-day dishes existed has no `days` cell.
+    store.setRow('menuItems', 'old', {
+      menuId: 'week-2026-12-21',
+      day: 1,
+      meal: 'lunch',
+      course: 'main',
+      recipeId,
+      servings: 4,
+    });
+    store.setRow('menus', 'week-2026-12-21', { weekStart: '2026-12-21', generatedBy: 'user' });
+    expect(dishFromTables('old', tables(store))?.days).toBe(1);
+  });
+});
+
 describe('eating out', () => {
   const week = '2026-12-21';
 

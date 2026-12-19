@@ -13,6 +13,7 @@ import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
 import { es } from '@/i18n/es';
 import { type MenuDish, visibleMeals } from '@/lib/menu';
+import { MAX_SERVINGS } from '@/lib/servings';
 import { isWeekStart } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
 import { dishFromTables, removeDish, updateDish, type DishPlacement } from '@/store/menus';
@@ -91,7 +92,7 @@ function DishEditor({ dish, weekStart, onCancel, onSave, onRemove }: DishEditorP
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const strings = es.dishForm;
   // The recipe is cooked once for every day the dish is eaten, so it opens scaled for all of them.
-  const batchServings = placement.servings * placement.days;
+  const batchServings = Math.min(MAX_SERVINGS, placement.servings * placement.days);
   const servingsText = es.recipeDetail.servingsValue(batchServings);
 
   return (

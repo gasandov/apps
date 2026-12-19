@@ -68,7 +68,7 @@ export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCar
               </Button>
             </HStack>
           ) : (
-            dishes.map((dish) => <DishRow key={`${dish.id}-${dish.day}`} dish={dish} />)
+            dishes.map((dish) => <DishRow key={dish.id} dish={dish} />)
           )}
         </VStack>
       ))}

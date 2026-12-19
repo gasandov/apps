@@ -36,7 +36,11 @@ export function DishForm({ weekStart, value, meals, onChange }: DishFormProps) {
   );
   const dayCountOptions: readonly ChipOption<number>[] = Array.from(
     { length: maxDishDays(value.day) },
-    (_, index) => ({ value: index + 1, label: String(index + 1) }),
+    (_, index) => ({
+      value: index + 1,
+      label: String(index + 1),
+      accessibilityLabel: es.menu.daysValue(index + 1),
+    }),
   );
   const mealOptions: readonly ChipOption<Meal>[] = meals.map((meal) => ({
     value: meal,
