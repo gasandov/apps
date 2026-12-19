@@ -213,6 +213,17 @@ export const es = {
   groceryList: {
     title: 'Lista de compras',
     empty: 'Tu lista se armará sola a partir del menú semanal.',
+    sections: {
+      produce: 'Frutas y verduras',
+      meat: 'Carnes y pescados',
+      dairy: 'Lácteos y huevo',
+      bakery: 'Panadería y tortillas',
+      pantry: 'Abarrotes',
+      spices: 'Especias y condimentos',
+      frozen: 'Congelados',
+      drinks: 'Bebidas',
+      other: 'Otros',
+    },
   },
   settings: {
     title: 'Ajustes',
