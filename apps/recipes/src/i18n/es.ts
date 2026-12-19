@@ -149,6 +149,17 @@ export const es = {
     addDish: 'Agregar platillo',
     addDishTo: (day: string) => `Agregar platillo para el ${day.toLowerCase()}`,
     dishDetails: (course: string, servings: string) => `${course} · ${servings}`,
+    daysValue: (days: number) => `${days} ${days === 1 ? 'día' : 'días'}`,
+    /** Extra details of a dish eaten over several days; `leftover` on the days after it was cooked. */
+    dishSpan: (details: string, days: string, leftover: boolean) =>
+      leftover ? `Sobras · ${details} · ${days}` : `${details} · ${days}`,
+    eatingOut: 'Comemos fuera',
+    markEatingOut: 'Marcar «Comemos fuera»',
+    markEatingOutLabel: (day: string, meal: string) =>
+      `Marcar «Comemos fuera» el ${day.toLowerCase()}, ${meal.toLowerCase()}`,
+    clearEatingOut: 'Quitar la marca',
+    clearEatingOutLabel: (day: string, meal: string) =>
+      `Quitar «Comemos fuera» el ${day.toLowerCase()}, ${meal.toLowerCase()}`,
     editDishLabel: (title: string, details: string) => `Editar «${title}». ${details}`,
     meals: { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' },
     courses: {
@@ -173,6 +184,9 @@ export const es = {
     chooseRecipeLabel: (title: string) => `Elegir «${title}»`,
     changeRecipe: 'Cambiar receta',
     course: 'Tipo de platillo',
+    days: 'Cuántos días lo comes',
+    daysHint:
+      'Lo cocinas una vez y lo comes estos días seguidos; la lista de compras alcanza para todos.',
     day: 'Día',
     meal: 'Tiempo de comida',
     add: 'Agregar al menú',

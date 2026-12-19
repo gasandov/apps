@@ -1,4 +1,4 @@
-import { type Meal, type MenuDish } from '@/lib/menu';
+import { maxDishDays, type Meal, mealOutKey, type MenuDish } from '@/lib/menu';
 import { MAX_SERVINGS, MIN_SERVINGS } from '@/lib/servings';
 import { DAYS_IN_WEEK, isWeekStart } from '@/lib/week';
 
@@ -12,7 +12,10 @@ export type DishPlacement = Readonly<{
   day: number;
   meal: Meal;
   course: string;
+  /** Servings for each day the dish is eaten. */
   servings: number;
+  /** Days in a row it is eaten, from `day`: cooked once, then leftovers. */
+  days: number;
 }>;
 
 export type NewDish = DishPlacement & Readonly<{ weekStart: string; recipeId: string }>;
@@ -26,15 +29,39 @@ export function menuIdForWeek(weekStart: string): string {
   return `week-${weekStart}`;
 }
 
-function validatePlacement({ day, servings, course }: DishPlacement): void {
+/** The row id of a «Comemos fuera» mark: one per meal of a day of a week. */
+export function mealOutRowId(weekStart: string, day: number, meal: Meal): string {
+  return `${menuIdForWeek(weekStart)}-${mealOutKey(day, meal)}`;
+}
+
+function validatePlacement({ day, servings, course, days }: DishPlacement): void {
   if (!Number.isInteger(day) || day < 0 || day >= DAYS_IN_WEEK) {
     throw new Error('Dish day must be a whole number from 0 (Monday) to 6 (Sunday)');
+  }
+  if (!Number.isInteger(days) || days < 1 || days > maxDishDays(day)) {
+    throw new Error('Dish days must be a whole number from 1 to the days left in the week');
   }
   if (!Number.isInteger(servings) || servings < MIN_SERVINGS || servings > MAX_SERVINGS) {
     throw new Error(`Dish servings must be a whole number from ${MIN_SERVINGS} to ${MAX_SERVINGS}`);
   }
   if (course.trim() === '') {
     throw new Error('Dish course must not be empty');
+  }
+}
+
+/** Ensures the week's menu row exists. Call inside a transaction. */
+function ensureMenu(store: AppStore, weekStart: string) {
+  const menuId = menuIdForWeek(weekStart);
+  if (!store.hasRow('menus', menuId)) {
+    store.setRow('menus', menuId, { weekStart, generatedBy: 'user' });
+  }
+  return menuId;
+}
+
+/** Planning a dish on a meal means cooking there, so its «Comemos fuera» marks go. */
+function clearMealsOut(store: AppStore, weekStart: string, placement: DishPlacement) {
+  for (let day = placement.day; day < placement.day + placement.days; day++) {
+    store.delRow('mealsOut', mealOutRowId(weekStart, day, placement.meal));
   }
 }
 
@@ -47,12 +74,10 @@ export function addDish(store: AppStore, dish: NewDish, deps: Deps = defaultDeps
     throw new Error('Only saved recipes can be added to a menu');
   }
   validatePlacement(dish);
-  const menuId = menuIdForWeek(dish.weekStart);
   const id = deps.newId();
   store.transaction(() => {
-    if (!store.hasRow('menus', menuId)) {
-      store.setRow('menus', menuId, { weekStart: dish.weekStart, generatedBy: 'user' });
-    }
+    const menuId = ensureMenu(store, dish.weekStart);
+    clearMealsOut(store, dish.weekStart, dish);
     store.setRow('menuItems', id, {
       menuId,
       day: dish.day,
@@ -60,6 +85,7 @@ export function addDish(store: AppStore, dish: NewDish, deps: Deps = defaultDeps
       course: dish.course,
       recipeId: dish.recipeId,
       servings: dish.servings,
+      days: dish.days,
     });
   });
   return id;
@@ -71,8 +97,47 @@ export function updateDish(store: AppStore, id: string, placement: DishPlacement
     return false;
   }
   validatePlacement(placement);
-  store.setPartialRow('menuItems', id, { ...placement });
+  const weekStart = store.getCell(
+    'menus',
+    store.getCell('menuItems', id, 'menuId') ?? '',
+    'weekStart',
+  );
+  store.transaction(() => {
+    if (weekStart !== undefined) {
+      clearMealsOut(store, weekStart, placement);
+    }
+    store.setPartialRow('menuItems', id, { ...placement });
+  });
   return true;
+}
+
+/**
+ * Marks a meal of a day as «Comemos fuera» (no cooking), or clears the mark.
+ * The menu offers the mark only on a meal with no dishes, and planning a dish
+ * there later clears it, so a marked meal never has dishes to cook or buy.
+ */
+export function setMealOut(
+  store: AppStore,
+  weekStart: string,
+  day: number,
+  meal: Meal,
+  out: boolean,
+): void {
+  if (!isWeekStart(weekStart)) {
+    throw new Error('Menu week must start on a Monday, as YYYY-MM-DD');
+  }
+  if (!Number.isInteger(day) || day < 0 || day >= DAYS_IN_WEEK) {
+    throw new Error('Day must be a whole number from 0 (Monday) to 6 (Sunday)');
+  }
+  const rowId = mealOutRowId(weekStart, day, meal);
+  if (!out) {
+    store.delRow('mealsOut', rowId);
+    return;
+  }
+  store.transaction(() => {
+    const menuId = ensureMenu(store, weekStart);
+    store.setRow('mealsOut', rowId, { menuId, day, meal });
+  });
 }
 
 /** Takes a dish off the menu. Returns false if it doesn't exist. */
@@ -105,10 +170,24 @@ export function dishFromTables(id: string, tables: MenuTables): MenuDish | undef
     meal: item.meal,
     course: item.course,
     servings: item.servings,
+    days: item.days,
     recipeId: item.recipeId,
     title: recipe.title,
     photoUri: recipe.photoUri,
   };
+}
+
+/** The «Comemos fuera» marks of a week, as `mealOutKey` keys, for `planWeek`. */
+export function weekMealsOutFromTables(
+  weekStart: string,
+  mealsOut: Table<AppTables, 'mealsOut'>,
+): Set<string> {
+  const menuId = menuIdForWeek(weekStart);
+  return new Set(
+    Object.values(mealsOut)
+      .filter((mark) => mark.menuId === menuId)
+      .map((mark) => mealOutKey(mark.day, mark.meal)),
+  );
 }
 
 /** Every dish planned for the week that starts on `weekStart`. */

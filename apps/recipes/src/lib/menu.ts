@@ -74,13 +74,24 @@ export type MenuDish = Readonly<{
   day: number;
   meal: Meal;
   course: string;
+  /** Servings for each day the dish is eaten. */
   servings: number;
+  /** How many days in a row it is eaten, from `day`: cooked once, then leftovers. */
+  days: number;
   recipeId: string;
   title: string;
   photoUri: string;
 }>;
 
-export type PlannedMeal = Readonly<{ meal: Meal; dishes: readonly MenuDish[] }>;
+/** A dish as one day shows it: `leftover` on the days after it was cooked. */
+export type PlannedDish = MenuDish & Readonly<{ leftover: boolean }>;
+
+export type PlannedMeal = Readonly<{
+  meal: Meal;
+  /** True when this meal is marked «Comemos fuera»; it then has no dishes. */
+  eatingOut: boolean;
+  dishes: readonly PlannedDish[];
+}>;
 export type PlannedDay = Readonly<{ day: number; meals: readonly PlannedMeal[] }>;
 
 function courseOrder(course: string): number {
@@ -96,22 +107,52 @@ function compareDishes(a: MenuDish, b: MenuDish): number {
   );
 }
 
+/** The most days a dish starting on `day` can last: it can't go past Sunday. */
+export function maxDishDays(day: number): number {
+  return Math.max(1, DAYS_IN_WEEK - day);
+}
+
+/** True when a dish is eaten on `day`: the day it is cooked or one of its leftover days. */
+export function isEatenOn(dish: Pick<MenuDish, 'day' | 'days'>, day: number): boolean {
+  return day >= dish.day && day < dish.day + dish.days;
+}
+
+/** The key of one meal of one day, used to look up its «Comemos fuera» mark. */
+export function mealOutKey(day: number, meal: Meal): string {
+  return `${day}-${meal}`;
+}
+
 /**
  * The week laid out for the menu screen: seven days, each with the visible
  * meals, and each meal's dishes in serving order (entrada, sopa, plato
- * fuerte, guarnición, postre, bebida), then by name.
+ * fuerte, guarnición, postre, bebida), then by name. A dish that lasts
+ * several days shows on each of them, as a leftover after the first. A meal
+ * in `mealsOut` (keys from `mealOutKey`) is shown as eating out, with no dishes.
  */
-export function planWeek(dishes: readonly MenuDish[], settings: MealSettings): PlannedDay[] {
+export function planWeek(
+  dishes: readonly MenuDish[],
+  settings: MealSettings,
+  mealsOut: ReadonlySet<string> = new Set(),
+): PlannedDay[] {
   const meals = visibleMeals(
     settings,
     dishes.map((dish) => dish.meal),
   );
   return Array.from({ length: DAYS_IN_WEEK }, (_, day) => ({
     day,
-    meals: meals.map((meal) => ({
-      meal,
-      dishes: dishes.filter((dish) => dish.day === day && dish.meal === meal).sort(compareDishes),
-    })),
+    meals: meals.map((meal) => {
+      const eatingOut = mealsOut.has(mealOutKey(day, meal));
+      return {
+        meal,
+        eatingOut,
+        dishes: eatingOut
+          ? []
+          : dishes
+              .filter((dish) => dish.meal === meal && isEatenOn(dish, day))
+              .sort(compareDishes)
+              .map((dish) => ({ ...dish, leftover: day > dish.day })),
+      };
+    }),
   }));
 }
 

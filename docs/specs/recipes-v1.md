@@ -44,13 +44,15 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 - **ingredient**: canonical name, store section; used to merge the grocery list and power the ingredient filter.
 - **favorite**: user_id, recipe_id.
 - **menu**: id, user_id, week_start (date), generated_by (user | chef).
-- **menu_item**: menu_id, day, meal, course, recipe_id, servings.
+- **menu_item**: menu_id, day, meal, course, recipe_id, servings (for each day), days (how many days in a row it is eaten, from `day`; cooked once, shown as "Sobras" after the first day; default 1).
+- **meal_out**: menu_id, day, meal: a meal marked «Comemos fuera» (owner, 2026-12-19); it has no dishes and adds nothing to the grocery list.
 - **grocery_item**: menu_id, ingredient, total_quantity, unit, checked, extra (true for items added by hand).
 - **import_job**: id, user_id, url (empty for dictation), input_type (text | image | video | voice), status, result recipe_id, error. Uploaded screenshots, videos and voice recordings are stored in R2 temporarily and deleted after the import finishes.
 
 ## Rules and edge cases
 - **Scaling:** factor = chosen servings ÷ base servings (e.g. 500 g pasta makes 4; 8 servings → 1 kg). Non-scalable lines ("sal al gusto") are shown unchanged. Results are rounded to sensible steps per unit (e.g. grams to 5 g, eggs and pieces to whole or half units).
 - **Units:** convert within a family (g↔kg, ml↔l) and show the most readable one. Grocery totals add only compatible units; incompatible ones are listed separately.
+- **Dishes over several days (owner, 2026-12-19):** a dish is cooked once and eaten on `days` days in a row (not past Sunday). The grocery list buys the recipe scaled to servings × days, once. "Ver receta" opens it scaled the same way.
 - **Grocery list:** regenerated when the menu changes; ticked items and extras are kept. A ticked item whose total grows comes back unticked with the new total, so the difference gets bought; a total that stays the same or shrinks stays ticked (owner, 2026-12-19). The same ingredient merges ignoring case, accents and plurals ("chiles poblanos" with "chile poblano"). "Al gusto" ingredients are listed once without an amount, unless another dish gives them one. Tazas, cucharadas and pieces only add to the same unit; they are not converted to grams or millilitres.
 - **Store sections:** Frutas y verduras, Carnes y pescados, Lácteos y huevo, Panadería y tortillas, Abarrotes, Especias y condimentos, Congelados, Bebidas, Otros. A built-in list of common Mexican ingredients picks the section (whole name first, then its first word: "caldo de pollo" → Abarrotes); unknown ingredients go to Otros. A section the user picks for an ingredient is remembered and wins (owner, 2026-12-19).
 - **CHEF:** suggests a menu using saved recipes first, then new ones; new recipes are saved only if the user accepts them. CHEF answers in Spanish. Daily usage limit per user to control cost. CHEF talks to models through one provider interface with two implementations, Claude Haiku 5.5 and Cloudflare Workers AI, selectable in settings ([0006](../decisions/0006-chef-ai-providers.md)).

@@ -34,6 +34,7 @@ export default function AddDishScreen() {
     meal: 'lunch',
     course: 'main',
     servings: 4,
+    days: 1,
   });
   const recipe = recipeId === undefined ? undefined : recipes[recipeId];
   const strings = es.dishForm;

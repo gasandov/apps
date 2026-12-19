@@ -86,10 +86,13 @@ function DishEditor({ dish, weekStart, onCancel, onSave, onRemove }: DishEditorP
     meal: dish.meal,
     course: dish.course,
     servings: dish.servings,
+    days: dish.days,
   });
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const strings = es.dishForm;
-  const servingsText = es.recipeDetail.servingsValue(placement.servings);
+  // The recipe is cooked once for every day the dish is eaten, so it opens scaled for all of them.
+  const batchServings = placement.servings * placement.days;
+  const servingsText = es.recipeDetail.servingsValue(batchServings);
 
   return (
     <ScrollView
@@ -106,7 +109,7 @@ function DishEditor({ dish, weekStart, onCancel, onSave, onRemove }: DishEditorP
       <Link
         href={{
           pathname: '/recipes/[id]',
-          params: { id: dish.recipeId, servings: String(placement.servings) },
+          params: { id: dish.recipeId, servings: String(batchServings) },
         }}
         asChild
       >

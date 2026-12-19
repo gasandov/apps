@@ -78,7 +78,8 @@ function groceryDishes(weekStart: string, tables: GroceryTables): GroceryDish[] 
     linesByRecipe.set(recipeId, lines);
   }
   return weekDishesFromTables(weekStart, tables).map((dish) => ({
-    servings: dish.servings,
+    // Cooked once for every day it is eaten.
+    servings: dish.servings * dish.days,
     baseServings: tables.recipes[dish.recipeId]?.baseServings ?? dish.servings,
     lines: (linesByRecipe.get(dish.recipeId) ?? []).sort((a, b) => a.position - b.position),
   }));
