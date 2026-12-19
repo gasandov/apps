@@ -144,6 +144,10 @@ export const es = {
     emptyWeek: (addLabel: string) =>
       `Aún no hay platillos en esta semana. Toca «${addLabel}» en cualquier día para empezar.`,
     today: 'Hoy',
+    weekDays: 'Días de la semana',
+    goToDay: (day: string, isToday: boolean, planned: boolean) =>
+      `Ir al ${day.toLowerCase()}${isToday ? ', hoy' : ''}${planned ? ', con platillos' : ', sin platillos'}`,
+    viewGroceryList: 'Ver lista de compras',
     noDishes: 'Sin platillos',
     addDish: 'Agregar platillo',
     addDishTo: (day: string) => `Agregar platillo para el ${day.toLowerCase()}`,

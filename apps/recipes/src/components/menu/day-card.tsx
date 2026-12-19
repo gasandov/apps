@@ -1,6 +1,7 @@
 import { Link } from 'expo-router';
 
 import { DishRow } from '@/components/menu/dish-row';
+import { ThemedIonicons } from '@/components/themed-icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -25,7 +26,7 @@ export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCar
   return (
     <VStack
       space="sm"
-      className={`rounded-xl border p-4 ${isToday ? 'border-primary' : 'border-border'}`}
+      className={`rounded-xl border p-4 ${isToday ? 'border-primary bg-accent/40' : 'border-border bg-card'}`}
     >
       <HStack space="sm" className="items-center">
         <Heading size="md" className="flex-1">
@@ -81,6 +82,7 @@ export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCar
           className="min-h-11 self-start"
           accessibilityLabel={es.menu.addDishTo(label)}
         >
+          <ThemedIonicons name="add" size={18} colorClassName="accent-foreground" />
           <ButtonText>{es.menu.addDish}</ButtonText>
         </Button>
       </Link>
