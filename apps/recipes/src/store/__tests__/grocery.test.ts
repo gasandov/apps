@@ -71,7 +71,7 @@ describe('groceryListFromTables', () => {
 
     expect(list(store)).toEqual([
       {
-        id: groceryItemId(WEEK, 'jitomates|mass'),
+        id: groceryItemId(WEEK, 'jitomate|mass'),
         name: 'jitomates',
         quantity: 500,
         unit: 'g',
@@ -104,11 +104,14 @@ describe('groceryListFromTables', () => {
     expect(summary(store)).toEqual([]);
   });
 
-  it('uses a section the user chose for an ingredient', () => {
-    const { store, deps, pastaId, dish } = setup();
+  it('uses a section the user chose for an ingredient, singular or plural', () => {
+    const { store, deps, pastaId, salsaId, dish } = setup();
     addDish(store, { ...dish, recipeId: pastaId }, deps);
     store.setRow('ingredients', 'i1', { name: 'Pasta', storeSection: 'other' });
     store.setRow('ingredients', 'i2', { name: 'sal', storeSection: 'not-a-section' });
+    store.setRow('ingredients', 'i3', { name: 'Jitomate', storeSection: 'pantry' });
+    addDish(store, { ...dish, recipeId: salsaId }, deps);
+    expect(item(store, 'jitomates').section).toBe('pantry');
     expect(item(store, 'pasta').section).toBe('other');
     expect(item(store, 'sal').section).toBe('spices');
   });

@@ -29,7 +29,7 @@ export function isStoreSection(value: string): value is StoreSection {
 
 /**
  * Common ingredients by section, written normalized (lowercase, no accents)
- * and singular. Plurals are found by dropping a final "s" or "es".
+ * and singular, as `ingredientKey` writes them; plurals match through it.
  */
 const SECTION_WORDS: Readonly<Record<Exclude<StoreSection, 'other'>, readonly string[]>> = {
   produce: [
@@ -154,6 +154,8 @@ const SECTION_WORDS: Readonly<Record<Exclude<StoreSection, 'other'>, readonly st
     'vinagre',
   ],
   spices: [
+    'chile en polvo',
+    'chile seco',
     'clavo',
     'comino',
     'consome en polvo',
@@ -176,32 +178,51 @@ const SECTION_BY_WORD: ReadonlyMap<string, StoreSection> = new Map(
   ),
 );
 
-/** The same text with a final "s" or "es" dropped, most likely singular first. */
-function singularForms(word: string): string[] {
-  const forms = [word];
-  if (word.endsWith('es')) {
-    forms.push(word.slice(0, -2));
-  }
-  if (word.endsWith('s')) {
-    forms.push(word.slice(0, -1));
-  }
-  return forms;
-}
+/** Single words of the built-in list, to tell "limones" (limón) from "chiles" (chile). */
+const KNOWN_WORDS: ReadonlySet<string> = new Set(
+  [...SECTION_BY_WORD.keys()].filter((word) => !word.includes(' ')),
+);
 
-function lookUp(text: string): StoreSection | undefined {
-  for (const form of singularForms(text)) {
-    const section = SECTION_BY_WORD.get(form);
-    if (section !== undefined) {
-      return section;
+/**
+ * A word's singular form, by Spanish plural rules: "jitomates" → jitomate,
+ * "limones" → limon, "nueces" → nuez. Known ingredients settle the doubtful
+ * cases ("chiles" → chile but "frijoles" → frijol). Words of three letters
+ * or fewer ("res", "sal") are kept as they are.
+ */
+function singularWord(word: string): string {
+  if (word.length <= 3 || !word.endsWith('s')) {
+    return word;
+  }
+  const withoutS = word.slice(0, -1);
+  const withoutEs = word.slice(0, -2);
+  if (word.endsWith('es')) {
+    if (KNOWN_WORDS.has(withoutEs)) {
+      return withoutEs;
+    }
+    if (withoutEs.endsWith('c')) {
+      return `${withoutEs.slice(0, -1)}z`;
     }
   }
-  return undefined;
+  if (KNOWN_WORDS.has(withoutS)) {
+    return withoutS;
+  }
+  return word.endsWith('es') && /[lnr]$/.test(withoutEs) ? withoutEs : withoutS;
+}
+
+/**
+ * The key that tells ingredients apart: lowercase, no accents, single
+ * spaces, each word in singular. "Chiles  Poblanos" and "chile poblano" share
+ * the key "chile poblano". The grocery list merges lines and keeps ticks by
+ * it, and sections the user picks are saved under it.
+ */
+export function ingredientKey(name: string): string {
+  return normalizeForSearch(name).split(/\s+/).filter(Boolean).map(singularWord).join(' ');
 }
 
 /**
  * The store section an ingredient is usually found in. A section the user
- * chose for it wins (`chosen`, keyed by normalized name); then the whole name
- * is looked up ("hoja de laurel"); then its first word, which names the
+ * chose for it wins (`chosen`, keyed by `ingredientKey`); then the whole name
+ * is looked up ("hojas de laurel"); then its first word, which names the
  * ingredient in Spanish ("caldo de pollo" → caldo, "chiles poblanos" → chile).
  * Anything else goes to Otros.
  */
@@ -209,7 +230,7 @@ export function sectionForIngredient(
   name: string,
   chosen: ReadonlyMap<string, StoreSection> = new Map(),
 ): StoreSection {
-  const text = normalizeForSearch(name).replaceAll(/\s+/g, ' ');
-  const firstWord = text.split(' ')[0] ?? '';
-  return chosen.get(text) ?? lookUp(text) ?? lookUp(firstWord) ?? 'other';
+  const key = ingredientKey(name);
+  const firstWord = key.split(' ')[0] ?? '';
+  return chosen.get(key) ?? SECTION_BY_WORD.get(key) ?? SECTION_BY_WORD.get(firstWord) ?? 'other';
 }

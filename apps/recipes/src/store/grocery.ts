@@ -1,7 +1,7 @@
 import { buildGroceryList, isStillTicked, type GroceryDish } from '@/lib/grocery-list';
-import { normalizeForSearch } from '@/lib/recipe-search';
 import {
   STORE_SECTIONS,
+  ingredientKey,
   isStoreSection,
   sectionForIngredient,
   type StoreSection,
@@ -48,12 +48,12 @@ export function groceryItemId(weekStart: string, entryKey: string): string {
   return `${menuIdForWeek(weekStart)}/${entryKey}`;
 }
 
-/** Sections the user picked for ingredients, keyed by normalized name. */
+/** Sections the user picked for ingredients, keyed by `ingredientKey`. */
 function chosenSections(ingredients: GroceryTables['ingredients']): Map<string, StoreSection> {
   const chosen = new Map<string, StoreSection>();
   for (const { name, storeSection } of Object.values(ingredients)) {
     if (isStoreSection(storeSection)) {
-      chosen.set(normalizeForSearch(name).replaceAll(/\s+/g, ' '), storeSection);
+      chosen.set(ingredientKey(name), storeSection);
     }
   }
   return chosen;
@@ -116,11 +116,12 @@ export function groceryListFromTables(weekStart: string, tables: GroceryTables):
       checked: row.checked,
       extra: true,
     }));
-  // Extras go after the menu's lines of their section, in the order they were added.
+  // Extras go after the menu's lines of their section, by name.
   return [...fromMenu, ...extras].sort(
     (a, b) =>
       STORE_SECTIONS.indexOf(a.section) - STORE_SECTIONS.indexOf(b.section) ||
-      Number(a.extra) - Number(b.extra),
+      Number(a.extra) - Number(b.extra) ||
+      (a.extra && b.extra ? a.name.localeCompare(b.name, 'es') || a.id.localeCompare(b.id) : 0),
   );
 }
 

@@ -63,6 +63,26 @@ describe('buildGroceryList', () => {
     expect(summary(list)).toEqual(['jitomate 5 piece', 'limón 3 piece', 'huevo 5']);
   });
 
+  it('merges plurals of several words, and plurals with no singular in the week', () => {
+    const list = buildGroceryList([
+      dish(4, 4, [line(2, 'piece', 'chiles poblanos'), line(4, 'piece', 'nopales')]),
+      dish(4, 4, [line(1, 'piece', 'Chile poblano'), line(200, 'g', 'nueces')]),
+    ]);
+    expect(list.map(({ key, name, quantity }) => [key, name, quantity])).toEqual([
+      ['chile poblano|piece', 'Chile poblano', 3],
+      ['nopal|piece', 'nopales', 4],
+      ['nuez|mass', 'nueces', 200],
+    ]);
+  });
+
+  it('rounds a total that crosses into the next unit (998 g → 1 kg)', () => {
+    const list = buildGroceryList([
+      dish(4, 4, [line(498, 'g', 'carne')]),
+      dish(4, 4, [line(500, 'g', 'carne')]),
+    ]);
+    expect(summary(list)).toEqual(['carne 1 kg']);
+  });
+
   it('does not cut names that merely end in "s"', () => {
     const list = buildGroceryList([
       dish(4, 4, [line(200, 'g', 'arroz'), line(100, 'g', 'ejotes')]),
@@ -155,7 +175,7 @@ describe('buildGroceryList', () => {
   it('uses the sections the user chose', () => {
     const list = buildGroceryList(
       [dish(4, 4, [line(1, 'piece', 'servilletas')])],
-      new Map([['servilletas', 'pantry']]),
+      new Map([['servilleta', 'pantry']]),
     );
     expect(list[0]?.section).toBe('pantry');
   });
@@ -163,6 +183,15 @@ describe('buildGroceryList', () => {
   it('ignores blank names and treats bad servings as no scaling', () => {
     const list = buildGroceryList([dish(0, 4, [line(100, 'g', 'pasta'), line(1, 'g', '  ')])]);
     expect(summary(list)).toEqual(['pasta 100 g']);
+  });
+
+  it('keeps the same key whatever else is on the menu, so ticks survive', () => {
+    const alone = buildGroceryList([dish(4, 4, [line(500, 'g', 'jitomates')])]);
+    const withSingular = buildGroceryList([
+      dish(4, 4, [line(500, 'g', 'jitomates')]),
+      dish(4, 4, [line(2, null, 'jitomate')]),
+    ]);
+    expect(withSingular.map((entry) => entry.key)).toContain(alone[0]?.key);
   });
 
   it('keeps the same key when amounts change, so ticks survive', () => {

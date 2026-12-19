@@ -2,7 +2,12 @@ import type { IngredientLine } from '@/store/recipes';
 
 import { normalizeForSearch } from './recipe-search';
 import { readableUnit, roundAmount, type Amount } from './scaling';
-import { STORE_SECTIONS, sectionForIngredient, type StoreSection } from './store-sections';
+import {
+  STORE_SECTIONS,
+  ingredientKey,
+  sectionForIngredient,
+  type StoreSection,
+} from './store-sections';
 import { UNIT_CODES, type UnitCode } from './units';
 
 /** One planned dish, with its recipe's base servings and ingredient lines. */
@@ -68,30 +73,18 @@ function baseUnit(measure: Measure): UnitCode | null {
   }
 }
 
-/** Rounds and picks the readable unit, the same way a scaled recipe line does. */
+/**
+ * Rounds and picks the readable unit, the same way a scaled recipe line does.
+ * Twice, because rounding can cross into the next unit: 997 g rounds to
+ * 1000 g, which reads as 1 kg and then rounds in kg steps.
+ */
 function tidy(amount: Amount): Amount {
   return roundAmount(readableUnit(roundAmount(readableUnit(amount))));
 }
 
-function nameKey(name: string): string {
-  return normalizeForSearch(name).replaceAll(/\s+/g, ' ');
-}
-
-/**
- * Maps each ingredient name to the name it is listed under, so plurals merge
- * with singulars ("jitomates" with "jitomate", "limones" with "limón"). A
- * plural only merges when the singular is also in the list, so names that
- * merely end in "s" ("arroz", "ejotes") are never cut on their own.
- */
-function canonicalKeys(keys: ReadonlySet<string>): Map<string, string> {
-  const canonical = new Map<string, string>();
-  for (const key of keys) {
-    const singular = [key.slice(0, -1), key.slice(0, -2)].find(
-      (candidate, index) => key.endsWith(index === 0 ? 's' : 'es') && keys.has(candidate),
-    );
-    canonical.set(key, singular ?? key);
-  }
-  return canonical;
+/** Whether a name is written in singular, i.e. it reads the same as its key. */
+function isSingular(name: string, key: string): boolean {
+  return normalizeForSearch(name).replaceAll(/\s+/g, ' ') === key;
 }
 
 type Total = { name: string; measure: Measure; base: number };
@@ -109,7 +102,7 @@ function compareEntries(a: GroceryEntry, b: GroceryEntry): number {
  * Builds the week's grocery list from its dishes:
  * - each dish's lines are scaled from the recipe's base servings to the dish's servings;
  * - lines that don't scale keep their amount, once per dish;
- * - the same ingredient (ignoring case, accents and plurals) adds up when its
+ * - the same ingredient (same `ingredientKey`: ignoring case, accents and plurals) adds up when its
  *   units are compatible, and gets one line per kind of unit when they aren't;
  * - an ingredient with no amount ("sal al gusto") is listed once, and only
  *   when no dish gives it an amount;
@@ -117,7 +110,7 @@ function compareEntries(a: GroceryEntry, b: GroceryEntry): number {
  * - lines come sorted by store section, then name.
  *
  * `chosenSections` holds sections the user picked for ingredients, keyed by
- * normalized name; other ingredients get their usual section.
+ * `ingredientKey`; other ingredients get their usual section.
  */
 export function buildGroceryList(
   dishes: readonly GroceryDish[],
@@ -133,12 +126,10 @@ export function buildGroceryList(
         factor: line.scalable && line.quantity !== null ? factor : 1,
       }));
   });
-  const canonical = canonicalKeys(new Set(lines.map(({ line }) => nameKey(line.ingredientName))));
-
   const totals = new Map<string, Total>();
   const withAmount = new Set<string>();
   for (const { line, factor } of lines) {
-    const ingredient = canonical.get(nameKey(line.ingredientName)) ?? '';
+    const ingredient = ingredientKey(line.ingredientName);
     const measure = measureOf(line.quantity, line.unit);
     const key = `${ingredient}|${measure}`;
     const base = line.quantity === null ? 0 : toBase(line.quantity * factor, line.unit);
@@ -148,7 +139,7 @@ export function buildGroceryList(
     } else {
       total.base += base;
       // List it under its singular name when one is used.
-      if (nameKey(line.ingredientName) === ingredient && nameKey(total.name) !== ingredient) {
+      if (isSingular(line.ingredientName, ingredient) && !isSingular(total.name, ingredient)) {
         total.name = line.ingredientName.trim();
       }
     }

@@ -2,6 +2,7 @@ import { es } from '@/i18n/es';
 
 import {
   STORE_SECTIONS,
+  ingredientKey,
   isStoreSection,
   sectionForIngredient,
   type StoreSection,
@@ -21,6 +22,26 @@ describe('STORE_SECTIONS', () => {
   });
 });
 
+describe('ingredientKey', () => {
+  it.each([
+    ['Jitomates', 'jitomate'],
+    ['  Chiles   Poblanos ', 'chile poblano'],
+    ['limones', 'limon'],
+    ['Champiñones', 'champinon'],
+    ['frijoles', 'frijol'],
+    ['nueces', 'nuez'],
+    ['elotes', 'elote'],
+    ['flores de calabaza', 'flor de calabaza'],
+    ['arroz', 'arroz'],
+    ['res', 'res'],
+    ['salsas verdes', 'salsa verde'],
+    ['tamales', 'tamal'],
+    ['sal', 'sal'],
+  ])('writes "%s" as "%s"', (name, key) => {
+    expect(ingredientKey(name)).toBe(key);
+  });
+});
+
 describe('sectionForIngredient', () => {
   it.each([
     ['Jitomate', 'produce'],
@@ -35,6 +56,11 @@ describe('sectionForIngredient', () => {
     ['Aceite de oliva', 'pantry'],
     ['azúcar', 'pantry'],
     ['hoja de laurel', 'spices'],
+    ['Hojas de laurel', 'spices'],
+    ['chile en polvo', 'spices'],
+    ['nopales', 'produce'],
+    ['frijoles negros', 'pantry'],
+    ['nueces', 'pantry'],
     ['sal', 'spices'],
     ['agua', 'drinks'],
     ['servilletas', 'other'],
@@ -51,6 +77,7 @@ describe('sectionForIngredient', () => {
   it('uses the section the user chose, matched by normalized name', () => {
     const chosen = new Map<string, StoreSection>([['salsa verde', 'produce']]);
     expect(sectionForIngredient('  Salsa   Verde ', chosen)).toBe('produce');
+    expect(sectionForIngredient('salsas verdes', chosen)).toBe('produce');
     expect(sectionForIngredient('salsa roja', chosen)).toBe('pantry');
   });
 });
