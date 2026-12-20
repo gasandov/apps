@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Image, View } from 'react-native';
 
 import { FavoriteIcon } from '@/components/recipes/favorite-icon';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { HStack } from '@/components/ui/hstack';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
@@ -31,8 +31,8 @@ export function PhotoPlaceholder({
   const tint = placeholderTint(id);
   return (
     <View className={`h-full w-full items-center justify-center ${tint.background}`}>
-      <ThemedIonicons
-        name="restaurant-outline"
+      <Icon
+        name="utensils"
         size={iconSize}
         colorClassName={tint.icon}
         accessibilityElementsHidden
@@ -95,8 +95,9 @@ export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: Re
           )}
           {time === '' ? null : (
             <HStack space="xs" className="items-center">
-              <ThemedIonicons
-                name="time-outline"
+              <Icon
+                name="clock"
+                outline
                 size={14}
                 colorClassName="accent-muted-foreground"
                 accessibilityElementsHidden

@@ -14,6 +14,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaListener } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable, useUniwind } from 'uniwind';
 
+import { ICON_FONTS } from '@/components/icon';
 import { LoadingScreen } from '@/components/loading-screen';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
@@ -96,6 +97,8 @@ export default function RootLayout() {
     DMSans_400Regular,
     DMSans_500Medium,
     DMSans_700Bold,
+    // Loaded with the text font, so icons never pop in after the first paint.
+    ...ICON_FONTS,
   });
   // A font that fails to load must not block the app: it falls back to the system font.
   const fontsReady = fontsLoaded || fontError !== null;

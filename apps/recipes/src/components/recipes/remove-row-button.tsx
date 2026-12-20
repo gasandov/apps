@@ -1,4 +1,4 @@
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
 
 type RemoveRowButtonProps = Readonly<{
@@ -12,12 +12,14 @@ export function RemoveRowButton({ label, onPress }: RemoveRowButtonProps) {
   return (
     <Button
       variant="ghost"
-      className="size-11 rounded-full p-0"
+      // h-11 w-11, not size-11: the Button's own h-fit would win over size-11 and halve the height.
+      className="h-11 w-11 rounded-full p-0"
       accessibilityLabel={label}
       onPress={onPress}
     >
-      <ThemedIonicons
-        name="trash-outline"
+      <Icon
+        name="trash-can"
+        outline
         size={20}
         colorClassName="accent-destructive"
         accessibilityElementsHidden

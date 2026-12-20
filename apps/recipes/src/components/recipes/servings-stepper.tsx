@@ -1,6 +1,6 @@
 import { AccessibilityInfo } from 'react-native';
 
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
@@ -30,8 +30,8 @@ export function ServingsStepper({
   return (
     <HStack className="items-center justify-between rounded-xl border border-border bg-card py-3 pl-4 pr-3">
       <HStack space="sm" className="items-center">
-        <ThemedIonicons
-          name="people-outline"
+        <Icon
+          name="user-group"
           size={20}
           colorClassName="accent-foreground"
           accessibilityElementsHidden
@@ -42,12 +42,12 @@ export function ServingsStepper({
       <HStack space="xs" className="items-center">
         <Button
           variant="secondary"
-          className="size-11 rounded-full p-0"
+          className="h-11 w-11 rounded-full p-0"
           accessibilityLabel={es.recipeDetail.fewerServings}
           isDisabled={servings <= MIN_SERVINGS}
           onPress={() => change(-1)}
         >
-          <ThemedIonicons name="remove" size={20} colorClassName="accent-secondary-foreground" />
+          <Icon name="minus" size={20} colorClassName="accent-secondary-foreground" />
         </Button>
         <Text
           size="xl"
@@ -59,12 +59,12 @@ export function ServingsStepper({
           {servings}
         </Text>
         <Button
-          className="size-11 rounded-full p-0"
+          className="h-11 w-11 rounded-full p-0"
           accessibilityLabel={es.recipeDetail.moreServings}
           isDisabled={servings >= MAX_SERVINGS}
           onPress={() => change(1)}
         >
-          <ThemedIonicons name="add" size={20} colorClassName="accent-primary-foreground" />
+          <Icon name="plus" size={20} colorClassName="accent-primary-foreground" />
         </Button>
       </HStack>
     </HStack>
