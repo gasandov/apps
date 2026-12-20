@@ -8,7 +8,7 @@ export const es = {
   tabs: {
     recipes: 'Recetas',
     menu: 'Menú',
-    groceryList: 'Lista de compras',
+    groceryList: 'Compras',
     settings: 'Ajustes',
   },
   recipes: {
@@ -147,7 +147,6 @@ export const es = {
     weekDays: 'Días de la semana',
     goToDay: (day: string, isToday: boolean, planned: boolean) =>
       `Ir al ${day.toLowerCase()}${isToday ? ', hoy' : ''}${planned ? ', con platillos' : ', sin platillos'}`,
-    viewGroceryList: 'Ver lista de compras',
     noDishes: 'Sin platillos',
     addDish: 'Agregar platillo',
     addDishTo: (day: string) => `Agregar platillo para el ${day.toLowerCase()}`,

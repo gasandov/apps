@@ -1,4 +1,3 @@
-import { Link } from 'expo-router';
 import { type ComponentRef, useMemo, useRef } from 'react';
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
@@ -6,8 +5,6 @@ import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
 import { SafeAreaView } from '@/components/safe-area-view';
-import { Icon } from '@/components/icon';
-import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
@@ -101,12 +98,6 @@ export default function MenuScreen() {
             plannedDays={plannedDays}
             onSelectDay={(day) => scrollToDay(day, true)}
           />
-          <Link href="/grocery-list" asChild>
-            <Button variant="outline" className="min-h-11 self-end">
-              <Icon name="cart-shopping" size={18} colorClassName="accent-foreground" />
-              <ButtonText>{es.menu.viewGroceryList}</ButtonText>
-            </Button>
-          </Link>
           {dishes.length === 0 ? (
             <Text className="text-muted-foreground">{es.menu.emptyWeek(es.menu.addDish)}</Text>
           ) : null}
