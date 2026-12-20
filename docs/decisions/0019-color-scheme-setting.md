@@ -17,7 +17,7 @@ Option 1. The owner chose "Sistema/Claro/Oscuro (Recommended)".
 How it works:
 - The TinyBase store keeps the value `colorScheme` (`'system' | 'light' | 'dark'`, default `'system'`). It is read through `parseColorScheme` (`src/lib/color-scheme.ts`), so an unknown value follows the system.
 - The root layout passes the choice to `GluestackUIProvider`, which switches the Uniwind theme. React Navigation's colors and the status bar follow.
-- On web, the app also copies the choice to `localStorage['recipes-color-scheme']`. The page script in `src/app/+html.tsx` reads that key before the app loads, so a reload paints the chosen colors from the first frame. It never reads TinyBase's own storage format.
+- On web, when the user picks a theme in Ajustes, the app also copies it to `localStorage['recipes-color-scheme']`. The page script in `src/app/+html.tsx` reads that key with `readSavedColorScheme` before the app loads, so a reload paints the chosen colors from the first frame. It never reads TinyBase's own storage format, and a store that fails to load never overwrites the copy.
 
 ## Consequences
 - Ajustes has an "Apariencia" card with three chips. Changing it re-themes the whole app at once.

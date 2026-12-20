@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useLayoutEffect } from 'react';
 import { View, ViewProps } from 'react-native';
 import { OverlayProvider } from '@gluestack-ui/core/overlay/creator';
 import { ToastProvider } from '@gluestack-ui/core/toast/creator';
@@ -14,7 +14,8 @@ export function GluestackUIProvider({
   readonly children?: React.ReactNode;
   readonly style?: ViewProps['style'];
 }) {
-  useEffect(() => {
+  // Before paint, so a saved Claro/Oscuro never shows a frame of the other theme.
+  useLayoutEffect(() => {
     if (mode === 'system') {
       Uniwind.setTheme('system');
     } else {

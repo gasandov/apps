@@ -20,7 +20,6 @@ import { LoadingScreen } from '@/components/loading-screen';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
-import { rememberColorScheme } from '@/lib/remember-color-scheme';
 import { useValue } from '@/store/hooks';
 import { StoreProvider } from '@/store/store-provider';
 
@@ -98,13 +97,13 @@ function AppNavigator() {
 
 /**
  * Applies the light/dark choice saved in Ajustes (ADR 0019). It sits inside
- * StoreProvider to read it; while saved data loads, the splash (native) or the
- * page script in `+html.tsx` (web) already shows the right colors.
+ * StoreProvider to read it. While saved data loads, the native splash covers
+ * the screen, and on web the page script in `+html.tsx` has already applied
+ * the saved choice.
  */
 function ThemedApp() {
   const scheme = parseColorScheme(useValue('colorScheme'));
   const { theme } = useUniwind();
-  useEffect(() => rememberColorScheme(scheme), [scheme]);
   return (
     <GluestackUIProvider mode={scheme}>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
