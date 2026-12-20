@@ -19,9 +19,17 @@ export const WORKERS_AI_VISION_MODELS = {
 export type WorkersAiModelKey = keyof typeof WORKERS_AI_MODELS;
 const DEFAULT_MAX_TOKENS = 1024;
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+/** Text models answer `{ response }`; the vision models answer in OpenAI form (`choices[0].message.content`). */
 function readResponse(result: unknown): string | null {
-  if (typeof result !== 'object' || result === null || !('response' in result)) return null;
-  return typeof result.response === 'string' ? result.response : null;
+  if (!isRecord(result)) return null;
+  if (typeof result.response === 'string') return result.response;
+  const [choice] = Array.isArray(result.choices) ? result.choices : [];
+  const content = isRecord(choice) && isRecord(choice.message) ? choice.message.content : null;
+  return typeof content === 'string' ? content : null;
 }
 
 function visionInput(
