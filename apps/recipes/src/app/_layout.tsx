@@ -21,6 +21,9 @@ import { StoreProvider } from '@/store/store-provider';
 
 void SplashScreen.preventAutoHideAsync();
 
+/** Longest the splash stays up while the app loads. */
+const SPLASH_TIMEOUT_MS = 8000;
+
 /** A theme color as React Navigation wants it, or the fallback before the CSS loads. */
 function colorOf(value: string | number | undefined, fallback: ColorValue): ColorValue {
   return value === undefined ? fallback : String(value);
@@ -104,13 +107,21 @@ export default function RootLayout() {
   useEffect(() => {
     if (fontsReady && storeReady) void SplashScreen.hideAsync();
   }, [fontsReady, storeReady]);
+  // If device storage never answers, the loading screen replaces the splash
+  // rather than the app hanging on it.
+  useEffect(() => {
+    const timer = setTimeout(() => void SplashScreen.hideAsync(), SPLASH_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
   return (
     <SafeAreaListener onChange={({ insets }) => Uniwind.updateInsets(insets)}>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <GluestackUIProvider mode="system">
-          <StoreProvider onReady={markStoreReady}>
-            {fontsReady ? <AppNavigator /> : <LoadingScreen />}
+          {/* One loading screen for both waits, so the spinner doesn't restart. */}
+          {fontsReady ? null : <LoadingScreen />}
+          <StoreProvider fallback={fontsReady ? <LoadingScreen /> : null} onReady={markStoreReady}>
+            {fontsReady ? <AppNavigator /> : null}
           </StoreProvider>
         </GluestackUIProvider>
       </GestureHandlerRootView>
