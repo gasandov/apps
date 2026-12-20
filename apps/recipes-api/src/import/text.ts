@@ -1,3 +1,4 @@
+import { isUnitCode, UNIT_CODES, type UnitCode } from '@apps/shared';
 import { Hono } from 'hono';
 import { generateJson } from '../chef/json';
 import { selectProvider, type ChefEnv } from '../chef/select';
@@ -11,28 +12,6 @@ export const MAX_STEPS = 60;
 export const MAX_LINE = 300;
 export const MAX_SERVINGS = 100;
 export const MAX_MINUTES = 3000;
-
-/** Same codes as the app's units (decision 0012). */
-export const UNIT_CODES = [
-  'g',
-  'kg',
-  'ml',
-  'l',
-  'cup',
-  'tbsp',
-  'tsp',
-  'piece',
-  'clove',
-  'stick',
-  'slice',
-  'can',
-  'pinch',
-] as const;
-export type UnitCode = (typeof UNIT_CODES)[number];
-
-function isUnitCode(value: string): value is UnitCode {
-  return UNIT_CODES.some((code) => code === value);
-}
 
 export interface ImportTextRequest {
   readonly url: string;

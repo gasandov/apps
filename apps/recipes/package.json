@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {
+    "@apps/shared": "workspace:*",
     "@expo-google-fonts/dm-sans": "^0.4.2",
     "@expo/html-elements": "^0.12.5",
     "@expo/vector-icons": "^15.1.1",

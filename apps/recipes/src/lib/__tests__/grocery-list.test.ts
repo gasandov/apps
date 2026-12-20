@@ -7,7 +7,7 @@ import {
   type GroceryDish,
   type GroceryEntry,
 } from '../grocery-list';
-import type { UnitCode } from '../units';
+import type { UnitCode } from '@apps/shared';
 
 function line(
   quantity: number | null,

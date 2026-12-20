@@ -6,7 +6,7 @@ import {
   sectionForIngredient,
   type StoreSection,
 } from '@/lib/store-sections';
-import type { UnitCode } from '@/lib/units';
+import type { UnitCode } from '@apps/shared';
 
 import type { Table } from 'tinybase/with-schemas';
 

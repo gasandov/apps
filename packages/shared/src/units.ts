@@ -25,3 +25,8 @@ export const UNIT_CODES = codes([
 ]);
 
 export type UnitCode = (typeof UNIT_CODES)[number];
+
+/** Narrows a string (for example a model reply) to a unit code. */
+export function isUnitCode(value: string): value is UnitCode {
+  return UNIT_CODES.some((code) => code === value);
+}

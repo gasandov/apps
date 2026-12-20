@@ -1,7 +1,7 @@
 import { createMergeableStore, type MergeableStore } from 'tinybase/with-schemas';
 
 import { MEALS } from '@/lib/menu';
-import { UNIT_CODES } from '@/lib/units';
+import { UNIT_CODES } from '@apps/shared';
 
 /**
  * Creates the app's on-device store with its schema.
