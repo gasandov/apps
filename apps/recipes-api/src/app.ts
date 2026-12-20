@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { createChefRoutes } from './chef/chat';
+import { createMenuRoutes } from './chef/menu';
 
 export const app = new Hono();
 
@@ -7,3 +8,4 @@ export const app = new Hono();
 app.get('/health', (c) => c.json({ status: 'ok', service: 'recipes-api' }));
 
 app.route('/chef', createChefRoutes());
+app.route('/chef', createMenuRoutes());
