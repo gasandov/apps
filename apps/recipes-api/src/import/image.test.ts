@@ -144,6 +144,13 @@ describe('Workers AI vision input', () => {
     );
   });
 
+  it('reads the OpenAI-style reply the vision model returns', async () => {
+    const ai = {
+      run: async () => ({ choices: [{ message: { content: 'hola' } }] }),
+    };
+    expect(await createWorkersAiProvider(ai, 'llama').generate(request)).toBe('hola');
+  });
+
   it('keeps the text model when there is no image', async () => {
     const { provider, calls } = capture('llama');
     await provider.generate({ system: 's', messages: [{ role: 'user', content: 'q' }] });
