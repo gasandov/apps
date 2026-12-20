@@ -1,5 +1,6 @@
 import { parseChatReply, parseCookReply, parseMenuReply, parseUsage } from './parse-reply';
 import type {
+  ChatRecipe,
   ChatReply,
   ChefErrorKind,
   ChefMessage,
@@ -33,6 +34,8 @@ export type ChefClient = Readonly<{
   chat: (messages: readonly ChefMessage[]) => Promise<ChatReply>;
   menu: (request: MenuRequest) => Promise<MenuReply>;
   cook: (request: CookRequest) => Promise<CookReply>;
+  /** Asks about one saved recipe; the API answers only from it. */
+  recipeChat: (recipe: ChatRecipe, messages: readonly ChefMessage[]) => Promise<ChatReply>;
   usage: () => Promise<Usage>;
 }>;
 
@@ -117,6 +120,12 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     async cook(request) {
       const res = await post('/chef/cook', request);
       const reply = parseCookReply(await readJson(res));
+      if (!reply) throw new ChefApiError('unavailable');
+      return reply;
+    },
+    async recipeChat(recipe, messages) {
+      const res = await post('/chef/recipe-chat', { recipe, messages });
+      const reply = parseChatReply(await readJson(res), remainingFrom(res));
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
     },

@@ -78,6 +78,13 @@ export function createAppStore() {
         content: { type: 'string', default: '' },
         createdAt: { type: 'number', default: 0 },
       },
+      // Questions to CHEF about one saved recipe; deleted with the recipe.
+      recipeMessages: {
+        recipeId: { type: 'string', default: '' },
+        role: { enum: ['user', 'assistant'], default: 'user' },
+        content: { type: 'string', default: '' },
+        createdAt: { type: 'number', default: 0 },
+      },
       groceryItems: {
         menuId: { type: 'string', default: '' },
         ingredientName: { type: 'string', default: '' },

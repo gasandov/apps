@@ -46,6 +46,14 @@ export type CookPick = Readonly<{ recipeId: string; tip: string }>;
 
 export type CookReply = Readonly<{ picks: readonly CookPick[] }>;
 
+/** The one saved recipe a question is about (apps/recipes-api/src/chef/recipe-chat.ts). */
+export type ChatRecipe = Readonly<{
+  title: string;
+  servings: number;
+  ingredients: readonly string[];
+  steps: readonly string[];
+}>;
+
 export type ChatReply = Readonly<{ reply: string; remaining: number | undefined }>;
 
 export type Usage = Readonly<{ remaining: number; limit: number }>;

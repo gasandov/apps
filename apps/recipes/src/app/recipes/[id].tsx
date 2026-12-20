@@ -2,6 +2,7 @@ import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { RecipeChatSheet } from '@/components/chef/recipe-chat-sheet';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
@@ -66,6 +67,7 @@ function RecipeDetail({
   const store = useAppStore();
   const goBack = useGoBack();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [askingChef, setAskingChef] = useState(false);
   const deleting = useRef(false);
   const actions = es.recipeActions;
 
@@ -172,9 +174,14 @@ function RecipeDetail({
           ))}
         </VStack>
 
+        <Button variant="outline" className="mt-4 min-h-11" onPress={() => setAskingChef(true)}>
+          <Icon name="kitchen-set" size={18} colorClassName="accent-foreground" />
+          <ButtonText>{es.chef.recipeChat.open}</ButtonText>
+        </Button>
+
         <Button
           variant="outline"
-          className="mt-4 min-h-11 self-end"
+          className="min-h-11 self-end"
           accessibilityLabel={actions.deleteLabel(recipe.title)}
           onPress={() => setConfirmingDelete(true)}
         >
@@ -182,6 +189,12 @@ function RecipeDetail({
           <ButtonText className="text-destructive">{actions.delete}</ButtonText>
         </Button>
       </VStack>
+      <RecipeChatSheet
+        visible={askingChef}
+        recipe={recipe}
+        servings={servings}
+        onClose={() => setAskingChef(false)}
+      />
       <ConfirmDialog
         visible={confirmingDelete}
         title={actions.deleteTitle}

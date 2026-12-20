@@ -162,3 +162,21 @@ describe('cook', () => {
     expect(await kindOf(client.cook({ have: ['huevo'], recipes: [] }))).toBe('unavailable');
   });
 });
+
+describe('recipeChat', () => {
+  const recipe = { title: 'Sopa', servings: 4, ingredients: ['1 cebolla'], steps: ['Hervir.'] };
+  const messages = [{ role: 'user' as const, content: '¿Sin horno?' }];
+
+  it('posts the recipe and messages to /chef/recipe-chat', async () => {
+    const { client, calls } = buildClient(() => Response.json({ reply: 'Sí.' }));
+    const reply = await client.recipeChat(recipe, messages);
+    expect(reply.reply).toBe('Sí.');
+    expect(calls[0]?.url).toBe('https://api.test/chef/recipe-chat');
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ recipe, messages });
+  });
+
+  it('fails as unavailable when the reply has no text', async () => {
+    const { client } = buildClient(() => Response.json({}));
+    expect(await kindOf(client.recipeChat(recipe, messages))).toBe('unavailable');
+  });
+});
