@@ -1,11 +1,13 @@
 import { View } from 'react-native';
 
+import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
+import { COLOR_SCHEMES, parseColorScheme, type ColorScheme } from '@/lib/color-scheme';
 import { useValue } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
 
@@ -43,6 +45,26 @@ function SettingSwitch({ label, valueId }: SettingSwitchProps) {
   );
 }
 
+const COLOR_SCHEME_OPTIONS: readonly ChipOption<ColorScheme>[] = COLOR_SCHEMES.map((scheme) => ({
+  value: scheme,
+  label: es.settings.colorSchemes[scheme],
+}));
+
+/** Sistema / Claro / Oscuro, saved in the store; the whole app switches at once. */
+function ColorSchemeChoice() {
+  const store = useAppStore();
+  const scheme = parseColorScheme(useValue('colorScheme'));
+  return (
+    <ChoiceChips
+      label={es.settings.colorSchemeLabel}
+      options={COLOR_SCHEME_OPTIONS}
+      value={scheme}
+      allowAny={false}
+      onChange={(next) => store.setValue('colorScheme', next ?? 'system')}
+    />
+  );
+}
+
 export default function SettingsScreen() {
   const strings = es.settings;
   return (
@@ -54,6 +76,11 @@ export default function SettingsScreen() {
           <Text className="text-muted-foreground">{strings.menuHint}</Text>
           <SettingSwitch label={strings.showBreakfast} valueId="showBreakfast" />
           <SettingSwitch label={strings.showDinner} valueId="showDinner" />
+        </VStack>
+        <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
+          <Heading size="lg">{strings.appearanceSection}</Heading>
+          <Text className="text-muted-foreground">{strings.appearanceHint}</Text>
+          <ColorSchemeChoice />
         </VStack>
       </VStack>
     </SafeAreaView>
