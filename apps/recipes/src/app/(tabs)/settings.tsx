@@ -49,7 +49,7 @@ export default function SettingsScreen() {
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <VStack space="lg" className="w-full max-w-2xl self-center p-6">
         <Heading size="2xl">{strings.title}</Heading>
-        <VStack space="sm">
+        <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
           <Heading size="lg">{strings.menuSection}</Heading>
           <Text className="text-muted-foreground">{strings.menuHint}</Text>
           <SettingSwitch label={strings.showBreakfast} valueId="showBreakfast" />
