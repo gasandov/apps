@@ -1,10 +1,12 @@
-import { type ComponentRef, useMemo, useRef } from 'react';
+import { type ComponentRef, useMemo, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
+import { ChefMenuSheet } from '@/components/chef/chef-menu-sheet';
 import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
 import { SafeAreaView } from '@/components/safe-area-view';
+import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
@@ -50,6 +52,7 @@ export default function MenuScreen() {
   }
 
   const store = useAppStore();
+  const [chefOpen, setChefOpen] = useState(false);
   const menuItems = useTable('menuItems');
   const mealsOut = useTable('mealsOut');
   const recipes = useTable('recipes');
@@ -92,6 +95,13 @@ export default function MenuScreen() {
         <VStack space="md" className="px-1.5 pb-4">
           <Heading size="2xl">{es.menu.title}</Heading>
           <WeekSwitcher weekStart={weekStart} today={today} onChange={setWeekStart} />
+          <Button
+            variant="outline"
+            className="min-h-11 self-start"
+            onPress={() => setChefOpen(true)}
+          >
+            <ButtonText>{es.menu.generateWithChef}</ButtonText>
+          </Button>
           <WeekStrip
             weekStart={weekStart}
             todayIndex={todayIndex}
@@ -130,6 +140,15 @@ export default function MenuScreen() {
           ))}
         </View>
       </ScrollView>
+      <ChefMenuSheet
+        visible={chefOpen}
+        weekStart={weekStart}
+        dishes={dishes}
+        mealsOut={mealsOutOfWeek}
+        showBreakfast={showBreakfast}
+        showDinner={showDinner}
+        onClose={() => setChefOpen(false)}
+      />
     </SafeAreaView>
   );
 }
