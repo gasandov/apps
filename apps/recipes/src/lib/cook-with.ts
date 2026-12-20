@@ -3,6 +3,10 @@ import { normalizeForSearch } from '@/lib/recipe-search';
 /** The most ingredient suggestions shown while typing. */
 export const MAX_SUGGESTIONS = 6;
 
+/** Limits of POST /chef/cook (apps/recipes-api/src/chef/cook.ts); the API rejects more. */
+export const MAX_COOK_RECIPES = 10;
+export const MAX_COOK_INGREDIENTS = 30;
+
 export type CookableRecipe = Readonly<{
   id: string;
   title: string;

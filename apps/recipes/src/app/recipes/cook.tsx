@@ -9,8 +9,11 @@ import { Input, InputField } from '@/components/ui/input';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { useChefCook } from '@/hooks/use-chef-cook';
 import { es } from '@/i18n/es';
 import {
+  MAX_COOK_INGREDIENTS,
+  MAX_COOK_RECIPES,
   parseIngredientInput,
   parseStaples,
   rankRecipes,
@@ -29,6 +32,7 @@ export default function CookWithScreen() {
   const store = useAppStore();
   const stapleValue = useValue('pantryStaples');
   const staples = useMemo(() => parseStaples(stapleValue), [stapleValue]);
+  const chef = useChefCook();
   const [typed, setTyped] = useState('');
   const [typedStaple, setTypedStaple] = useState('');
   const [available, setAvailable] = useState<string[]>([]);
@@ -47,9 +51,28 @@ export default function CookWithScreen() {
     [saved, typed, available],
   );
 
+  const titles = new Map(saved.map((recipe) => [recipe.id, recipe.title]));
+
+  function askChef() {
+    chef.ask({
+      have: available,
+      recipes: matches.slice(0, MAX_COOK_RECIPES).map((match) => {
+        const recipe = saved.find((candidate) => candidate.id === match.id);
+        return {
+          id: match.id,
+          title: match.title,
+          ingredients: (recipe?.ingredientNames ?? []).slice(0, MAX_COOK_INGREDIENTS),
+        };
+      }),
+    });
+  }
+
   function add(text: string) {
     const added = parseIngredientInput(text, available);
-    if (added.length > 0) setAvailable([...available, ...added]);
+    if (added.length > 0) {
+      setAvailable([...available, ...added]);
+      chef.reset(); // Old tips were for other ingredients.
+    }
     setTyped('');
   }
 
@@ -123,7 +146,10 @@ export default function CookWithScreen() {
                 size="sm"
                 className="min-h-11"
                 accessibilityLabel={strings.removeLabel(name)}
-                onPress={() => setAvailable(available.filter((item) => item !== name))}
+                onPress={() => {
+                  setAvailable(available.filter((item) => item !== name));
+                  chef.reset();
+                }}
               >
                 <ButtonText>{`${name} ✕`}</ButtonText>
               </Button>
@@ -138,6 +164,41 @@ export default function CookWithScreen() {
           <Text bold>
             {matches.length === 0 ? strings.noMatches : strings.resultsCount(matches.length)}
           </Text>
+          {matches.length > 0 ? (
+            <VStack space="xs">
+              {chef.reply ? (
+                <VStack space="xs" className="rounded-xl bg-secondary p-4">
+                  <Text bold>{strings.chefTitle}</Text>
+                  {chef.reply.picks.map((pick) => (
+                    <Text key={pick.recipeId}>
+                      <Text bold>{titles.get(pick.recipeId) ?? ''}</Text>
+                      {`: ${pick.tip}`}
+                    </Text>
+                  ))}
+                  <Button variant="outline" size="sm" className="min-h-11" onPress={chef.reset}>
+                    <ButtonText>{strings.chefClose}</ButtonText>
+                  </Button>
+                </VStack>
+              ) : (
+                <>
+                  <Button
+                    variant="outline"
+                    className="min-h-11"
+                    isDisabled={chef.pending}
+                    onPress={askChef}
+                  >
+                    <ButtonText>{chef.pending ? strings.chefAsking : strings.chefAsk}</ButtonText>
+                  </Button>
+                  <Text size="sm" className="text-muted-foreground">
+                    {strings.chefHint}
+                  </Text>
+                </>
+              )}
+              {chef.error ? (
+                <Text className="text-destructive">{es.chef.errors[chef.error]}</Text>
+              ) : null}
+            </VStack>
+          ) : null}
           {matches.map((match) => {
             const row = recipes[match.id];
             return (

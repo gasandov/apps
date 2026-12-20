@@ -147,6 +147,11 @@ export const es = {
     haveAll: 'Tienes todo',
     missing: (names: string) => `Te falta: ${names}`,
     openRecipe: (title: string) => `Ver receta «${title}»`,
+    chefAsk: 'Pedir consejos a CHEF',
+    chefAsking: 'CHEF está pensando…',
+    chefTitle: 'Consejos de CHEF',
+    chefHint: 'CHEF revisa tus mejores coincidencias. Usa 1 de tus consultas de hoy.',
+    chefClose: 'Ocultar consejos',
   },
   recipeActions: {
     add: 'Nueva receta',

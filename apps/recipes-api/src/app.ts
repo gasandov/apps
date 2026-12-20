@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { createChefRoutes } from './chef/chat';
+import { createCookRoutes } from './chef/cook';
 import { createMenuRoutes } from './chef/menu';
 import { createUsageRoutes } from './chef/usage';
 
@@ -23,3 +24,4 @@ app.use(
 app.route('/chef', createChefRoutes());
 app.route('/chef', createUsageRoutes());
 app.route('/chef', createMenuRoutes());
+app.route('/chef', createCookRoutes());

@@ -146,3 +146,19 @@ describe('errorKindForStatus', () => {
     expect(errorKindForStatus(status)).toBe(kind);
   });
 });
+
+describe('cook', () => {
+  it('posts to /chef/cook and parses the picks', async () => {
+    const { client, calls } = buildClient(() =>
+      Response.json({ picks: [{ recipeId: 'a', tip: 'Prueba con panela.' }] }),
+    );
+    const reply = await client.cook({ have: ['huevo'], recipes: [] });
+    expect(reply.picks).toEqual([{ recipeId: 'a', tip: 'Prueba con panela.' }]);
+    expect(calls[0]?.url).toBe('https://api.test/chef/cook');
+  });
+
+  it('fails with unavailable when the reply has no picks list', async () => {
+    const { client } = buildClient(() => Response.json({ nope: true }));
+    expect(await kindOf(client.cook({ have: ['huevo'], recipes: [] }))).toBe('unavailable');
+  });
+});

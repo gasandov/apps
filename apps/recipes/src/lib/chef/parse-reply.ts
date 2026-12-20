@@ -1,6 +1,8 @@
 import {
   MEALS,
   type ChatReply,
+  type CookPick,
+  type CookReply,
   type MenuItem,
   type MenuReply,
   type Meal,
@@ -54,4 +56,16 @@ export function parseUsage(raw: unknown): Usage | undefined {
     return undefined;
   }
   return { remaining: raw.remaining, limit: raw.limit };
+}
+
+export function parseCookReply(raw: unknown): CookReply | undefined {
+  if (!isRecord(raw) || !Array.isArray(raw.picks)) return undefined;
+  const picks: CookPick[] = [];
+  for (const entry of raw.picks) {
+    if (!isRecord(entry) || typeof entry.recipeId !== 'string' || typeof entry.tip !== 'string') {
+      return undefined;
+    }
+    picks.push({ recipeId: entry.recipeId, tip: entry.tip });
+  }
+  return { picks };
 }
