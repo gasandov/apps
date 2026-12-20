@@ -5,6 +5,7 @@ import { createCookRoutes } from './chef/cook';
 import { createMenuRoutes } from './chef/menu';
 import { createRecipeChatRoutes } from './chef/recipe-chat';
 import { createUsageRoutes } from './chef/usage';
+import { createImportTextRoutes } from './import/text';
 
 export const app = new Hono();
 
@@ -27,3 +28,4 @@ app.route('/chef', createUsageRoutes());
 app.route('/chef', createMenuRoutes());
 app.route('/chef', createCookRoutes());
 app.route('/chef', createRecipeChatRoutes());
+app.route('/import', createImportTextRoutes());
