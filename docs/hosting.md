@@ -1,0 +1,23 @@
+# Web hosting (Recipes)
+
+The web app is a static export served by a Cloudflare Worker (free plan). Cloudflare builds it from `main` with Workers Builds; see [ADR 0017](decisions/0017-web-hosting-cloudflare-workers-builds.md). Nothing secret is stored in this repo.
+
+## One-time setup (owner, in the Cloudflare dashboard)
+1. Workers & Pages → Create → Import a repository → install the Cloudflare GitHub app on `gasandov/apps` (only this repository).
+2. Project name `recipes`. Root directory `apps/recipes`.
+3. Build command: `cd ../.. && pnpm install --frozen-lockfile && cd apps/recipes && pnpm build:web`
+4. Deploy command: `npx wrangler deploy`
+5. Build watch paths: include `apps/recipes/*`, `pnpm-lock.yaml` (skips builds for docs-only changes).
+6. Environment variable (build): `NODE_VERSION` = `22`.
+7. Save and deploy. The URL looks like `https://recipes.<account>.workers.dev`.
+
+## Checks after a deploy
+- The home page loads and sample recipes appear.
+- Open a recipe, then reload the page on `/recipes/<id>`: the app must open, not a 404.
+- Light and dark mode, and a phone-width window.
+
+## Rollback
+Workers & Pages → recipes → Deployments → pick a previous deployment → Rollback.
+
+## Local preview
+`pnpm --filter @apps/recipes build:web` then `npx wrangler dev` inside `apps/recipes`.
