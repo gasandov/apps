@@ -8,9 +8,11 @@ export function isFeature(value: unknown): value is AiFeature {
   return value === 'chef' || value === 'import';
 }
 
-export function parseConsumeBody(raw: unknown): { feature: AiFeature; limit: number } | undefined {
+export function parseConsumeBody(
+  raw: unknown,
+): { feature: AiFeature; limit: number; peek: boolean } | undefined {
   if (!isRecord(raw) || !isFeature(raw.feature) || typeof raw.limit !== 'number') return undefined;
-  return { feature: raw.feature, limit: raw.limit };
+  return { feature: raw.feature, limit: raw.limit, peek: raw.peek === true };
 }
 
 export function parseConsumeReply(
