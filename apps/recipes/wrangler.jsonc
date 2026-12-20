@@ -5,6 +5,6 @@
   "assets": {
     "directory": "./dist",
     // Deep links such as /recipes/<id> have no HTML file of their own: serve the app shell and let the router handle the URL.
-    "not_found_handling": "single-page-application"
-  }
+    "not_found_handling": "single-page-application",
+  },
 }
