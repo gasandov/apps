@@ -8,10 +8,12 @@ Every app and feature goes through the same steps. Each step has a Claude skill.
 | 2. Decisions | `record-decision` | `docs/decisions/NNNN-<title>.md`, after the owner chooses |
 | 3. Plan | `plan-feature` | Task list in the spec, split into small PRs |
 | 4. Build | `build-feature` | Branch + PR with code, tests and Spanish strings |
-| 5. Review | subagents `code-reviewer`, `test-writer`, `spanish-ui-checker`, `ux-reviewer` | Findings fixed before the owner reviews |
+| 5. Review | subagents `code-reviewer`, `test-writer` (only if logic changed) | Findings fixed before the owner reviews |
 | 6. Release | `prepare-release` | Version, changelog, release checklist |
 
 New app: run the `new-app` skill first, which creates `apps/<name>/` with its own `CLAUDE.md`.
+
+Token budget: `spanish-ui-checker` and `ux-reviewer` are **on demand only** (the owner asks for them, e.g. for a deep-dive review). The owner reviews Spanish text personally; UX is handled in planning (`ux-design`) and by the theme/a11y rules while building. Agents must not read full test/lint logs (see `build-feature`, "Keep output small").
 
 UX: [docs/ux-guidelines.md](ux-guidelines.md) holds the shared design, flow and accessibility rules used by the `ux-design` skill and the `ux-reviewer` subagent.
 
