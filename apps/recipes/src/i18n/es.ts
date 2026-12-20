@@ -67,8 +67,9 @@ export const es = {
   recipeForm: {
     newTitle: 'Nueva receta',
     editTitle: 'Editar receta',
-    save: 'Guardar',
+    save: 'Guardar receta',
     cancel: 'Cancelar',
+    details: 'Datos de la receta',
     title: 'Nombre',
     titlePlaceholder: 'Ej. Sopa de fideo',
     description: 'Descripción',
