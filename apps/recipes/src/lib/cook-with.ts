@@ -49,12 +49,15 @@ function isCovered(ingredient: string, available: readonly string[]): boolean {
 export function rankRecipes(
   recipes: readonly CookableRecipe[],
   available: readonly string[],
+  staples: readonly string[] = [],
 ): CookMatch[] {
   const matches: CookMatch[] = [];
   for (const recipe of recipes) {
-    const have = recipe.ingredientNames.filter((name) => isCovered(name, available));
+    // Pantry staples (salt, water…) are always at home: they neither match nor count as missing.
+    const names = recipe.ingredientNames.filter((name) => !isCovered(name, staples));
+    const have = names.filter((name) => isCovered(name, available));
     if (have.length === 0) continue;
-    const missing = recipe.ingredientNames.filter((name) => !isCovered(name, available));
+    const missing = names.filter((name) => !isCovered(name, available));
     matches.push({ id: recipe.id, title: recipe.title, have, missing });
   }
   const collator = new Intl.Collator('es', { sensitivity: 'base' });
@@ -83,4 +86,13 @@ export function suggestIngredients(
     }
   }
   return [...found.values()].sort((a, b) => a.length - b.length).slice(0, MAX_SUGGESTIONS);
+}
+
+/** The «Siempre tengo» list as stored: one name per line. */
+export function parseStaples(stored: string): string[] {
+  return parseIngredientInput(stored.replaceAll(',', ' '), []);
+}
+
+export function serializeStaples(staples: readonly string[]): string {
+  return staples.join('\n');
 }

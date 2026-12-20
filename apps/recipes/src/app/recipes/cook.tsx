@@ -10,16 +10,27 @@ import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
-import { parseIngredientInput, rankRecipes, suggestIngredients } from '@/lib/cook-with';
-import { useTable } from '@/store/hooks';
+import {
+  parseIngredientInput,
+  parseStaples,
+  rankRecipes,
+  serializeStaples,
+  suggestIngredients,
+} from '@/lib/cook-with';
+import { useTable, useValue } from '@/store/hooks';
 import { filterableRecipesFromTables } from '@/store/recipes';
+import { useAppStore } from '@/store/store-provider';
 
 /** «Cocinar con lo que tengo»: the user's ingredients, then saved recipes ranked by what is missing. */
 export default function CookWithScreen() {
   const recipes = useTable('recipes');
   const recipeIngredients = useTable('recipeIngredients');
   const favorites = useTable('favorites');
+  const store = useAppStore();
+  const stapleValue = useValue('pantryStaples');
+  const staples = useMemo(() => parseStaples(stapleValue), [stapleValue]);
   const [typed, setTyped] = useState('');
+  const [typedStaple, setTypedStaple] = useState('');
   const [available, setAvailable] = useState<string[]>([]);
   const strings = es.cookWith;
 
@@ -27,7 +38,10 @@ export default function CookWithScreen() {
     () => filterableRecipesFromTables({ recipes, recipeIngredients, favorites }),
     [recipes, recipeIngredients, favorites],
   );
-  const matches = useMemo(() => rankRecipes(saved, available), [saved, available]);
+  const matches = useMemo(
+    () => rankRecipes(saved, available, staples),
+    [saved, available, staples],
+  );
   const suggestions = useMemo(
     () => suggestIngredients(saved, typed, available),
     [saved, typed, available],
@@ -37,6 +51,15 @@ export default function CookWithScreen() {
     const added = parseIngredientInput(text, available);
     if (added.length > 0) setAvailable([...available, ...added]);
     setTyped('');
+  }
+
+  function setStaples(next: readonly string[]) {
+    store.setValue('pantryStaples', serializeStaples(next));
+  }
+
+  function addStaples(text: string) {
+    setStaples([...staples, ...parseIngredientInput(text, staples)]);
+    setTypedStaple('');
   }
 
   if (saved.length === 0) {
@@ -143,6 +166,48 @@ export default function CookWithScreen() {
           })}
         </VStack>
       )}
+      <VStack space="xs">
+        <Text bold>{strings.staplesTitle}</Text>
+        <Text size="sm" className="text-muted-foreground">
+          {strings.staplesHint}
+        </Text>
+        <View className="flex-row flex-wrap gap-2">
+          {staples.map((name) => (
+            <Button
+              key={name}
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              accessibilityLabel={strings.removeStapleLabel(name)}
+              onPress={() => setStaples(staples.filter((item) => item !== name))}
+            >
+              <ButtonText>{`${name} ✕`}</ButtonText>
+            </Button>
+          ))}
+        </View>
+        <HStack space="sm" className="items-center">
+          <Input className="min-h-12 flex-1 rounded-[10px] bg-secondary px-4">
+            <InputField
+              value={typedStaple}
+              onChangeText={setTypedStaple}
+              onSubmitEditing={() => addStaples(typedStaple)}
+              placeholder={strings.staplesPlaceholder}
+              aria-label={strings.staplesLabel}
+              autoCorrect={false}
+              returnKeyType="done"
+              blurOnSubmit={false}
+            />
+          </Input>
+          <Button
+            variant="outline"
+            className="min-h-12"
+            isDisabled={typedStaple.trim() === ''}
+            onPress={() => addStaples(typedStaple)}
+          >
+            <ButtonText>{strings.add}</ButtonText>
+          </Button>
+        </HStack>
+      </VStack>
     </ScrollView>
   );
 }

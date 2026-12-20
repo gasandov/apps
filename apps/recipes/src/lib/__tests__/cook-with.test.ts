@@ -1,5 +1,7 @@
 import {
   parseIngredientInput,
+  parseStaples,
+  serializeStaples,
   rankRecipes,
   suggestIngredients,
   type CookableRecipe,
@@ -55,6 +57,30 @@ describe('rankRecipes', () => {
 
   it('returns nothing when nothing is available', () => {
     expect(rankRecipes(recipes, [])).toEqual([]);
+  });
+});
+
+describe('pantry staples', () => {
+  const withSalt: CookableRecipe[] = [
+    { id: 'p', title: 'Pasta', ingredientNames: ['Pasta', 'Sal', 'Agua'] },
+    { id: 'q', title: 'Sal en grano', ingredientNames: ['Sal', 'Agua'] },
+  ];
+
+  it('ignores staples as missing ingredients', () => {
+    const [match] = rankRecipes(withSalt, ['pasta'], ['sal', 'agua']);
+    expect(match?.missing).toEqual([]);
+    expect(match?.have).toEqual(['Pasta']);
+  });
+
+  it('does not match a recipe through a staple alone', () => {
+    expect(rankRecipes(withSalt, ['sal'], ['sal', 'agua'])).toEqual([]);
+  });
+
+  it('round-trips the stored list', () => {
+    expect(parseStaples(serializeStaples(['sal', 'aceite de oliva']))).toEqual([
+      'sal',
+      'aceite de oliva',
+    ]);
   });
 });
 
