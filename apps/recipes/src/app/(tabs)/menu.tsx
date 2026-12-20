@@ -6,7 +6,7 @@ import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
 import { SafeAreaView } from '@/components/safe-area-view';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Text } from '@/components/ui/text';
@@ -103,7 +103,7 @@ export default function MenuScreen() {
           />
           <Link href="/grocery-list" asChild>
             <Button variant="outline" className="min-h-11 self-end">
-              <ThemedIonicons name="cart-outline" size={18} colorClassName="accent-foreground" />
+              <Icon name="cart-shopping" size={18} colorClassName="accent-foreground" />
               <ButtonText>{es.menu.viewGroceryList}</ButtonText>
             </Button>
           </Link>

@@ -5,7 +5,7 @@ import { FlatList, ScrollView, useWindowDimensions, View, type ViewStyle } from 
 import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
 import { RecipeCard } from '@/components/recipes/recipe-card';
 import { SafeAreaView } from '@/components/safe-area-view';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Input, InputField } from '@/components/ui/input';
@@ -96,13 +96,7 @@ export default function RecipesScreen() {
       {hasRecipes ? (
         <>
           <Input className="min-h-12 rounded-[10px] bg-secondary px-4">
-            <ThemedIonicons
-              name="search-outline"
-              size={20}
-              colorClassName="accent-muted-foreground"
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
+            <Icon name="magnifying-glass" size={20} colorClassName="accent-muted-foreground" />
             <InputField
               value={query}
               onChangeText={setQuery}
@@ -204,7 +198,7 @@ export default function RecipesScreen() {
         >
           <Link href="/recipes/new" asChild>
             <Button className="min-h-14 rounded-xl px-5 shadow-lg">
-              <ThemedIonicons name="add" size={22} colorClassName="accent-primary-foreground" />
+              <Icon name="plus" size={22} colorClassName="accent-primary-foreground" />
               <ButtonText>{es.recipeActions.add}</ButtonText>
             </Button>
           </Link>

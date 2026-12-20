@@ -1,6 +1,6 @@
 import { View } from 'react-native';
 
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Button } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Pressable } from '@/components/ui/pressable';
@@ -39,8 +39,9 @@ export function GroceryRow({ item, onToggle, onRemove }: GroceryRowProps) {
           importantForAccessibility="no-hide-descendants"
           aria-hidden
         >
-          <ThemedIonicons
-            name={item.checked ? 'checkbox' : 'square-outline'}
+          <Icon
+            name={item.checked ? 'square-check' : 'square'}
+            outline={!item.checked}
             size={24}
             colorClassName={item.checked ? 'accent-highlight' : 'accent-muted-foreground'}
           />
@@ -58,7 +59,7 @@ export function GroceryRow({ item, onToggle, onRemove }: GroceryRowProps) {
           accessibilityLabel={es.groceryList.removeExtra(item.name)}
           onPress={() => onRemove(item)}
         >
-          <ThemedIonicons name="close" size={20} colorClassName="accent-muted-foreground" />
+          <Icon name="xmark" size={20} colorClassName="accent-muted-foreground" />
         </Button>
       )}
     </HStack>

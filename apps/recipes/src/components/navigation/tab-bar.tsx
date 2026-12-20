@@ -50,12 +50,14 @@ export function TabBar({
             className="min-h-14 flex-1 items-center gap-1 px-1 data-[active=true]:opacity-70 data-[focus-visible=true]:web:outline-2 data-[focus-visible=true]:web:outline-ring"
           >
             <View
-              className={`h-8 w-16 items-center justify-center rounded-full ${focused ? 'bg-accent' : ''}`}
+              // The ring gives the active tab a shape cue, not only color (Font Awesome Free
+              // has no outline versions of most tab icons to swap with, ADR 0018).
+              className={`h-8 w-16 items-center justify-center rounded-full border ${focused ? 'border-accent-foreground bg-accent' : 'border-transparent'}`}
             >
               {options.tabBarIcon?.({
                 focused,
                 color: '',
-                size: 22,
+                size: 20,
               })}
             </View>
             <Text

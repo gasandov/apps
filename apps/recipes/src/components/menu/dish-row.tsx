@@ -1,7 +1,7 @@
 import { Link } from 'expo-router';
 
 import { RecipeRow } from '@/components/menu/recipe-row';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { es } from '@/i18n/es';
 import { courseLabel, type PlannedDish } from '@/lib/menu';
 
@@ -27,15 +27,7 @@ export function DishRow({ dish }: Readonly<{ dish: PlannedDish }>) {
         details={details}
         accessibilityRole="link"
         accessibilityLabel={es.menu.editDishLabel(dish.title, details)}
-        trailing={
-          <ThemedIonicons
-            name="chevron-forward"
-            size={18}
-            colorClassName="accent-muted-foreground"
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
-        }
+        trailing={<Icon name="chevron-right" size={18} colorClassName="accent-muted-foreground" />}
       />
     </Link>
   );

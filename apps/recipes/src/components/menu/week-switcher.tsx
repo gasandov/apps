@@ -2,7 +2,7 @@ import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { es } from '@/i18n/es';
 import { addWeeks, weekRangeLabel, weekStartOf } from '@/lib/week';
 
@@ -24,7 +24,7 @@ export function WeekSwitcher({ weekStart, today, onChange }: WeekSwitcherProps) 
           accessibilityLabel={es.menu.previousWeek}
           onPress={() => onChange(addWeeks(weekStart, -1))}
         >
-          <ThemedIonicons name="chevron-back" size={20} colorClassName="accent-foreground" />
+          <Icon name="chevron-left" size={20} colorClassName="accent-foreground" />
         </Button>
         <Text bold size="lg" className="flex-1 text-center" aria-live="polite">
           {weekRangeLabel(weekStart, today)}
@@ -35,7 +35,7 @@ export function WeekSwitcher({ weekStart, today, onChange }: WeekSwitcherProps) 
           accessibilityLabel={es.menu.nextWeek}
           onPress={() => onChange(addWeeks(weekStart, 1))}
         >
-          <ThemedIonicons name="chevron-forward" size={20} colorClassName="accent-foreground" />
+          <Icon name="chevron-right" size={20} colorClassName="accent-foreground" />
         </Button>
       </HStack>
       {weekStart === thisWeek ? null : (

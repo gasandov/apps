@@ -12,7 +12,7 @@ export function FavoriteButton({ recipeId }: Readonly<{ recipeId: string }>) {
   return (
     <Button
       variant="outline"
-      className="size-11 rounded-full p-0"
+      className="h-11 w-11 rounded-full p-0"
       accessibilityLabel={favorite ? es.favorites.remove : es.favorites.add}
       onPress={() => toggleFavorite(store, recipeId)}
     >

@@ -10,7 +10,7 @@ import { Platform, View } from 'react-native';
 import { FieldError } from '@/components/recipes/form-field';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { Button, ButtonText } from '@/components/ui/button';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { VStack } from '@/components/ui/vstack';
@@ -71,13 +71,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
         <RecipePhoto uri={uri} label={form.photoPreview} />
       ) : (
         <View className="mx-4 aspect-[4/3] items-center justify-center rounded-lg border border-dashed border-border bg-muted">
-          <ThemedIonicons
-            name="camera-outline"
-            size={40}
-            colorClassName="accent-muted-foreground"
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
+          <Icon name="camera" size={40} colorClassName="accent-muted-foreground" />
         </View>
       )}
       <HStack space="md" className="flex-wrap justify-end px-4 pb-4">

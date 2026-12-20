@@ -6,7 +6,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -79,14 +79,10 @@ function RecipeDetail({
               <Link href={{ pathname: '/recipes/edit/[id]', params: { id: recipe.id } }} asChild>
                 <Button
                   variant="outline"
-                  className="size-11 rounded-full p-0"
+                  className="h-11 w-11 rounded-full p-0"
                   accessibilityLabel={actions.editLabel(recipe.title)}
                 >
-                  <ThemedIonicons
-                    name="create-outline"
-                    size={20}
-                    colorClassName="accent-foreground"
-                  />
+                  <Icon name="pen-to-square" outline size={20} colorClassName="accent-foreground" />
                 </Button>
               </Link>
               <FavoriteButton recipeId={recipe.id} />
@@ -112,13 +108,7 @@ function RecipeDetail({
               ))}
               {time === '' ? null : (
                 <HStack space="xs" className="items-center rounded-lg bg-muted px-3 py-1.5">
-                  <ThemedIonicons
-                    name="time-outline"
-                    size={14}
-                    colorClassName="accent-foreground"
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  />
+                  <Icon name="clock" outline size={14} colorClassName="accent-foreground" />
                   <Text size="sm" bold>
                     {time}
                   </Text>
@@ -188,7 +178,7 @@ function RecipeDetail({
           accessibilityLabel={actions.deleteLabel(recipe.title)}
           onPress={() => setConfirmingDelete(true)}
         >
-          <ThemedIonicons name="trash-outline" size={18} colorClassName="accent-destructive" />
+          <Icon name="trash-can" outline size={18} colorClassName="accent-destructive" />
           <ButtonText className="text-destructive">{actions.delete}</ButtonText>
         </Button>
       </VStack>

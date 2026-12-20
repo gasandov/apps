@@ -1,29 +1,28 @@
 import { Tabs } from 'expo-router';
-import type { ComponentProps } from 'react';
 
+import { Icon, type IconName } from '@/components/icon';
 import { TabBar } from '@/components/navigation/tab-bar';
-import { ThemedIonicons } from '@/components/themed-icon';
 import { es } from '@/i18n/es';
 
-type IconName = ComponentProps<typeof ThemedIonicons>['name'];
-
-function tabIcon(name: IconName, activeName: IconName) {
-  return function TabIcon({ focused }: { readonly focused: boolean }) {
+// Font Awesome Free has no outline book, cart or gear, so the active tab is
+// shown by the tab bar's pill and label color, not by a filled icon (ADR 0018).
+function tabIcon(name: IconName) {
+  return function TabIcon({ focused, size }: { readonly focused: boolean; readonly size: number }) {
     return (
-      <ThemedIonicons
-        name={focused ? activeName : name}
-        size={22}
+      <Icon
+        name={name}
+        size={size}
         colorClassName={focused ? 'accent-accent-foreground' : 'accent-muted-foreground'}
       />
     );
   };
 }
 
-const TABS: readonly { name: string; title: string; icon: IconName; activeIcon: IconName }[] = [
-  { name: 'index', title: es.tabs.recipes, icon: 'book-outline', activeIcon: 'book' },
-  { name: 'menu', title: es.tabs.menu, icon: 'calendar-outline', activeIcon: 'calendar' },
-  { name: 'grocery-list', title: es.tabs.groceryList, icon: 'cart-outline', activeIcon: 'cart' },
-  { name: 'settings', title: es.tabs.settings, icon: 'settings-outline', activeIcon: 'settings' },
+const TABS: readonly { name: string; title: string; icon: IconName }[] = [
+  { name: 'index', title: es.tabs.recipes, icon: 'book-open' },
+  { name: 'menu', title: es.tabs.menu, icon: 'calendar-days' },
+  { name: 'grocery-list', title: es.tabs.groceryList, icon: 'cart-shopping' },
+  { name: 'settings', title: es.tabs.settings, icon: 'gear' },
 ];
 
 export default function TabsLayout() {
@@ -41,7 +40,7 @@ export default function TabsLayout() {
         <Tabs.Screen
           key={tab.name}
           name={tab.name}
-          options={{ title: tab.title, tabBarIcon: tabIcon(tab.icon, tab.activeIcon) }}
+          options={{ title: tab.title, tabBarIcon: tabIcon(tab.icon) }}
         />
       ))}
     </Tabs>

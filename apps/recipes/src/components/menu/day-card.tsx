@@ -1,7 +1,7 @@
 import { Link } from 'expo-router';
 
 import { DishRow } from '@/components/menu/dish-row';
-import { ThemedIonicons } from '@/components/themed-icon';
+import { Icon } from '@/components/icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -82,7 +82,7 @@ export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCar
           className="min-h-11 self-end"
           accessibilityLabel={es.menu.addDishTo(label)}
         >
-          <ThemedIonicons name="add" size={18} colorClassName="accent-foreground" />
+          <Icon name="plus" size={18} colorClassName="accent-foreground" />
           <ButtonText>{es.menu.addDish}</ButtonText>
         </Button>
       </Link>
