@@ -131,6 +131,20 @@ function parsePreferences(value: unknown): MenuPreferences | null {
   };
 }
 
+function normalize(value: string): string {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+}
+
+/**
+ * Chosen cuisines are a rule, not a hint: with "mexicana" only, the week is all Mexican
+ * (owner, 2026-12-20). With none chosen, CHEF is free to vary. Returns the recipes allowed.
+ */
+export function allowedRecipes(request: MenuRequest): readonly MenuRecipe[] {
+  const wanted = request.preferences.cuisines.map(normalize);
+  if (wanted.length === 0) return request.recipes;
+  return request.recipes.filter((recipe) => wanted.includes(normalize(recipe.cuisine)));
+}
+
 /** Returns the validated request, or null when the body is not a usable menu request. */
 export function parseMenuBody(body: unknown): MenuRequest | null {
   if (!isRecord(body) || !Array.isArray(body.recipes)) return null;
@@ -152,7 +166,7 @@ export function parseMenuBody(body: unknown): MenuRequest | null {
  */
 export function parseMenuReply(value: unknown, request: MenuRequest): MenuPlan | null {
   if (!isRecord(value) || !Array.isArray(value.items) || value.items.length === 0) return null;
-  const known = new Set(request.recipes.map((recipe) => recipe.id));
+  const known = new Set(allowedRecipes(request).map((recipe) => recipe.id));
   const { days, meals } = request.preferences;
   const seen = new Set<string>();
   const items: MenuItem[] = [];
@@ -195,16 +209,17 @@ export const MENU_SYSTEM_PROMPT = [
   'day va de 0 (lunes) a 6 (domingo); meal es "breakfast", "lunch" (comida) o "dinner" (cena).',
   'Llena cada día y comida pedidos. Puedes poner varios platillos en una comida (plato fuerte, guarnición, postre).',
   'Nunca repitas la misma receta en el mismo día y comida.',
-  'Haz una semana equilibrada: varía las cocinas y los tipos de platillo y evita repetir recetas.',
+  'Haz una semana equilibrada: varía los tipos de platillo y evita repetir recetas.',
+  'Si el usuario no eligió cocinas, varía también las cocinas; si las eligió, usa únicamente recetas de esas cocinas.',
   'Si hay pocas recetas y debes repetir, repite en otros días y no seguidos.',
   'Aprovecha las sobras y los ingredientes compartidos entre platillos para acortar la lista de compras.',
-  'Respeta las cocinas preferidas, las restricciones y la nota del usuario.',
+  'Respeta las restricciones y la nota del usuario.',
   'En "note" escribe en español de México una explicación breve del menú, y menciona qué recetas se repiten o si faltan recetas para algún tiempo.',
 ].join(' ');
 
 export function buildMenuPrompt({ recipes, preferences }: MenuRequest): string {
   return JSON.stringify({
-    recetas: recipes,
+    recetas: allowedRecipes({ recipes, preferences }),
     preferencias: {
       dias: preferences.days,
       comidas: preferences.meals.map((meal) => `${meal} (${MEAL_NAMES[meal]})`),
@@ -230,6 +245,7 @@ export function createMenuRoutes({ fetcher, getProvider = selectProvider }: Menu
   routes.post('/menu', guestGuard('chef', fetcher), async (c) => {
     const request = parseMenuBody(await c.req.json().catch(() => null));
     if (!request) return c.json({ error: 'invalid_request' }, 400);
+    if (allowedRecipes(request).length === 0) return c.json({ error: 'no_matching_recipes' }, 422);
     try {
       const provider = getProvider(c.env);
       const plan = await generateJson(

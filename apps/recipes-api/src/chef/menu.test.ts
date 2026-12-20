@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import {
+  allowedRecipes,
   buildMenuPrompt,
   createMenuRoutes,
   parseMenuBody,
@@ -77,6 +78,37 @@ describe('parseMenuReply', () => {
   it('allows the same recipe on different days', () => {
     const plan = parseMenuReply({ items: [item(0, 'a'), item(1, 'a')] }, request);
     expect(plan && repeatedRecipeIds(plan)).toEqual(['a']);
+  });
+});
+
+describe('cuisine rule', () => {
+  const mixed = parseMenuBody({
+    recipes: [
+      { ...recipe('m'), cuisine: 'Mexicana' },
+      { ...recipe('t'), cuisine: 'tailandesa' },
+    ],
+    preferences: { days: [0], cuisines: ['mexicána'] },
+  });
+
+  it('keeps only the chosen cuisines, ignoring case and accents', () => {
+    expect(mixed && allowedRecipes(mixed).map((r) => r.id)).toEqual(['m']);
+  });
+
+  it('rejects a reply with a recipe of another cuisine', () => {
+    const reply = { items: [{ day: 0, meal: 'lunch', recipeId: 't' }] };
+    expect(mixed && parseMenuReply(reply, mixed)).toBeNull();
+  });
+
+  it('allows every recipe when no cuisine is chosen', () => {
+    expect(allowedRecipes(request)).toHaveLength(3);
+  });
+
+  it('answers 422 when no saved recipe matches', async () => {
+    const res = await setup([good])({
+      ...body,
+      preferences: { days: [0], cuisines: ['japonesa'] },
+    });
+    expect(res.status).toBe(422);
   });
 });
 
