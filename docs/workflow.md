@@ -13,7 +13,7 @@ Every app and feature goes through the same steps. Each step has a Claude skill.
 
 New app: run the `new-app` skill first, which creates `apps/<name>/` with its own `CLAUDE.md`.
 
-Token budget: `spanish-ui-checker` and `ux-reviewer` are **on demand only** (the owner asks for them, e.g. for a deep-dive review). The owner reviews Spanish text personally; UX is handled in planning (`ux-design`) and by the theme/a11y rules while building. Agents must not read full test/lint logs (see `build-feature`, "Keep output small").
+Token budget: see [token-budget.md](token-budget.md). In short: `spanish-ui-checker` and `ux-reviewer` are **on demand only** (the owner asks for them, e.g. for a deep-dive review). The owner reviews Spanish text personally; UX is handled in planning (`ux-design`) and by the theme/a11y rules while building. Agents must not read full test/lint logs (see `build-feature`, "Keep output small").
 
 UX: [docs/ux-guidelines.md](ux-guidelines.md) holds the shared design, flow and accessibility rules used by the `ux-design` skill and the `ux-reviewer` subagent.
 

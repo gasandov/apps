@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "deny": ["Read(./pnpm-lock.yaml)", "Read(./apps/*/src/components/ui/**)"]
+  }
+}
