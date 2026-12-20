@@ -7,6 +7,7 @@ import { createRecipeChatRoutes } from './chef/recipe-chat';
 import { createUsageRoutes } from './chef/usage';
 import { createImportImageRoutes } from './import/image';
 import { createImportTextRoutes } from './import/text';
+import { createImportVideoRoutes } from './import/video';
 
 export const app = new Hono();
 
@@ -31,3 +32,4 @@ app.route('/chef', createCookRoutes());
 app.route('/chef', createRecipeChatRoutes());
 app.route('/import', createImportTextRoutes());
 app.route('/import', createImportImageRoutes());
+app.route('/import', createImportVideoRoutes());
