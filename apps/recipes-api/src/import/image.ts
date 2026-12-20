@@ -19,12 +19,13 @@ function imageType(value: string): ImageMediaType | null {
 }
 
 export function toBase64(bytes: Uint8Array): string {
-  let binary = '';
-  const chunk = 0x8000;
+  // Chunks of a multiple of 3 bytes, so each piece encodes without padding and the pieces concatenate.
+  const chunk = 3 * 8192;
+  const parts: string[] = [];
   for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(i, i + chunk))));
   }
-  return btoa(binary);
+  return parts.join('');
 }
 
 /** Reads `image` (jpeg, png or webp, up to 5 MB) and an optional post `url` from the form. Null when unusable. */
