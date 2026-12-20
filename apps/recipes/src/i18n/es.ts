@@ -265,6 +265,14 @@ export const es = {
     menuHint: 'La comida siempre aparece. Activa el desayuno o la cena si también los planeas.',
     showBreakfast: 'Planear desayuno',
     showDinner: 'Planear cena',
+    appearanceSection: 'Apariencia',
+    appearanceHint: '«Sistema» usa el modo claro u oscuro de tu dispositivo.',
+    colorSchemeLabel: 'Tema',
+    colorSchemes: {
+      system: 'Sistema',
+      light: 'Claro',
+      dark: 'Oscuro',
+    },
   },
   /** Unit labels by code (decision 0012): `one` for a quantity of 1, `other` otherwise. */
   units: {

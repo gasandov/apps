@@ -88,6 +88,8 @@ export function createAppStore() {
       // Optional meals of the weekly menu, turned on in Ajustes; comida is always on.
       showBreakfast: { type: 'boolean', default: false },
       showDinner: { type: 'boolean', default: false },
+      // 'system' | 'light' | 'dark', chosen in Ajustes (ADR 0019); read with parseColorScheme.
+      colorScheme: { type: 'string', default: 'system' },
     },
   );
 }

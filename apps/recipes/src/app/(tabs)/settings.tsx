@@ -1,11 +1,14 @@
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
+import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
+import { COLOR_SCHEMES, parseColorScheme, type ColorScheme } from '@/lib/color-scheme';
+import { rememberColorScheme } from '@/lib/remember-color-scheme';
 import { useValue } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
 
@@ -43,11 +46,39 @@ function SettingSwitch({ label, valueId }: SettingSwitchProps) {
   );
 }
 
+const COLOR_SCHEME_OPTIONS: readonly ChipOption<ColorScheme>[] = COLOR_SCHEMES.map((scheme) => ({
+  value: scheme,
+  label: es.settings.colorSchemes[scheme],
+}));
+
+/** Sistema / Claro / Oscuro, saved in the store; the whole app switches at once. */
+function ColorSchemeChoice() {
+  const store = useAppStore();
+  const scheme = parseColorScheme(useValue('colorScheme'));
+  return (
+    <ChoiceChips
+      label={es.settings.colorSchemeLabel}
+      options={COLOR_SCHEME_OPTIONS}
+      value={scheme}
+      allowAny={false}
+      // Wraps instead of scrolling sideways, so all three show with large text.
+      wrap
+      onChange={(next) => {
+        const chosen = next ?? 'system';
+        store.setValue('colorScheme', chosen);
+        // Only on a real choice: a store that failed to load must not overwrite the web copy.
+        rememberColorScheme(chosen);
+      }}
+    />
+  );
+}
+
 export default function SettingsScreen() {
   const strings = es.settings;
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
-      <VStack space="lg" className="w-full max-w-2xl self-center p-6">
+      {/* Scrolls, so the last card stays reachable with large text or a short screen. */}
+      <ScrollView contentContainerClassName="w-full max-w-2xl self-center gap-6 p-6">
         <Heading size="2xl">{strings.title}</Heading>
         <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
           <Heading size="lg">{strings.menuSection}</Heading>
@@ -55,7 +86,13 @@ export default function SettingsScreen() {
           <SettingSwitch label={strings.showBreakfast} valueId="showBreakfast" />
           <SettingSwitch label={strings.showDinner} valueId="showDinner" />
         </VStack>
-      </VStack>
+        <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
+          <Heading size="lg">{strings.appearanceSection}</Heading>
+          <ColorSchemeChoice />
+          {/* After the choices, so it explains an option the user has just seen. */}
+          <Text className="text-muted-foreground">{strings.appearanceHint}</Text>
+        </VStack>
+      </ScrollView>
     </SafeAreaView>
   );
 }

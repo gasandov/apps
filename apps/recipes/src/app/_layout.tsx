@@ -8,6 +8,7 @@ import {
 } from '@expo-google-fonts/dm-sans';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ColorValue } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -18,6 +19,8 @@ import { ICON_FONTS } from '@/components/icon';
 import { LoadingScreen } from '@/components/loading-screen';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
+import { parseColorScheme } from '@/lib/color-scheme';
+import { useValue } from '@/store/hooks';
 import { StoreProvider } from '@/store/store-provider';
 
 void SplashScreen.preventAutoHideAsync();
@@ -92,6 +95,23 @@ function AppNavigator() {
   );
 }
 
+/**
+ * Applies the light/dark choice saved in Ajustes (ADR 0019). It sits inside
+ * StoreProvider to read it. While saved data loads, the native splash covers
+ * the screen, and on web the page script in `+html.tsx` has already applied
+ * the saved choice.
+ */
+function ThemedApp() {
+  const scheme = parseColorScheme(useValue('colorScheme'));
+  const { theme } = useUniwind();
+  return (
+    <GluestackUIProvider mode={scheme}>
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      <AppNavigator />
+    </GluestackUIProvider>
+  );
+}
+
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
     DMSans_400Regular,
@@ -120,13 +140,11 @@ export default function RootLayout() {
   return (
     <SafeAreaListener onChange={({ insets }) => Uniwind.updateInsets(insets)}>
       <GestureHandlerRootView style={{ flex: 1 }}>
-        <GluestackUIProvider mode="system">
-          {/* One loading screen for both waits, so the spinner doesn't restart. */}
-          {fontsReady ? null : <LoadingScreen />}
-          <StoreProvider fallback={fontsReady ? <LoadingScreen /> : null} onReady={markStoreReady}>
-            {fontsReady ? <AppNavigator /> : null}
-          </StoreProvider>
-        </GluestackUIProvider>
+        {/* One loading screen for both waits, so the spinner doesn't restart. */}
+        {fontsReady ? null : <LoadingScreen />}
+        <StoreProvider fallback={fontsReady ? <LoadingScreen /> : null} onReady={markStoreReady}>
+          {fontsReady ? <ThemedApp /> : null}
+        </StoreProvider>
       </GestureHandlerRootView>
     </SafeAreaListener>
   );

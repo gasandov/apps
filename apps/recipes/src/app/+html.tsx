@@ -2,13 +2,14 @@ import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html
 import type { PropsWithChildren } from 'react';
 
 import { script } from '@/components/ui/gluestack-ui-provider/script';
+import { COLOR_SCHEME_STORAGE_KEY, readSavedColorScheme } from '@/lib/color-scheme';
 
 /**
  * Sets the light or dark theme class before the app's JavaScript loads, so the
- * first paint already has the right colors. This file only renders at build
+ * first paint already has the chosen colors. This file only renders at build
  * time, so the script runs once, as plain HTML.
  */
-const themeScript = `(${script.toString()})('system')`;
+const themeScript = `(${script.toString()})((${readSavedColorScheme.toString()})(${JSON.stringify(COLOR_SCHEME_STORAGE_KEY)}))`;
 
 /**
  * Root HTML for the static web build: sets the page language to Mexican Spanish.
