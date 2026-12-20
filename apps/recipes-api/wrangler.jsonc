@@ -3,4 +3,11 @@
   "name": "recipes-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
+  // Guest guard (task 3): one Durable Object per device holds its daily AI counters.
+  "durable_objects": {
+    "bindings": [{ "name": "DEVICE_COUNTER", "class_name": "DeviceCounter" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
+  // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
+  "vars": { "CHEF_DAILY_LIMIT": "10", "IMPORT_DAILY_LIMIT": "3" }
 }
