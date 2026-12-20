@@ -122,6 +122,11 @@ export default function RecipesScreen() {
             >
               <ButtonText>{strings.favorites}</ButtonText>
             </Button>
+            <Link href="/recipes/cook" asChild>
+              <Button size="sm" variant="outline" className="min-h-11">
+                <ButtonText>{es.cookWith.open}</ButtonText>
+              </Button>
+            </Link>
             <Button
               size="sm"
               variant={panelFilterCount > 0 ? 'default' : 'outline'}
