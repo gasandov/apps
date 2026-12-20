@@ -1,6 +1,7 @@
 import { AccessibilityInfo } from 'react-native';
 
-import { Button, ButtonText } from '@/components/ui/button';
+import { ThemedIonicons } from '@/components/themed-icon';
+import { Button } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { es } from '@/i18n/es';
@@ -21,35 +22,45 @@ export function ServingsStepper({ servings, onChange }: ServingsStepperProps) {
   }
 
   return (
-    <HStack space="md" className="items-center">
-      <Text bold>{es.recipeDetail.servings}</Text>
-      <Button
-        variant="outline"
-        className="min-h-11 min-w-11"
-        accessibilityLabel={es.recipeDetail.fewerServings}
-        isDisabled={servings <= MIN_SERVINGS}
-        onPress={() => change(-1)}
-      >
-        <ButtonText>{es.recipeDetail.decrease}</ButtonText>
-      </Button>
-      <Text
-        size="lg"
-        bold
-        className="min-w-8 text-center"
-        aria-label={es.recipeDetail.servingsValue(servings)}
-        aria-live="polite"
-      >
-        {servings}
-      </Text>
-      <Button
-        variant="outline"
-        className="min-h-11 min-w-11"
-        accessibilityLabel={es.recipeDetail.moreServings}
-        isDisabled={servings >= MAX_SERVINGS}
-        onPress={() => change(1)}
-      >
-        <ButtonText>{es.recipeDetail.increase}</ButtonText>
-      </Button>
+    <HStack className="items-center justify-between rounded-xl border border-border bg-card py-3 pl-4 pr-3">
+      <HStack space="sm" className="items-center">
+        <ThemedIonicons
+          name="people-outline"
+          size={20}
+          colorClassName="accent-foreground"
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+        />
+        <Text bold>{es.recipeDetail.servings}</Text>
+      </HStack>
+      <HStack space="xs" className="items-center">
+        <Button
+          variant="secondary"
+          className="size-11 rounded-full p-0"
+          accessibilityLabel={es.recipeDetail.fewerServings}
+          isDisabled={servings <= MIN_SERVINGS}
+          onPress={() => change(-1)}
+        >
+          <ThemedIonicons name="remove" size={20} colorClassName="accent-secondary-foreground" />
+        </Button>
+        <Text
+          size="xl"
+          bold
+          className="min-w-11 text-center"
+          aria-label={es.recipeDetail.servingsValue(servings)}
+          aria-live="polite"
+        >
+          {servings}
+        </Text>
+        <Button
+          className="size-11 rounded-full p-0"
+          accessibilityLabel={es.recipeDetail.moreServings}
+          isDisabled={servings >= MAX_SERVINGS}
+          onPress={() => change(1)}
+        >
+          <ThemedIonicons name="add" size={20} colorClassName="accent-primary-foreground" />
+        </Button>
+      </HStack>
     </HStack>
   );
 }

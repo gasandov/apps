@@ -16,3 +16,14 @@ export function ingredientText({ quantity, unit, ingredientName }: IngredientLin
     ? es.recipeDetail.ingredientCount(amount, ingredientName)
     : es.recipeDetail.ingredientWithUnit(amount, ingredientName);
 }
+
+/**
+ * An ingredient split for an aligned list: the amount ("500 g", "2", or ''
+ * when the recipe gives none) and the name ("pasta corta").
+ */
+export function ingredientParts({ quantity, unit, ingredientName }: IngredientLine) {
+  return {
+    amount: quantity === null ? '' : formatAmount({ quantity, unit }),
+    name: ingredientName,
+  };
+}

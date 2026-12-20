@@ -11,7 +11,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaListener } from 'react-native-safe-area-context';
-import { Uniwind } from 'uniwind';
+import { Uniwind, useCSSVariable } from 'uniwind';
 
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
@@ -25,6 +25,7 @@ export default function RootLayout() {
     DMSans_500Medium,
     DMSans_700Bold,
   });
+  const [background, foreground] = useCSSVariable(['--color-background', '--color-foreground']);
   const fontsReady = fontsLoaded || fontError !== null;
 
   useEffect(() => {
@@ -39,7 +40,17 @@ export default function RootLayout() {
       <GestureHandlerRootView style={{ flex: 1 }}>
         <GluestackUIProvider mode="system">
           <StoreProvider>
-            <Stack screenOptions={{ headerBackTitle: es.tabs.recipes }}>
+            <Stack
+              screenOptions={{
+                headerBackTitle: es.tabs.recipes,
+                // Theme colors and DM Sans for the native header (ADR 0016).
+                headerStyle:
+                  background === undefined ? undefined : { backgroundColor: String(background) },
+                headerTintColor: foreground === undefined ? undefined : String(foreground),
+                headerTitleStyle: { fontFamily: 'DMSans_700Bold' },
+                headerShadowVisible: false,
+              }}
+            >
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen name="recipes/[id]" options={{ title: '' }} />
               <Stack.Screen name="recipes/new" options={{ title: es.recipeForm.newTitle }} />

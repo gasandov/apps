@@ -1,11 +1,12 @@
 import { Link, Stack, useLocalSearchParams } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
-import { ScrollView } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
+import { ThemedIonicons } from '@/components/themed-icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -13,9 +14,9 @@ import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
 import { es } from '@/i18n/es';
-import { ingredientText } from '@/lib/ingredient-text';
+import { ingredientParts } from '@/lib/ingredient-text';
 import { removePhoto } from '@/lib/photo-storage';
-import { recipeDetails } from '@/lib/recipe-details';
+import { recipeTimeLabel } from '@/lib/recipe-details';
 import { scaleIngredients } from '@/lib/scaling';
 import { parseServingsParam } from '@/lib/servings';
 import { useTable } from '@/store/hooks';
@@ -60,7 +61,8 @@ function RecipeDetail({
 }: Readonly<{ recipe: Recipe; initialServings: number }>) {
   const [servings, setServings] = useState(initialServings);
   const ingredients = scaleIngredients(recipe.ingredients, recipe.baseServings, servings);
-  const details = recipeDetails(recipe);
+  const time = recipeTimeLabel(recipe);
+  const tags = [recipe.cuisine, recipe.course].filter((tag) => tag !== '');
   const store = useAppStore();
   const goBack = useGoBack();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -68,36 +70,128 @@ function RecipeDetail({
   const actions = es.recipeActions;
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-6 p-6">
-      <Stack.Screen options={{ title: recipe.title }} />
+    <ScrollView className="flex-1 bg-background" contentContainerClassName="pb-10">
+      <Stack.Screen
+        options={{
+          title: recipe.title,
+          headerRight: () => (
+            <HStack space="sm" className="items-center">
+              <Link href={{ pathname: '/recipes/edit/[id]', params: { id: recipe.id } }} asChild>
+                <Button
+                  variant="outline"
+                  className="size-11 rounded-full p-0"
+                  accessibilityLabel={actions.editLabel(recipe.title)}
+                >
+                  <ThemedIonicons
+                    name="create-outline"
+                    size={20}
+                    colorClassName="accent-foreground"
+                  />
+                </Button>
+              </Link>
+              <FavoriteButton recipeId={recipe.id} />
+            </HStack>
+          ),
+        }}
+      />
       <RecipePhoto uri={recipe.photoUri} label={es.recipeDetail.photo(recipe.title)} />
-      <VStack space="xs">
-        <Heading size="2xl">{recipe.title}</Heading>
-        {details === '' ? null : <Text className="text-muted-foreground">{details}</Text>}
-        {recipe.description === '' ? null : <Text>{recipe.description}</Text>}
-      </VStack>
+      <VStack space="lg" className="mx-auto w-full max-w-3xl p-5">
+        <VStack space="sm">
+          <Heading size="2xl">{recipe.title}</Heading>
+          {recipe.description === '' ? null : (
+            <Text className="text-muted-foreground">{recipe.description}</Text>
+          )}
+          {tags.length === 0 && time === '' ? null : (
+            <HStack space="sm" className="flex-wrap pt-1">
+              {tags.map((tag) => (
+                <View key={tag} className="rounded-lg bg-muted px-3 py-1.5">
+                  <Text size="sm" bold>
+                    {tag}
+                  </Text>
+                </View>
+              ))}
+              {time === '' ? null : (
+                <HStack space="xs" className="items-center rounded-lg bg-muted px-3 py-1.5">
+                  <ThemedIonicons
+                    name="time-outline"
+                    size={14}
+                    colorClassName="accent-foreground"
+                    accessibilityElementsHidden
+                    importantForAccessibility="no"
+                  />
+                  <Text size="sm" bold>
+                    {time}
+                  </Text>
+                </HStack>
+              )}
+            </HStack>
+          )}
+        </VStack>
 
-      <FavoriteButton recipeId={recipe.id} />
+        <ServingsStepper servings={servings} onChange={setServings} />
 
-      <HStack space="md">
-        <Link href={{ pathname: '/recipes/edit/[id]', params: { id: recipe.id } }} asChild>
-          <Button
-            variant="outline"
-            className="min-h-11"
-            accessibilityLabel={actions.editLabel(recipe.title)}
-          >
-            <ButtonText>{actions.edit}</ButtonText>
-          </Button>
-        </Link>
+        <VStack>
+          <Heading size="xl" className="pb-1">
+            {es.recipeDetail.ingredients}
+          </Heading>
+          {ingredients.map((line, index) => {
+            const { amount, name } = ingredientParts(line);
+            return (
+              <HStack
+                key={`${index}-${line.ingredientName}`}
+                space="md"
+                className="items-baseline border-b border-border py-2.5"
+              >
+                <Text bold className="w-28">
+                  {amount}
+                </Text>
+                <Text className="flex-1">
+                  {name}
+                  {line.note === '' ? null : (
+                    <Text className="text-muted-foreground">
+                      {' '}
+                      {es.recipeDetail.ingredientNote(line.note)}
+                    </Text>
+                  )}
+                </Text>
+              </HStack>
+            );
+          })}
+        </VStack>
+
+        <VStack space="md">
+          <Heading size="xl">{es.recipeDetail.steps}</Heading>
+          {recipe.steps.map((step, index) => (
+            <HStack key={`${index}-${step}`} space="md" className="items-start">
+              <View
+                className="size-8 items-center justify-center rounded-full bg-accent"
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
+                <Text size="sm" bold className="text-accent-foreground">
+                  {index + 1}
+                </Text>
+              </View>
+              <Text
+                className="flex-1 leading-6"
+                aria-label={`${es.recipeDetail.stepNumber(index + 1)}. ${step}`}
+              >
+                {step}
+              </Text>
+            </HStack>
+          ))}
+        </VStack>
+
         <Button
           variant="outline"
-          className="min-h-11"
+          className="mt-4 min-h-11 self-start"
           accessibilityLabel={actions.deleteLabel(recipe.title)}
           onPress={() => setConfirmingDelete(true)}
         >
-          <ButtonText>{actions.delete}</ButtonText>
+          <ThemedIonicons name="trash-outline" size={18} colorClassName="accent-destructive" />
+          <ButtonText className="text-destructive">{actions.delete}</ButtonText>
         </Button>
-      </HStack>
+      </VStack>
       <ConfirmDialog
         visible={confirmingDelete}
         title={actions.deleteTitle}
@@ -118,32 +212,6 @@ function RecipeDetail({
           removePhoto(recipe.photoUri);
         }}
       />
-
-      <ServingsStepper servings={servings} onChange={setServings} />
-
-      <VStack space="sm">
-        <Heading size="lg">{es.recipeDetail.ingredients}</Heading>
-        {ingredients.map((line, index) => (
-          <HStack key={`${index}-${line.ingredientName}`} space="xs" className="flex-wrap">
-            <Text>{es.recipeDetail.ingredientLine(ingredientText(line))}</Text>
-            {line.note === '' ? null : (
-              <Text className="text-muted-foreground">
-                {es.recipeDetail.ingredientNote(line.note)}
-              </Text>
-            )}
-          </HStack>
-        ))}
-      </VStack>
-
-      <VStack space="sm">
-        <Heading size="lg">{es.recipeDetail.steps}</Heading>
-        {recipe.steps.map((step, index) => (
-          <VStack key={`${index}-${step}`} space="xs">
-            <Text bold>{es.recipeDetail.stepNumber(index + 1)}</Text>
-            <Text>{step}</Text>
-          </VStack>
-        ))}
-      </VStack>
     </ScrollView>
   );
 }
