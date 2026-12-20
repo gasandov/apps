@@ -21,6 +21,7 @@ function tabIcon(name: IconName) {
 const TABS: readonly { name: string; title: string; icon: IconName }[] = [
   { name: 'index', title: es.tabs.recipes, icon: 'book-open' },
   { name: 'menu', title: es.tabs.menu, icon: 'calendar-days' },
+  { name: 'chef', title: es.tabs.chef, icon: 'kitchen-set' },
   { name: 'grocery-list', title: es.tabs.groceryList, icon: 'cart-shopping' },
   { name: 'settings', title: es.tabs.settings, icon: 'gear' },
 ];
