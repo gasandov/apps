@@ -69,7 +69,7 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 None. Decided on 2026-12-18: sign-in (0005), local-first (0008), AI features open to guests with daily limits, CHEF's AI providers (0006), import approach (0007), Mexican Spanish and units, comida as default meal, online only with offline grocery list, Workers AI Whisper for transcription, TinyBase with Durable Objects for storage and sync (0009). Decided on 2026-12-19: voice dictation in milestone 4, on-device speech recognition with Whisper fallback, 5-minute recordings (0014).
 
 ## Out of scope
-Nutrition facts, sharing recipes between users, store price lookup or online ordering, any language other than Spanish, publishing to app stores (optional, later).
+Nutrition facts, sharing recipes between users, store price lookup or online ordering, any language other than Spanish, publishing to app stores (later, see milestone 7).
 
 ## Milestones
 1. Core app, on-device only with no account: recipes, filters, favorites, scaling, weekly menu, grocery list.
@@ -78,6 +78,7 @@ Nutrition facts, sharing recipes between users, store price lookup or online ord
 4. Assisted import from Instagram and Facebook, and voice dictation (owner, 2026-12-19).
 5. Later: the Recipes app as an MCP connector, so users can plan menus from their own AI assistant (e.g. Claude) using their own subscription. Explore after CHEF works.
 6. Later: Sign in with Apple, once the Apple Developer membership exists.
+7. Later: publish the Android app on Google Play (owner, 2026-12-20; moved after CHEF).
 
 ## Tasks
 
@@ -112,4 +113,19 @@ Each task is one PR. The app works offline throughout, since all data is on the 
   *Manual check (each PR):* phone light and dark, web, text at 200%.
 - [x] **11. Web hosting.** Deploy the web build to Cloudflare (Workers static assets) from `main`, built by Cloudflare's Workers Builds, so no GitHub secret and no CI minutes ([0017](../decisions/0017-web-hosting-cloudflare-workers-builds.md), [setup](../hosting.md)). Needs the owner's Cloudflare account. *Done when:* the web app loads from a Cloudflare URL, including a reload on a recipe page. *Status:* done, live at https://recipes.cloudflare-decorated061.workers.dev/ (2026-12-20).
 
-Milestones 2–6 are planned when milestone 1 is done.
+Milestones 3–7 are planned when the one before is done.
+
+### Milestone 2: CHEF agent with the provider switch
+Each task is one PR. This is the first milestone with a server, so the Worker comes first. Open choices are listed per task and must be answered by the owner before that task starts ([0006](../decisions/0006-chef-ai-providers.md) already fixes the two providers).
+
+- [ ] **1. Worker scaffold.** A Cloudflare Worker for the API (folder, router, health route, local dev, deploy through Workers Builds like the web app). *Decide first:* Worker framework (Hono, itty-router or none) and folder (`apps/recipes-api` or `packages/`). *Done when:* a health URL answers from Cloudflare.
+- [ ] **2. Provider interface.** One `ChefProvider` interface with two implementations, Claude Haiku 5.5 and Cloudflare Workers AI, plus the prompt and a JSON-output check that rejects malformed replies. Keys only in Worker secrets. *Decide first:* the Workers AI model (Llama 3.3 70B is the ADR example; check Spanish quality) and how Claude is called (plain HTTPS or the SDK). *Tests:* both providers against mocked responses, bad JSON handling.
+- [ ] **3. Guest guard.** Per-device daily limit and Cloudflare Turnstile check on every AI request; limits read from configuration. *Decide first:* where counters live (KV, D1 or a Durable Object) and the first limit values. *Tests:* limit counting, day rollover, Turnstile pass and fail.
+- [ ] **4. Chat endpoint.** CHEF answers cooking questions in Spanish through the selected provider. *Decide first:* who picks the provider (a Worker setting only the owner changes, or a per-user choice in Ajustes) and whether replies stream.
+- [ ] **5. Menu endpoint.** Generate a week from preferences (cuisines, days, servings, restrictions), using the user's saved recipes first, then new ones, as validated structured data. *Tests:* validation, saved-recipes-first selection, unit codes (0012).
+- [ ] **6. App client and settings.** Device ID on first launch, API client, Turnstile on web and phones, "Ajustes" section for the CHEF model switch. *Decide first:* how Turnstile runs on phones (web view) and what happens offline.
+- [ ] **7. CHEF chat screen.** Chat with CHEF, with the empty states for CHEF unavailable and daily limit reached. *Manual check:* ask, error, limit reached.
+- [ ] **8. "Generar con CHEF" in Menú.** Preferences form, review, swap dishes, save; new recipes are saved only when accepted. *Manual check:* generate, swap, save, cancel.
+
+### Milestone 7: Google Play (later)
+Publish the Android app: EAS build and submit, Google Play developer account (one-time US$25), closed test first. Planned when the owner decides to start.
