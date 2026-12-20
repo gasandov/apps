@@ -1,5 +1,7 @@
 import {
   courseForRecipe,
+  findRepeatedDish,
+  toggleDishDay,
   courseLabel,
   isCourse,
   homeDays,
@@ -182,5 +184,54 @@ describe('eating out', () => {
       ['lunch', false],
       ['dinner', true],
     ]);
+  });
+});
+
+describe('toggleDishDay', () => {
+  it('stretches the run forward, filling gaps', () => {
+    expect(toggleDishDay({ day: 0, days: 1 }, 2)).toEqual({ day: 0, days: 3 });
+  });
+
+  it('stretches the run backward', () => {
+    expect(toggleDishDay({ day: 2, days: 2 }, 0)).toEqual({ day: 0, days: 4 });
+  });
+
+  it('moves the start when the first day is unticked', () => {
+    expect(toggleDishDay({ day: 0, days: 3 }, 0)).toEqual({ day: 1, days: 2 });
+  });
+
+  it('ends the run before another unticked day', () => {
+    expect(toggleDishDay({ day: 0, days: 4 }, 2)).toEqual({ day: 0, days: 2 });
+  });
+
+  it('keeps the last ticked day', () => {
+    expect(toggleDishDay({ day: 3, days: 1 }, 3)).toEqual({ day: 3, days: 1 });
+  });
+});
+
+describe('findRepeatedDish', () => {
+  const dish = (overrides: Partial<MenuDish>): MenuDish => ({
+    id: 'a',
+    day: 0,
+    meal: 'lunch',
+    course: 'dessert',
+    servings: 4,
+    days: 2,
+    recipeId: 'r1',
+    title: 'Arroz con leche',
+    photoUri: '',
+    ...overrides,
+  });
+  const candidate = { recipeId: 'r1', meal: 'lunch', day: 1, days: 1 } as const;
+
+  it('finds the same recipe and meal on a shared day', () => {
+    expect(findRepeatedDish([dish({})], candidate)?.id).toBe('a');
+  });
+
+  it('ignores other recipes, meals, days and the dish being edited', () => {
+    expect(findRepeatedDish([dish({ recipeId: 'r2' })], candidate)).toBeUndefined();
+    expect(findRepeatedDish([dish({ meal: 'dinner' })], candidate)).toBeUndefined();
+    expect(findRepeatedDish([dish({ day: 2 })], candidate)).toBeUndefined();
+    expect(findRepeatedDish([dish({})], candidate, 'a')).toBeUndefined();
   });
 });

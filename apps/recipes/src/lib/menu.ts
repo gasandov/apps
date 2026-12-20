@@ -112,6 +112,48 @@ export function maxDishDays(day: number): number {
   return DAYS_IN_WEEK - day;
 }
 
+/**
+ * Ticks or unticks `tapped` in a dish's days. The days stay one run from the
+ * cooking day: ticking a day outside the run stretches it (filling the gap),
+ * unticking the first day moves the start, and unticking any other day ends
+ * the run before it. The last ticked day can't be unticked.
+ */
+export function toggleDishDay(
+  dish: Readonly<{ day: number; days: number }>,
+  tapped: number,
+): { day: number; days: number } {
+  const last = dish.day + dish.days - 1;
+  if (tapped < dish.day) {
+    return { day: tapped, days: last - tapped + 1 };
+  }
+  if (tapped > last) {
+    return { day: dish.day, days: tapped - dish.day + 1 };
+  }
+  if (dish.days === 1) {
+    return dish;
+  }
+  if (tapped === dish.day) {
+    return { day: dish.day + 1, days: dish.days - 1 };
+  }
+  return { day: dish.day, days: tapped - dish.day };
+}
+
+/** The dish already on the menu that `candidate` would repeat: same recipe and meal on a shared day. */
+export function findRepeatedDish(
+  dishes: readonly MenuDish[],
+  candidate: Readonly<{ recipeId: string; meal: Meal; day: number; days: number }>,
+  ignoreId?: string,
+): MenuDish | undefined {
+  return dishes.find(
+    (dish) =>
+      dish.id !== ignoreId &&
+      dish.recipeId === candidate.recipeId &&
+      dish.meal === candidate.meal &&
+      dish.day < candidate.day + candidate.days &&
+      candidate.day < dish.day + dish.days,
+  );
+}
+
 /** True when a dish is eaten on `day`: the day it is cooked or one of its leftover days. */
 export function isEatenOn(dish: Pick<MenuDish, 'day' | 'days'>, day: number): boolean {
   return day >= dish.day && day < dish.day + dish.days;
