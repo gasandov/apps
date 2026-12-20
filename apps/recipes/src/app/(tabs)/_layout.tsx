@@ -1,35 +1,39 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
-import type { ColorValue } from 'react-native';
 
+import { TabBar } from '@/components/navigation/tab-bar';
+import { ThemedIonicons } from '@/components/themed-icon';
 import { es } from '@/i18n/es';
 
-type IconName = ComponentProps<typeof Ionicons>['name'];
+type IconName = ComponentProps<typeof ThemedIonicons>['name'];
 
-function tabIcon(name: IconName) {
-  return function TabIcon({ color, size }: { readonly color: ColorValue; readonly size: number }) {
+function tabIcon(name: IconName, activeName: IconName) {
+  return function TabIcon({ focused }: { readonly focused: boolean }) {
     return (
-      <Ionicons name={name} color={typeof color === 'string' ? color : undefined} size={size} />
+      <ThemedIonicons
+        name={focused ? activeName : name}
+        size={22}
+        colorClassName={focused ? 'accent-accent-foreground' : 'accent-muted-foreground'}
+      />
     );
   };
 }
 
-const TABS: readonly { name: string; title: string; icon: IconName }[] = [
-  { name: 'index', title: es.tabs.recipes, icon: 'book-outline' },
-  { name: 'menu', title: es.tabs.menu, icon: 'calendar-outline' },
-  { name: 'grocery-list', title: es.tabs.groceryList, icon: 'cart-outline' },
-  { name: 'settings', title: es.tabs.settings, icon: 'settings-outline' },
+const TABS: readonly { name: string; title: string; icon: IconName; activeIcon: IconName }[] = [
+  { name: 'index', title: es.tabs.recipes, icon: 'book-outline', activeIcon: 'book' },
+  { name: 'menu', title: es.tabs.menu, icon: 'calendar-outline', activeIcon: 'calendar' },
+  { name: 'grocery-list', title: es.tabs.groceryList, icon: 'cart-outline', activeIcon: 'cart' },
+  { name: 'settings', title: es.tabs.settings, icon: 'settings-outline', activeIcon: 'settings' },
 ];
 
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false }}>
+    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <TabBar {...props} />}>
       {TABS.map((tab) => (
         <Tabs.Screen
           key={tab.name}
           name={tab.name}
-          options={{ title: tab.title, tabBarIcon: tabIcon(tab.icon) }}
+          options={{ title: tab.title, tabBarIcon: tabIcon(tab.icon, tab.activeIcon) }}
         />
       ))}
     </Tabs>
