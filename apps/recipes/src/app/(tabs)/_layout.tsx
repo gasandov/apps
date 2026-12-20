@@ -7,11 +7,11 @@ import { es } from '@/i18n/es';
 // Font Awesome Free has no outline book, cart or gear, so the active tab is
 // shown by the tab bar's pill and label color, not by a filled icon (ADR 0018).
 function tabIcon(name: IconName) {
-  return function TabIcon({ focused }: { readonly focused: boolean }) {
+  return function TabIcon({ focused, size }: { readonly focused: boolean; readonly size: number }) {
     return (
       <Icon
         name={name}
-        size={20}
+        size={size}
         colorClassName={focused ? 'accent-accent-foreground' : 'accent-muted-foreground'}
       />
     );

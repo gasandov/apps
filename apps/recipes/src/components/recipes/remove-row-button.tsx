@@ -17,14 +17,7 @@ export function RemoveRowButton({ label, onPress }: RemoveRowButtonProps) {
       accessibilityLabel={label}
       onPress={onPress}
     >
-      <Icon
-        name="trash-can"
-        outline
-        size={20}
-        colorClassName="accent-destructive"
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-      />
+      <Icon name="trash-can" outline size={20} colorClassName="accent-destructive" />
     </Button>
   );
 }

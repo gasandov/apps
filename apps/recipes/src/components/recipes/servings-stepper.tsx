@@ -30,13 +30,7 @@ export function ServingsStepper({
   return (
     <HStack className="items-center justify-between rounded-xl border border-border bg-card py-3 pl-4 pr-3">
       <HStack space="sm" className="items-center">
-        <Icon
-          name="user-group"
-          size={20}
-          colorClassName="accent-foreground"
-          accessibilityElementsHidden
-          importantForAccessibility="no"
-        />
+        <Icon name="user-group" size={20} colorClassName="accent-foreground" />
         <Text bold>{label}</Text>
       </HStack>
       <HStack space="xs" className="items-center">

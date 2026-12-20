@@ -27,15 +27,7 @@ export function DishRow({ dish }: Readonly<{ dish: PlannedDish }>) {
         details={details}
         accessibilityRole="link"
         accessibilityLabel={es.menu.editDishLabel(dish.title, details)}
-        trailing={
-          <Icon
-            name="chevron-right"
-            size={18}
-            colorClassName="accent-muted-foreground"
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
-        }
+        trailing={<Icon name="chevron-right" size={18} colorClassName="accent-muted-foreground" />}
       />
     </Link>
   );

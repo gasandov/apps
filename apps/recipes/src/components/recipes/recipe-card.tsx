@@ -31,13 +31,7 @@ export function PhotoPlaceholder({
   const tint = placeholderTint(id);
   return (
     <View className={`h-full w-full items-center justify-center ${tint.background}`}>
-      <Icon
-        name="utensils"
-        size={iconSize}
-        colorClassName={tint.icon}
-        accessibilityElementsHidden
-        importantForAccessibility="no"
-      />
+      <Icon name="utensils" size={iconSize} colorClassName={tint.icon} />
     </View>
   );
 }
@@ -95,14 +89,7 @@ export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: Re
           )}
           {time === '' ? null : (
             <HStack space="xs" className="items-center">
-              <Icon
-                name="clock"
-                outline
-                size={14}
-                colorClassName="accent-muted-foreground"
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
+              <Icon name="clock" outline size={14} colorClassName="accent-muted-foreground" />
               <Text size="sm" className="text-muted-foreground">
                 {time}
               </Text>

@@ -1,4 +1,5 @@
 import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
+import type { FontSource } from 'expo-font';
 import type { ComponentType } from 'react';
 import type { ColorValue, TextProps } from 'react-native';
 import { withUniwind } from 'uniwind';
@@ -37,7 +38,7 @@ const FontAwesome6Icon: ComponentType<FontAwesome6Props> = FontAwesome6;
 const ThemedFontAwesome6 = withUniwind(FontAwesome6Icon);
 
 /** The Font Awesome font files the app draws with, to load at startup (ADR 0018). */
-export const ICON_FONTS = {
+export const ICON_FONTS: Record<string, FontSource> = {
   'FontAwesome6Free-Regular': FontAwesome6.font['FontAwesome6Free-Regular'],
   'FontAwesome6Free-Solid': FontAwesome6.font['FontAwesome6Free-Solid'],
 };
@@ -60,11 +61,20 @@ type IconProps = Readonly<
 /**
  * A Font Awesome 6 Free icon (ADR 0018), drawn from a font and colored with a
  * theme class: `<Icon name="heart" size={16} colorClassName="accent-favorite" />`.
+ *
+ * Always decorative: the glyph is a private-use character that screen readers
+ * would read as a symbol, so whatever holds the icon carries the label.
  */
 export function Icon({ name, outline = false, ...props }: IconProps) {
-  return outline ? (
-    <ThemedFontAwesome6 name={name} regular {...props} />
-  ) : (
-    <ThemedFontAwesome6 name={name} solid {...props} />
+  return (
+    <ThemedFontAwesome6
+      name={name}
+      regular={outline}
+      solid={!outline}
+      {...props}
+      aria-hidden
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    />
   );
 }

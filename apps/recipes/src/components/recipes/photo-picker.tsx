@@ -71,13 +71,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
         <RecipePhoto uri={uri} label={form.photoPreview} />
       ) : (
         <View className="mx-4 aspect-[4/3] items-center justify-center rounded-lg border border-dashed border-border bg-muted">
-          <Icon
-            name="camera"
-            size={40}
-            colorClassName="accent-muted-foreground"
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
+          <Icon name="camera" size={40} colorClassName="accent-muted-foreground" />
         </View>
       )}
       <HStack space="md" className="flex-wrap justify-end px-4 pb-4">

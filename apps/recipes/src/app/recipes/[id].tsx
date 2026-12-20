@@ -108,14 +108,7 @@ function RecipeDetail({
               ))}
               {time === '' ? null : (
                 <HStack space="xs" className="items-center rounded-lg bg-muted px-3 py-1.5">
-                  <Icon
-                    name="clock"
-                    outline
-                    size={14}
-                    colorClassName="accent-foreground"
-                    accessibilityElementsHidden
-                    importantForAccessibility="no"
-                  />
+                  <Icon name="clock" outline size={14} colorClassName="accent-foreground" />
                   <Text size="sm" bold>
                     {time}
                   </Text>

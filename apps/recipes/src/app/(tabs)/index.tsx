@@ -96,13 +96,7 @@ export default function RecipesScreen() {
       {hasRecipes ? (
         <>
           <Input className="min-h-12 rounded-[10px] bg-secondary px-4">
-            <Icon
-              name="magnifying-glass"
-              size={20}
-              colorClassName="accent-muted-foreground"
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
+            <Icon name="magnifying-glass" size={20} colorClassName="accent-muted-foreground" />
             <InputField
               value={query}
               onChangeText={setQuery}
