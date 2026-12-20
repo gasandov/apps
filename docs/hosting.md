@@ -21,3 +21,10 @@ Workers & Pages → recipes → Deployments → pick a previous deployment → R
 
 ## Local preview
 `pnpm --filter @apps/recipes build:web` then `npx wrangler dev` inside `apps/recipes`.
+
+## CHEF API (`apps/recipes-api`)
+A second Worker, `recipes-api`, serves the CHEF API (Hono, [ADR 0020](decisions/0020-chef-api-hono-and-folder.md)). `GET /health` answers `{"status":"ok","service":"recipes-api"}`.
+
+One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `npx wrangler deploy`, watch paths `apps/recipes-api/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
+
+Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
