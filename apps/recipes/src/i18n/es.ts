@@ -344,6 +344,18 @@ export const es = {
       chef: 'CHEF',
       retry: 'Reintentar',
     },
+    recipeChat: {
+      open: 'Pregúntale a CHEF',
+      title: (recipe: string) => `CHEF: ${recipe}`,
+      intro: 'Pregúntame sobre esta receta. Solo respondo con lo que tiene tu receta guardada.',
+      starters: [
+        '¿Puedo hacerla sin horno?',
+        '¿Por qué ingrediente puedo cambiar uno que me falta?',
+        '¿Cómo la guardo y por cuánto tiempo?',
+      ],
+      newConversation: 'Nueva conversación',
+      close: 'Cerrar',
+    },
     menu: {
       title: 'Generar con CHEF',
       intro:
