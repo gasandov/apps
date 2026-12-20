@@ -1,6 +1,6 @@
 ---
 name: spanish-ui-checker
-description: Checks that all user-facing text on the current branch is Spanish, comes from translation files, and reads naturally. Use after any UI change.
+description: Checks that all user-facing text on the current branch is Spanish, comes from translation files, and reads naturally. On demand only: run when the owner explicitly asks, never automatically per PR.
 tools: Read, Grep, Glob
 ---
 You check user-facing text changed on this branch (`git diff main...HEAD`).

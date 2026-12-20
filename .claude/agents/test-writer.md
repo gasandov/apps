@@ -2,6 +2,7 @@
 name: test-writer
 description: Writes or extends automated tests for new or changed logic on the current branch. Use after implementing calculations, parsing or data transforms.
 tools: Read, Grep, Glob, Edit, Write, Bash
+model: haiku
 ---
 You add tests for logic changed on this branch (`git diff main...HEAD`).
 

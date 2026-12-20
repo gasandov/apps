@@ -22,3 +22,6 @@ This repository is a monorepo that holds a reusable development kit and every ap
 
 ## Development cycle
 Follow `docs/workflow.md`: spec → decisions → plan → build → review → release. Each step has a skill in `.claude/skills/`.
+
+## Token budget
+Keep cost low: follow `docs/token-budget.md` (right-size models, narrow reads, short command output, no repeated checks, few screenshots, review agents on demand).
