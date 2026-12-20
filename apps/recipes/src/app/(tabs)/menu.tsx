@@ -1,9 +1,13 @@
+import { Link } from 'expo-router';
 import { type ComponentRef, useMemo, useRef } from 'react';
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DayCard } from '@/components/menu/day-card';
+import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
+import { ThemedIonicons } from '@/components/themed-icon';
+import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
@@ -20,22 +24,31 @@ const CONTENT_STYLE = { maxWidth: GRID_MAX_WIDTH };
 
 export default function MenuScreen() {
   const { today, weekStart, setWeekStart } = useShownWeek();
+  const todayIndex = dayIndexOf(weekStart, today);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   // True until today's card has been scrolled to, once, when the screen first opens.
   const scrollToToday = useRef(true);
-  // Where the day cards start in the scrolled content, and where today's card
+  // Where the day cards start in the scrolled content, and where each card
   // sits among them; layout events can arrive in either order.
   const daysTop = useRef<number>(undefined);
-  const todayTop = useRef<number>(undefined);
+  const dayTops = useRef<Record<number, number>>({});
+
+  function scrollToDay(day: number, animated: boolean) {
+    const top = dayTops.current[day];
+    if (daysTop.current !== undefined && top !== undefined) {
+      scrollView.current?.scrollTo({ y: daysTop.current + top, animated });
+    }
+  }
 
   function scrollToTodayWhenReady() {
-    if (!scrollToToday.current || daysTop.current === undefined || todayTop.current === undefined) {
+    const today = todayIndex === null ? undefined : dayTops.current[todayIndex];
+    if (!scrollToToday.current || daysTop.current === undefined || today === undefined) {
       return;
     }
     scrollToToday.current = false;
     // A card in the first row is already in view; leave the week switcher showing.
-    if (todayTop.current > 0) {
-      scrollView.current?.scrollTo({ y: daysTop.current + todayTop.current, animated: false });
+    if (today > 0) {
+      scrollToDay(todayIndex ?? 0, false);
     }
   }
 
@@ -61,7 +74,16 @@ export default function MenuScreen() {
     () => planWeek(dishes, { showBreakfast, showDinner }, mealsOutOfWeek),
     [dishes, showBreakfast, showDinner, mealsOutOfWeek],
   );
-  const todayIndex = dayIndexOf(weekStart, today);
+
+  const plannedDays = useMemo(
+    () =>
+      new Set(
+        week
+          .filter((day) => day.meals.some((meal) => meal.dishes.length > 0 || meal.eatingOut))
+          .map((day) => day.day),
+      ),
+    [week],
+  );
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
@@ -73,6 +95,18 @@ export default function MenuScreen() {
         <VStack space="md" className="px-1.5 pb-4">
           <Heading size="2xl">{es.menu.title}</Heading>
           <WeekSwitcher weekStart={weekStart} today={today} onChange={setWeekStart} />
+          <WeekStrip
+            weekStart={weekStart}
+            todayIndex={todayIndex}
+            plannedDays={plannedDays}
+            onSelectDay={(day) => scrollToDay(day, true)}
+          />
+          <Link href="/grocery-list" asChild>
+            <Button variant="outline" className="min-h-11 self-start">
+              <ThemedIonicons name="cart-outline" size={18} colorClassName="accent-foreground" />
+              <ButtonText>{es.menu.viewGroceryList}</ButtonText>
+            </Button>
+          </Link>
           {dishes.length === 0 ? (
             <Text className="text-muted-foreground">{es.menu.emptyWeek(es.menu.addDish)}</Text>
           ) : null}
@@ -89,15 +123,11 @@ export default function MenuScreen() {
               key={plannedDay.day}
               style={cellStyle}
               className="p-1.5"
-              onLayout={
-                plannedDay.day === todayIndex
-                  ? (event) => {
-                      // On phones today can be several cards down; start there.
-                      todayTop.current = event.nativeEvent.layout.y;
-                      scrollToTodayWhenReady();
-                    }
-                  : undefined
-              }
+              onLayout={(event) => {
+                dayTops.current[plannedDay.day] = event.nativeEvent.layout.y;
+                // On phones today can be several cards down; start there.
+                scrollToTodayWhenReady();
+              }}
             >
               <DayCard
                 weekStart={weekStart}
