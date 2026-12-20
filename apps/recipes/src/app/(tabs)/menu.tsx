@@ -102,7 +102,7 @@ export default function MenuScreen() {
             onSelectDay={(day) => scrollToDay(day, true)}
           />
           <Link href="/grocery-list" asChild>
-            <Button variant="outline" className="min-h-11 self-start">
+            <Button variant="outline" className="min-h-11 self-end">
               <ThemedIonicons name="cart-outline" size={18} colorClassName="accent-foreground" />
               <ButtonText>{es.menu.viewGroceryList}</ButtonText>
             </Button>

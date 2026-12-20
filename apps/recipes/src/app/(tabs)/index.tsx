@@ -194,17 +194,21 @@ export default function RecipesScreen() {
         }}
       />
       {/* Floating so it stays within thumb reach however far the list is scrolled. */}
-      <View
-        pointerEvents="box-none"
-        className="absolute inset-x-0 bottom-4 w-full self-center px-4"
-        style={GRID_CONTENT_STYLE}
-      >
-        <Link href="/recipes/new" asChild>
-          <Button className="min-h-14 self-end rounded-xl px-5 shadow-lg">
-            <ThemedIonicons name="add" size={22} colorClassName="accent-primary-foreground" />
-            <ButtonText>{es.recipeActions.add}</ButtonText>
-          </Button>
-        </Link>
+      {/* Centered like the grid, with the grid's side padding (list px-4 + header px-1.5),
+          so the button lines up with the search bar's right edge at any width. */}
+      <View pointerEvents="box-none" className="absolute inset-x-0 bottom-4 items-center">
+        <View
+          pointerEvents="box-none"
+          className="w-full items-end px-[22px]"
+          style={GRID_CONTENT_STYLE}
+        >
+          <Link href="/recipes/new" asChild>
+            <Button className="min-h-14 rounded-xl px-5 shadow-lg">
+              <ThemedIonicons name="add" size={22} colorClassName="accent-primary-foreground" />
+              <ButtonText>{es.recipeActions.add}</ButtonText>
+            </Button>
+          </Link>
+        </View>
       </View>
     </SafeAreaView>
   );

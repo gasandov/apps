@@ -43,7 +43,7 @@ export default function DishScreen() {
       <VStack space="md" className="flex-1 bg-background p-6">
         <Stack.Screen options={{ title: es.dishForm.editTitle }} />
         <Text>{es.dishForm.notFound}</Text>
-        <Button className="min-h-11 self-start" onPress={goBack}>
+        <Button className="min-h-11 self-end" onPress={goBack}>
           <ButtonText>{es.dishForm.goToMenu}</ButtonText>
         </Button>
       </VStack>
@@ -116,7 +116,7 @@ function DishEditor({ dish, weekStart, onCancel, onSave, onRemove }: DishEditorP
       >
         <Button
           variant="outline"
-          className="min-h-11 self-start"
+          className="min-h-11 self-end"
           accessibilityLabel={strings.viewRecipeLabel(dish.title, servingsText)}
         >
           <ButtonText>{strings.viewRecipe}</ButtonText>

@@ -79,7 +79,7 @@ export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCar
       >
         <Button
           variant="outline"
-          className="min-h-11 self-start"
+          className="min-h-11 self-end"
           accessibilityLabel={es.menu.addDishTo(label)}
         >
           <ThemedIonicons name="add" size={18} colorClassName="accent-foreground" />

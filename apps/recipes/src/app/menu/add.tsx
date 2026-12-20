@@ -73,7 +73,7 @@ export default function AddDishScreen() {
       </HStack>
       <Button
         variant="outline"
-        className="min-h-11 self-start"
+        className="min-h-11 self-end"
         onPress={() => setRecipeId(undefined)}
       >
         <ButtonText>{strings.changeRecipe}</ButtonText>

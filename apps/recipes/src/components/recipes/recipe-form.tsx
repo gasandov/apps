@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { IngredientRow } from '@/components/recipes/ingredient-row';
 import { PhotoPicker } from '@/components/recipes/photo-picker';
+import { RemoveRowButton } from '@/components/recipes/remove-row-button';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -231,7 +232,7 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
           ))}
           <Button
             variant="outline"
-            className="min-h-11 self-start"
+            className="min-h-11 self-end"
             onPress={() => {
               ingredientKeys.add();
               update({ ingredients: [...draft.ingredients, emptyIngredient] });
@@ -252,23 +253,18 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
                 multiline
                 onChangeText={(text) => update({ steps: replaceAt(draft.steps, index, text) })}
               />
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-h-11"
-                accessibilityLabel={form.removeStep(index + 1)}
+              <RemoveRowButton
+                label={form.removeStep(index + 1)}
                 onPress={() => {
                   stepKeys.remove(index);
                   update({ steps: removeAt(draft.steps, index, '') });
                 }}
-              >
-                <ButtonText>{form.remove}</ButtonText>
-              </Button>
+              />
             </HStack>
           ))}
           <Button
             variant="outline"
-            className="min-h-11 self-start"
+            className="min-h-11 self-end"
             onPress={() => {
               stepKeys.add();
               update({ steps: [...draft.steps, ''] });
