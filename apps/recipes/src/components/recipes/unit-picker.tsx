@@ -2,7 +2,7 @@ import { ScrollView } from 'react-native';
 
 import { Button, ButtonText } from '@/components/ui/button';
 import { es } from '@/i18n/es';
-import { UNIT_CODES, type UnitCode } from '@/lib/units';
+import { UNIT_CODES, type UnitCode } from '@apps/shared';
 
 type UnitPickerProps = Readonly<{
   value: UnitCode | null;

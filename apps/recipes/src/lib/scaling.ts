@@ -1,6 +1,6 @@
 import type { IngredientLine } from '@/store/recipes';
 
-import type { UnitCode } from './units';
+import type { UnitCode } from '@apps/shared';
 
 export type Amount = Readonly<{
   quantity: number;

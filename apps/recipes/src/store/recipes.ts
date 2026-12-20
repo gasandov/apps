@@ -1,5 +1,5 @@
 import { totalMinutes, type FilterableRecipe } from '@/lib/recipe-filters';
-import type { UnitCode } from '@/lib/units';
+import type { UnitCode } from '@apps/shared';
 import { newId } from '@/lib/uuid';
 
 import type { Table } from 'tinybase/with-schemas';

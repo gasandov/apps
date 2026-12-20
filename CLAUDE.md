@@ -20,6 +20,8 @@ This repository is a monorepo that holds a reusable development kit and every ap
 9. **Tests with logic.** Business logic (calculations, parsing, data transforms) ships with automated tests. Screens get a manual check list in the PR.
 10. **Theme colors only.** Every app uses the same theme system: color roles defined once as tokens (CSS variables with light and dark values in the app's `global.css`), used through classes such as `bg-primary`, `text-muted-foreground` or `accent-<token>` for icon colors. Never hard-code a color (`#e11d48`, `rgb(…)`) in code; if no token fits, add one to the theme. Each app may have its own palette, but not its own system. ESLint enforces it (`no-restricted-syntax` on hex, `rgb()` and `hsl()` literals in `src/`).
 
+11. **No duplication across the monorepo.** Types, constants and pure functions used by more than one app or module live once in `packages/<name>/` (today `@apps/shared`) and are imported from there. Before adding a constant, type or helper, search for an existing one; if a second place needs it, move it to a package instead of copying.
+
 ## Development cycle
 Follow `docs/workflow.md`: spec → decisions → plan → build → review → release. Each step has a skill in `.claude/skills/`.
 

@@ -4,7 +4,7 @@ import type { IngredientLine, Recipe, RecipeInput } from '@/store/recipes';
 import { formatQuantity } from './format-amount';
 import { parseQuantity } from './parse-quantity';
 import { MAX_SERVINGS, MIN_SERVINGS } from './servings';
-import type { UnitCode } from './units';
+import type { UnitCode } from '@apps/shared';
 
 /** One ingredient row as typed in the form. */
 export type IngredientDraft = Readonly<{

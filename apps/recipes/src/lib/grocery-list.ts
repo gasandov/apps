@@ -8,7 +8,7 @@ import {
   sectionForIngredient,
   type StoreSection,
 } from './store-sections';
-import { UNIT_CODES, type UnitCode } from './units';
+import { UNIT_CODES, type UnitCode } from '@apps/shared';
 
 /** One planned dish, with its recipe's base servings and ingredient lines. */
 export type GroceryDish = Readonly<{

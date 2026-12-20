@@ -1,6 +1,6 @@
 import { es } from '@/i18n/es';
 
-import { UNIT_CODES } from '../units';
+import { UNIT_CODES } from '@apps/shared';
 
 describe('UNIT_CODES', () => {
   it.each(UNIT_CODES)('%s has Spanish singular and plural labels', (code) => {
