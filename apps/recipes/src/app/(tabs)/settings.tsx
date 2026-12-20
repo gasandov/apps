@@ -1,7 +1,9 @@
 import { ScrollView, View } from 'react-native';
 
+import { useChefUsage } from '@/hooks/use-chef-usage';
 import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { SafeAreaView } from '@/components/safe-area-view';
+import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
@@ -73,6 +75,28 @@ function ColorSchemeChoice() {
   );
 }
 
+/** How many CHEF requests are left today, from the API. Says why when it cannot be read. */
+function ChefUsage() {
+  const strings = es.settings;
+  const { state, reload } = useChefUsage();
+  if (state.status === 'loading') {
+    return <Text className="text-muted-foreground">{strings.chefLoading}</Text>;
+  }
+  if (state.status === 'error') {
+    return (
+      <>
+        <Text className="text-muted-foreground">{es.chef.errors[state.kind]}</Text>
+        <Button variant="outline" className="min-h-11 self-start" onPress={reload}>
+          <ButtonText>{strings.chefRetry}</ButtonText>
+        </Button>
+      </>
+    );
+  }
+  return (
+    <Text role="status">{strings.chefRemaining(state.usage.remaining, state.usage.limit)}</Text>
+  );
+}
+
 export default function SettingsScreen() {
   const strings = es.settings;
   return (
@@ -85,6 +109,11 @@ export default function SettingsScreen() {
           <Text className="text-muted-foreground">{strings.menuHint}</Text>
           <SettingSwitch label={strings.showBreakfast} valueId="showBreakfast" />
           <SettingSwitch label={strings.showDinner} valueId="showDinner" />
+        </VStack>
+        <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
+          <Heading size="lg">{strings.chefSection}</Heading>
+          <Text className="text-muted-foreground">{strings.chefHint}</Text>
+          <ChefUsage />
         </VStack>
         <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
           <Heading size="lg">{strings.appearanceSection}</Heading>

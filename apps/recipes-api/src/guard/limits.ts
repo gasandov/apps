@@ -39,3 +39,13 @@ export function consume(
   const next = count + 1;
   return { allowed: true, remaining: limit - next, state: { day: today, count: next } };
 }
+
+/** How many requests are left today, without counting one. */
+export function remainingToday(
+  previous: DayCount | undefined,
+  today: string,
+  limit: number,
+): number {
+  const count = previous?.day === today ? previous.count : 0;
+  return Math.max(0, limit - count);
+}

@@ -16,6 +16,7 @@ import { SafeAreaListener } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable, useUniwind } from 'uniwind';
 
 import { ICON_FONTS } from '@/components/icon';
+import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { LoadingScreen } from '@/components/loading-screen';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
@@ -108,6 +109,8 @@ function ThemedApp() {
     <GluestackUIProvider mode={scheme}>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       <AppNavigator />
+      {/* Runs the CHEF bot check on phones; draws nothing unless Cloudflare needs a tap. */}
+      <TurnstileHost />
     </GluestackUIProvider>
   );
 }

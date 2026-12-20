@@ -22,6 +22,11 @@ export const TURNSTILE_HEADER = 'X-Turnstile-Token';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** True for a well-formed device ID (a UUID). */
+export function isDeviceId(value: string | undefined): value is string {
+  return value !== undefined && UUID.test(value);
+}
+
 /**
  * Guard for every AI route: valid device ID, passing Turnstile check, then the per-device daily limit.
  * Replies 400 (bad ID), 403 (bot check failed) or 429 (limit reached); the app shows the Spanish text.

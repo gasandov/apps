@@ -1,0 +1,148 @@
+import { ChefApiError, createChefClient, errorKindForStatus } from '../client';
+import type { ChefErrorKind, MenuRequest } from '../types';
+
+const DEVICE = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
+
+type Call = { url: string; init: RequestInit | undefined };
+
+function buildClient(
+  respond: () => Response | Promise<Response>,
+  getTurnstileToken: () => Promise<string> = async () => 'token-1',
+) {
+  const calls: Call[] = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    calls.push({ url: String(input), init });
+    return respond();
+  };
+  const client = createChefClient({
+    baseUrl: 'https://api.test',
+    getDeviceId: () => DEVICE,
+    getTurnstileToken,
+    fetcher,
+  });
+  return { client, calls };
+}
+
+async function kindOf(promise: Promise<unknown>): Promise<ChefErrorKind | undefined> {
+  try {
+    await promise;
+  } catch (error) {
+    return error instanceof ChefApiError ? error.kind : undefined;
+  }
+  return undefined;
+}
+
+const MENU_REQUEST: MenuRequest = {
+  recipes: [],
+  preferences: {
+    days: [0],
+    meals: ['lunch'],
+    servings: 4,
+    cuisines: [],
+    restrictions: [],
+    note: '',
+  },
+};
+
+describe('chat', () => {
+  it('sends the device ID, the bot-check token and the messages', async () => {
+    const { client, calls } = buildClient(() =>
+      Response.json({ reply: 'Hola' }, { headers: { 'X-Remaining': '7' } }),
+    );
+    const result = await client.chat([{ role: 'user', content: 'Hola' }]);
+    expect(result).toEqual({ reply: 'Hola', remaining: 7 });
+    expect(calls[0].url).toBe('https://api.test/chef/chat');
+    expect(calls[0].init?.headers).toMatchObject({
+      'X-Device-Id': DEVICE,
+      'X-Turnstile-Token': 'token-1',
+    });
+    expect(calls[0].init?.body).toBe(
+      JSON.stringify({ messages: [{ role: 'user', content: 'Hola' }] }),
+    );
+  });
+
+  it('leaves remaining empty when the header is missing', async () => {
+    const { client } = buildClient(() => Response.json({ reply: 'Hola' }));
+    expect((await client.chat([{ role: 'user', content: 'Hola' }])).remaining).toBeUndefined();
+  });
+
+  it('reports a failed bot check without calling the API', async () => {
+    const { client, calls } = buildClient(
+      () => Response.json({}),
+      async () => {
+        throw new Error('cancelled');
+      },
+    );
+    expect(await kindOf(client.chat([{ role: 'user', content: 'Hola' }]))).toBe('bot_check');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('reports offline when fetch cannot reach the server', async () => {
+    const { client } = buildClient(() => {
+      throw new TypeError('Network request failed');
+    });
+    expect(await kindOf(client.chat([{ role: 'user', content: 'Hola' }]))).toBe('offline');
+  });
+
+  it('reports an unusable reply as unavailable', async () => {
+    const { client } = buildClient(() => Response.json({ nope: true }));
+    expect(await kindOf(client.chat([{ role: 'user', content: 'Hola' }]))).toBe('unavailable');
+  });
+});
+
+describe('menu', () => {
+  it('returns the plan, with the repeated recipes', async () => {
+    const plan = {
+      items: [{ day: 0, meal: 'lunch', recipeId: 'r1', servings: 4 }],
+      note: 'Listo',
+      repeated: ['r1'],
+    };
+    const { client, calls } = buildClient(() => Response.json(plan));
+    expect(await client.menu(MENU_REQUEST)).toEqual(plan);
+    expect(calls[0].url).toBe('https://api.test/chef/menu');
+  });
+
+  it('treats a plan with a malformed item as unavailable', async () => {
+    const { client } = buildClient(() =>
+      Response.json({ items: [{ day: 'lunes' }], note: '', repeated: [] }),
+    );
+    expect(await kindOf(client.menu(MENU_REQUEST))).toBe('unavailable');
+  });
+
+  it('reports no matching recipes on 422', async () => {
+    const { client } = buildClient(() =>
+      Response.json({ error: 'no_matching_recipes' }, { status: 422 }),
+    );
+    expect(await kindOf(client.menu(MENU_REQUEST))).toBe('no_match');
+  });
+});
+
+describe('usage', () => {
+  it('asks with the device ID only, no bot check', async () => {
+    let tokenRequested = false;
+    const { client, calls } = buildClient(
+      () => Response.json({ remaining: 6, limit: 10 }),
+      async () => {
+        tokenRequested = true;
+        return 'x';
+      },
+    );
+    expect(await client.usage()).toEqual({ remaining: 6, limit: 10 });
+    expect(tokenRequested).toBe(false);
+    expect(calls[0].url).toBe('https://api.test/chef/usage');
+    expect(calls[0].init?.headers).toEqual({ 'X-Device-Id': DEVICE });
+  });
+});
+
+describe('errorKindForStatus', () => {
+  it.each([
+    [400, 'invalid'],
+    [403, 'bot_check'],
+    [422, 'no_match'],
+    [429, 'daily_limit'],
+    [502, 'unavailable'],
+    [503, 'unavailable'],
+  ] as const)('maps %i to %s', (status, kind) => {
+    expect(errorKindForStatus(status)).toBe(kind);
+  });
+});

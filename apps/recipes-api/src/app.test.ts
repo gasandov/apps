@@ -13,3 +13,20 @@ describe('GET /health', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('CORS', () => {
+  it('lets the web app call the API with our headers', async () => {
+    const res = await app.request('/chef/chat', {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'https://recipes.apps-recipes-api.workers.dev',
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'x-device-id,x-turnstile-token,content-type',
+      },
+    });
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(
+      'https://recipes.apps-recipes-api.workers.dev',
+    );
+    expect(res.headers.get('Access-Control-Allow-Headers')).toContain('X-Device-Id');
+  });
+});

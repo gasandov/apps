@@ -1,11 +1,25 @@
 import { Hono } from 'hono';
+import { cors } from 'hono/cors';
 import { createChefRoutes } from './chef/chat';
 import { createMenuRoutes } from './chef/menu';
+import { createUsageRoutes } from './chef/usage';
 
 export const app = new Hono();
 
 // Health check: lets the owner and the deploy check that the Worker is alive.
 app.get('/health', (c) => c.json({ status: 'ok', service: 'recipes-api' }));
 
+// The web app runs on another origin, so the browser needs CORS. Phones don't use it.
+// Our own headers must be allowed, and X-Remaining exposed so the page can read it.
+app.use(
+  '*',
+  cors({
+    origin: ['https://recipes.apps-recipes-api.workers.dev', 'http://localhost:8081'],
+    allowHeaders: ['Content-Type', 'X-Device-Id', 'X-Turnstile-Token'],
+    exposeHeaders: ['X-Remaining'],
+  }),
+);
+
 app.route('/chef', createChefRoutes());
+app.route('/chef', createUsageRoutes());
 app.route('/chef', createMenuRoutes());

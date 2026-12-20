@@ -272,6 +272,27 @@ export const es = {
       light: 'Claro',
       dark: 'Oscuro',
     },
+    chefSection: 'CHEF',
+    chefHint: 'CHEF arma tu menú con tus recetas guardadas. Tiene un límite de consultas por día.',
+    chefLoading: 'Consultando…',
+    chefRemaining: (remaining: number, limit: number) =>
+      remaining === 1
+        ? `Te queda 1 consulta de ${limit} hoy.`
+        : `Te quedan ${remaining} consultas de ${limit} hoy.`,
+    chefRetry: 'Volver a consultar',
+  },
+  chef: {
+    errors: {
+      offline: 'No hay conexión. Revisa tu internet e inténtalo de nuevo.',
+      daily_limit: 'Ya usaste todas tus consultas a CHEF de hoy. Mañana podrás usarlo de nuevo.',
+      bot_check: 'No pudimos comprobar que eres una persona. Inténtalo de nuevo.',
+      no_match:
+        'CHEF no encontró recetas guardadas que coincidan. Prueba con otras preferencias o agrega más recetas.',
+      unavailable: 'CHEF no está disponible por ahora. Inténtalo más tarde.',
+      invalid: 'No se pudo enviar tu solicitud. Revisa los datos e inténtalo de nuevo.',
+    },
+    botCheckTitle: 'Comprobando que eres una persona',
+    botCheckCancel: 'Cancelar',
   },
   /** Unit labels by code (decision 0012): `one` for a quantity of 1, `other` otherwise. */
   units: {
