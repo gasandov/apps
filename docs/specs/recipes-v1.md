@@ -110,6 +110,6 @@ Each task is one PR. The app works offline throughout, since all data is on the 
   - **10e. Menú semanal:** week strip with today marked, one card per day, "Ver lista de compras" shortcut.
   - **10f. Lista de compras and Ajustes:** progress bar, sections as cards, quick add; settings grouped in cards.
   *Manual check (each PR):* phone light and dark, web, text at 200%.
-- [ ] **11. Web hosting.** Deploy the web build to Cloudflare (Workers static assets) from `main`, built by Cloudflare's Workers Builds, so no GitHub secret and no CI minutes ([0017](../decisions/0017-web-hosting-cloudflare-workers-builds.md), [setup](../hosting.md)). Needs the owner's Cloudflare account. *Done when:* the web app loads from a Cloudflare URL, including a reload on a recipe page.
+- [x] **11. Web hosting.** Deploy the web build to Cloudflare (Workers static assets) from `main`, built by Cloudflare's Workers Builds, so no GitHub secret and no CI minutes ([0017](../decisions/0017-web-hosting-cloudflare-workers-builds.md), [setup](../hosting.md)). Needs the owner's Cloudflare account. *Done when:* the web app loads from a Cloudflare URL, including a reload on a recipe page. *Status:* done, live at https://recipes.cloudflare-decorated061.workers.dev/ (2026-12-20).
 
 Milestones 2–6 are planned when milestone 1 is done.
