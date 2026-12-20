@@ -7,6 +7,8 @@
   "durable_objects": {
     "bindings": [{ "name": "DEVICE_COUNTER", "class_name": "DeviceCounter" }],
   },
+  // Workers AI (free tier) for the llama and mistral CHEF providers.
+  "ai": { "binding": "AI" },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
   // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
   "vars": { "CHEF_DAILY_LIMIT": "10", "IMPORT_DAILY_LIMIT": "3" },
