@@ -80,7 +80,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
           />
         </View>
       )}
-      <HStack space="md" className="flex-wrap px-4 pb-4">
+      <HStack space="md" className="flex-wrap justify-end px-4 pb-4">
         {CAN_TAKE_PHOTO ? (
           <Button variant="outline" className="min-h-11" onPress={() => void takePhoto()}>
             <ButtonText>{form.takePhoto}</ButtonText>
