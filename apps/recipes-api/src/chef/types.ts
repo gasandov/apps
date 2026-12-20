@@ -3,7 +3,16 @@ export interface ChefMessage {
   readonly content: string;
 }
 
+export type ImageMediaType = 'image/jpeg' | 'image/png' | 'image/webp';
+
+/** An image for vision models, sent along with the last user message. Never stored. */
+export interface ChefImage {
+  readonly mediaType: ImageMediaType;
+  readonly base64: string;
+}
+
 export interface ChefRequest {
+  readonly image?: ChefImage;
   readonly system: string;
   readonly messages: readonly ChefMessage[];
   readonly maxTokens?: number;
@@ -16,3 +25,7 @@ export interface ChefProvider {
 }
 
 export class ChefError extends Error {}
+
+export function toDataUri({ mediaType, base64 }: ChefImage): string {
+  return `data:${mediaType};base64,${base64}`;
+}
