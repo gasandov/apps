@@ -8,14 +8,15 @@ import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
+import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
 import { es } from '@/i18n/es';
-import { courseForRecipe, visibleMeals } from '@/lib/menu';
+import { courseForRecipe, findRepeatedDish, visibleMeals } from '@/lib/menu';
 import { stepServings } from '@/lib/servings';
 import { dayLabel, parseDayParam, parseWeekParam } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
-import { addDish, type DishPlacement } from '@/store/menus';
+import { addDish, type DishPlacement, weekDishesFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
 
 export default function AddDishScreen() {
@@ -26,6 +27,7 @@ export default function AddDishScreen() {
   const store = useAppStore();
   const goBack = useGoBack('/menu');
   const recipes = useTable('recipes');
+  const menuItems = useTable('menuItems');
   const showBreakfast = useValue('showBreakfast');
   const showDinner = useValue('showDinner');
   const [recipeId, setRecipeId] = useState<string>();
@@ -38,6 +40,13 @@ export default function AddDishScreen() {
   });
   const recipe = recipeId === undefined ? undefined : recipes[recipeId];
   const strings = es.dishForm;
+  const repeated =
+    recipeId === undefined
+      ? undefined
+      : findRepeatedDish(weekDishesFromTables(weekStart, { menuItems, recipes }), {
+          recipeId,
+          ...placement,
+        });
 
   if (recipeId === undefined || recipe === undefined) {
     return (
@@ -79,11 +88,16 @@ export default function AddDishScreen() {
         weekStart={weekStart}
         value={placement}
         meals={visibleMeals({ showBreakfast, showDinner }, [placement.meal])}
+        hideCourse={recipe.course.trim() !== ''}
         onChange={setPlacement}
       />
+      {repeated === undefined ? null : (
+        <Text className="text-destructive">{strings.repeated(recipe.title)}</Text>
+      )}
       <VStack space="md">
         <Button
           className="min-h-11"
+          isDisabled={repeated !== undefined}
           onPress={() => {
             if (adding.current) {
               return; // A second tap while the screen closes would add the dish twice.
