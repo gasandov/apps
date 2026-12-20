@@ -1,11 +1,11 @@
 import { Link } from 'expo-router';
 import { type ComponentRef, useMemo, useRef } from 'react';
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
+import { SafeAreaView } from '@/components/safe-area-view';
 import { ThemedIonicons } from '@/components/themed-icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';

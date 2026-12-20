@@ -61,7 +61,7 @@ export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: Re
           details,
         )}
         // A light tint on hover and press keeps the gray details readable (AA).
-        className="h-full overflow-hidden rounded-xl border border-border bg-card pb-3 active:bg-muted/50 web:hover:bg-muted/50 web:focus-visible:ring-2 web:focus-visible:ring-primary"
+        className="grow overflow-hidden rounded-xl border border-border bg-card pb-3 active:bg-muted/50 web:hover:bg-muted/50 web:focus-visible:ring-2 web:focus-visible:ring-primary"
       >
         <View className="aspect-[4/3] w-full overflow-hidden bg-muted">
           {showPhoto ? (
