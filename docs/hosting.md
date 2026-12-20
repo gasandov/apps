@@ -28,3 +28,12 @@ A second Worker, `recipes-api`, serves the CHEF API (Hono, [ADR 0020](decisions/
 One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `npx wrangler deploy`, watch paths `apps/recipes-api/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
 
 Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
+
+## Tokens and secrets
+Two separate things, never mixed:
+
+**Infra token (build and deploy tools only).** A Cloudflare custom token limited to the `apps` account, with an expiry date (renew whenever needed). Permissions: Account → Workers Scripts Edit, D1 Edit, Workers R2 Storage Edit, Account Settings Read; User → User Details Read, Memberships Read (`wrangler` needs these two to find the account). No DNS or Zone permissions while we use `*.workers.dev`. Stored as the environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Never in the repo or in chat.
+
+**CHEF at runtime (no Cloudflare token).**
+- Workers AI (chat model and Whisper): the Worker uses the built-in `env.AI` binding declared in `wrangler.jsonc`. No token needed. A Workers AI Read token would only be needed if something outside Cloudflare called the AI directly, which our plan does not do.
+- Claude Haiku: needs an Anthropic API key stored as a Worker secret (`wrangler secret put ANTHROPIC_API_KEY`). Set a monthly spend limit in the Anthropic console.
