@@ -43,7 +43,7 @@ export default function DishScreen() {
       <VStack space="md" className="flex-1 bg-background p-6">
         <Stack.Screen options={{ title: es.dishForm.editTitle }} />
         <Text>{es.dishForm.notFound}</Text>
-        <Button className="min-h-11 self-start" onPress={goBack}>
+        <Button className="min-h-11 self-end" onPress={goBack}>
           <ButtonText>{es.dishForm.goToMenu}</ButtonText>
         </Button>
       </VStack>
@@ -106,22 +106,23 @@ function DishEditor({ dish, weekStart, onCancel, onSave, onRemove }: DishEditorP
         <Heading size="lg" className="flex-1">
           {dish.title}
         </Heading>
-      </HStack>
-      <Link
-        href={{
-          pathname: '/recipes/[id]',
-          params: { id: dish.recipeId, servings: String(batchServings) },
-        }}
-        asChild
-      >
-        <Button
-          variant="outline"
-          className="min-h-11 self-start"
-          accessibilityLabel={strings.viewRecipeLabel(dish.title, servingsText)}
+        {/* Next to the recipe it opens, not on a line of its own. */}
+        <Link
+          href={{
+            pathname: '/recipes/[id]',
+            params: { id: dish.recipeId, servings: String(batchServings) },
+          }}
+          asChild
         >
-          <ButtonText>{strings.viewRecipe}</ButtonText>
-        </Button>
-      </Link>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            accessibilityLabel={strings.viewRecipeLabel(dish.title, servingsText)}
+          >
+            <ButtonText>{strings.viewRecipe}</ButtonText>
+          </Button>
+        </Link>
+      </HStack>
       <DishForm
         weekStart={weekStart}
         value={placement}

@@ -75,7 +75,7 @@ export function RecipeFiltersPanel({
           />
         </Input>
       </VStack>
-      <Button variant="outline" className="min-h-11 self-start" onPress={onClear}>
+      <Button variant="outline" className="min-h-11 self-end" onPress={onClear}>
         <ButtonText>{strings.clear}</ButtonText>
       </Button>
     </VStack>

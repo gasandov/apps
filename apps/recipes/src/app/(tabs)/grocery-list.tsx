@@ -88,8 +88,8 @@ export default function GroceryListScreen() {
           </VStack>
 
           {items.length === 0 ? (
-            <VStack space="sm" className="items-start">
-              <Text className="text-muted-foreground">{strings.empty}</Text>
+            <VStack space="sm" className="items-end">
+              <Text className="self-stretch text-muted-foreground">{strings.empty}</Text>
               <Link href="/menu" asChild>
                 <Button variant="outline" className="min-h-11">
                   <ButtonText>{strings.goToMenu}</ButtonText>

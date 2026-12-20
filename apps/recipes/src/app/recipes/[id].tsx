@@ -75,7 +75,7 @@ function RecipeDetail({
         options={{
           title: recipe.title,
           headerRight: () => (
-            <HStack space="sm" className="items-center">
+            <HStack space="sm" className="items-center web:pr-4">
               <Link href={{ pathname: '/recipes/edit/[id]', params: { id: recipe.id } }} asChild>
                 <Button
                   variant="outline"
@@ -184,7 +184,7 @@ function RecipeDetail({
 
         <Button
           variant="outline"
-          className="mt-4 min-h-11 self-start"
+          className="mt-4 min-h-11 self-end"
           accessibilityLabel={actions.deleteLabel(recipe.title)}
           onPress={() => setConfirmingDelete(true)}
         >

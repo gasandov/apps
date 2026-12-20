@@ -70,14 +70,11 @@ export default function AddDishScreen() {
         <Heading size="lg" className="flex-1">
           {recipe.title}
         </Heading>
+        {/* Next to the recipe it changes, not on a line of its own. */}
+        <Button variant="outline" className="min-h-11" onPress={() => setRecipeId(undefined)}>
+          <ButtonText>{strings.changeRecipe}</ButtonText>
+        </Button>
       </HStack>
-      <Button
-        variant="outline"
-        className="min-h-11 self-start"
-        onPress={() => setRecipeId(undefined)}
-      >
-        <ButtonText>{strings.changeRecipe}</ButtonText>
-      </Button>
       <DishForm
         weekStart={weekStart}
         value={placement}

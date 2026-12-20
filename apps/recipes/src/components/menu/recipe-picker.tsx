@@ -43,7 +43,7 @@ export function RecipePicker({ subtitle, onPick }: RecipePickerProps) {
         <VStack space="md">
           <Text>{strings.noRecipes}</Text>
           <Link href="/recipes/new" asChild>
-            <Button className="min-h-11 self-start">
+            <Button className="min-h-11 self-end">
               <ButtonText>{strings.newRecipe}</ButtonText>
             </Button>
           </Link>

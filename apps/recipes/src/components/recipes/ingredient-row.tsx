@@ -1,4 +1,5 @@
 import { FieldError, FormField } from '@/components/recipes/form-field';
+import { RemoveRowButton } from '@/components/recipes/remove-row-button';
 import { UnitPicker } from '@/components/recipes/unit-picker';
 import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
@@ -24,15 +25,7 @@ export function IngredientRow({ row, position, error, onChange, onRemove }: Ingr
     <VStack space="sm" className="rounded-md border border-border p-3">
       <HStack className="items-center justify-between">
         <Text bold>{form.ingredientNumber(position)}</Text>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="min-h-11"
-          accessibilityLabel={form.removeIngredient(position)}
-          onPress={onRemove}
-        >
-          <ButtonText>{form.remove}</ButtonText>
-        </Button>
+        <RemoveRowButton label={form.removeIngredient(position)} onPress={onRemove} />
       </HStack>
       <FormField
         label={form.ingredientName}

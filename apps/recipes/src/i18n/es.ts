@@ -103,7 +103,6 @@ export const es = {
     stepLabel: (position: number) => `Paso ${position}`,
     addStep: 'Agregar paso',
     removeStep: (position: number) => `Quitar paso ${position}`,
-    remove: 'Quitar',
     photo: 'Foto',
     photoPreview: 'Foto de la receta',
     takePhoto: 'Tomar foto',
