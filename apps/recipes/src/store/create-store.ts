@@ -72,6 +72,12 @@ export function createAppStore() {
         day: { type: 'number', default: 0 },
         meal: { enum: MEALS, default: 'lunch' },
       },
+      // The one CHEF conversation, kept on the device; synced later with sign-in.
+      chefMessages: {
+        role: { enum: ['user', 'assistant'], default: 'user' },
+        content: { type: 'string', default: '' },
+        createdAt: { type: 'number', default: 0 },
+      },
       groceryItems: {
         menuId: { type: 'string', default: '' },
         ingredientName: { type: 'string', default: '' },

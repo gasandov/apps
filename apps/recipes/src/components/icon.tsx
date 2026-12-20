@@ -12,6 +12,8 @@ type SolidGlyph =
   | 'chevron-left'
   | 'chevron-right'
   | 'gear'
+  | 'kitchen-set'
+  | 'paper-plane'
   | 'magnifying-glass'
   | 'minus'
   | 'plus'

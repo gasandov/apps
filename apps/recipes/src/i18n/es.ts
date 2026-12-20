@@ -8,6 +8,7 @@ export const es = {
   tabs: {
     recipes: 'Recetas',
     menu: 'Menú',
+    chef: 'CHEF',
     groceryList: 'Compras',
     settings: 'Ajustes',
   },
@@ -290,6 +291,29 @@ export const es = {
         'CHEF no encontró recetas guardadas que coincidan. Prueba con otras preferencias o agrega más recetas.',
       unavailable: 'CHEF no está disponible por ahora. Inténtalo más tarde.',
       invalid: 'No se pudo enviar tu solicitud. Revisa los datos e inténtalo de nuevo.',
+    },
+    chat: {
+      title: 'CHEF',
+      intro:
+        'Pregúntame lo que quieras sobre cocina. Tus recetas guardadas son mi punto de partida.',
+      starters: [
+        '¿Qué puedo cocinar con lo que tengo?',
+        '¿Cómo puedo sustituir un ingrediente?',
+        '¿Qué cocino hoy para la comida?',
+      ],
+      inputLabel: 'Mensaje para CHEF',
+      inputPlaceholder: 'Escribe tu pregunta',
+      send: 'Enviar',
+      thinking: 'CHEF está pensando…',
+      newConversation: 'Nueva conversación',
+      newConversationConfirm: '¿Borrar esta conversación? No se puede deshacer.',
+      newConversationYes: 'Borrar',
+      newConversationNo: 'Cancelar',
+      remaining: (remaining: number) =>
+        remaining === 1 ? 'Te queda 1 consulta hoy' : `Te quedan ${remaining} consultas hoy`,
+      you: 'Tú',
+      chef: 'CHEF',
+      retry: 'Reintentar',
     },
     botCheckTitle: 'Comprobando que eres una persona',
     botCheckCancel: 'Cancelar',
