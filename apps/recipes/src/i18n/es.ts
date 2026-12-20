@@ -4,6 +4,7 @@
  */
 export const es = {
   appName: 'Recetas',
+  loading: 'Cargando…',
   tabs: {
     recipes: 'Recetas',
     menu: 'Menú',

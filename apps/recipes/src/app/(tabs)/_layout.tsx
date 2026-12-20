@@ -28,7 +28,15 @@ const TABS: readonly { name: string; title: string; icon: IconName; activeIcon: 
 
 export default function TabsLayout() {
   return (
-    <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <TabBar {...props} />}>
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        // Every tab mounts at startup, so the first visit to one never shows an empty frame.
+        lazy: false,
+        animation: 'fade',
+      }}
+      tabBar={(props) => <TabBar {...props} />}
+    >
       {TABS.map((tab) => (
         <Tabs.Screen
           key={tab.name}

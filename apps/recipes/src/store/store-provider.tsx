@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, type PropsWithChildren } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react';
 
 import { createAppStore, type AppStore } from './create-store';
 import { TinyBaseProvider } from './hooks';
@@ -10,12 +17,17 @@ const StoreContext = createContext<AppStore | null>(null);
 /**
  * Creates the store, loads saved data from the device, then keeps saving
  * every change. Children render only once loading has finished, so no
- * screen ever shows an empty store by mistake.
+ * screen ever shows an empty store by mistake; until then `fallback` shows.
+ * `onReady` is called once loading has finished.
  *
  * If saved data exists but can't be read, the app runs in memory and never
  * saves, so the unreadable data is not overwritten.
  */
-export function StoreProvider({ children }: Readonly<PropsWithChildren>) {
+export function StoreProvider({
+  children,
+  fallback = null,
+  onReady,
+}: Readonly<PropsWithChildren<{ fallback?: ReactNode; onReady?: () => void }>>) {
   const [store] = useState(createAppStore);
   const [ready, setReady] = useState(false);
 
@@ -65,8 +77,14 @@ export function StoreProvider({ children }: Readonly<PropsWithChildren>) {
     };
   }, [store]);
 
+  useEffect(() => {
+    if (ready) {
+      onReady?.();
+    }
+  }, [ready, onReady]);
+
   if (!ready) {
-    return null;
+    return fallback;
   }
   return (
     <StoreContext value={store}>

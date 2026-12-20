@@ -1,10 +1,10 @@
 import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
 import { RecipeCard } from '@/components/recipes/recipe-card';
+import { SafeAreaView } from '@/components/safe-area-view';
 import { ThemedIonicons } from '@/components/themed-icon';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';

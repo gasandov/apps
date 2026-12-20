@@ -1,12 +1,12 @@
 import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { AddExtraForm } from '@/components/grocery-list/add-extra-form';
 import { GroceryRow } from '@/components/grocery-list/grocery-row';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
+import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';

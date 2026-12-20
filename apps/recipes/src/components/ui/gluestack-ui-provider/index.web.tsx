@@ -9,6 +9,16 @@ export type ModeType = 'light' | 'dark' | 'system';
 
 const useSafeLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+function applyTheme(theme: 'light' | 'dark') {
+  script(theme);
+  Uniwind.setTheme(theme);
+}
+
+/**
+ * Applies the color mode on web. The first paint is themed by the script in
+ * `src/app/+html.tsx`, which runs before the app loads; a `<script>` rendered
+ * here would never run on the client (React warns about it).
+ */
 export function GluestackUIProvider({
   mode = 'dark',
   ...props
@@ -16,36 +26,22 @@ export function GluestackUIProvider({
   readonly mode?: ModeType;
   readonly children?: React.ReactNode;
 }) {
-  const handleMediaQuery = React.useCallback((e: MediaQueryListEvent) => {
-    const resolvedMode = e.matches ? 'dark' : 'light';
-    script(resolvedMode);
-    Uniwind.setTheme(resolvedMode);
-  }, []);
-
   useSafeLayoutEffect(() => {
-    if (mode === 'system') return;
-    script(mode);
-    Uniwind.setTheme(mode);
+    if (mode !== 'system') {
+      applyTheme(mode);
+      return;
+    }
+    // Follow the system now, and again whenever it changes.
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    applyTheme(media.matches ? 'dark' : 'light');
+    const onChange = (event: MediaQueryListEvent) => applyTheme(event.matches ? 'dark' : 'light');
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
   }, [mode]);
 
-  useSafeLayoutEffect(() => {
-    if (mode !== 'system') return;
-    const media = window.matchMedia('(prefers-color-scheme: dark)');
-    media.addListener(handleMediaQuery);
-    return () => media.removeListener(handleMediaQuery);
-  }, [handleMediaQuery, mode]);
-
   return (
-    <>
-      <script
-        suppressHydrationWarning
-        dangerouslySetInnerHTML={{
-          __html: `(${script.toString()})('${mode}')`,
-        }}
-      />
-      <OverlayProvider>
-        <ToastProvider>{props.children}</ToastProvider>
-      </OverlayProvider>
-    </>
+    <OverlayProvider>
+      <ToastProvider>{props.children}</ToastProvider>
+    </OverlayProvider>
   );
 }

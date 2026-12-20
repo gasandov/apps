@@ -1,6 +1,15 @@
 import { ScrollViewStyleReset, useServerDocumentContext } from 'expo-router/html';
 import type { PropsWithChildren } from 'react';
 
+import { script } from '@/components/ui/gluestack-ui-provider/script';
+
+/**
+ * Sets the light or dark theme class before the app's JavaScript loads, so the
+ * first paint already has the right colors. This file only renders at build
+ * time, so the script runs once, as plain HTML.
+ */
+const themeScript = `(${script.toString()})('system')`;
+
 /**
  * Root HTML for the static web build: sets the page language to Mexican Spanish.
  * `headNodes` and `bodyNodes` carry the app's CSS and JavaScript; without them
@@ -14,6 +23,7 @@ export default function Root({ children }: Readonly<PropsWithChildren>) {
         <meta charSet="utf-8" />
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
         <ScrollViewStyleReset />
         {headNodes}
       </head>
