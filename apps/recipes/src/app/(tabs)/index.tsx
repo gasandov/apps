@@ -198,9 +198,14 @@ export default function RecipesScreen() {
       <View pointerEvents="box-none" className="absolute inset-x-0 bottom-4 items-center">
         <View
           pointerEvents="box-none"
-          className="w-full items-end px-[22px]"
+          className="w-full flex-row items-center justify-end gap-3 px-[22px]"
           style={GRID_CONTENT_STYLE}
         >
+          <Link href="/recipes/import" asChild>
+            <Button variant="outline" className="min-h-14 rounded-xl bg-background px-5 shadow-lg">
+              <ButtonText>{es.importRecipe.open}</ButtonText>
+            </Button>
+          </Link>
           <Link href="/recipes/new" asChild>
             <Button className="min-h-14 rounded-xl px-5 shadow-lg">
               <Icon name="plus" size={22} colorClassName="accent-primary-foreground" />

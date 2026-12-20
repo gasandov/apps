@@ -73,7 +73,7 @@ export function emptyDraft(): RecipeDraft {
 }
 
 /** Shows a saved quantity without losing precision (⅓ stays 0.333…, not 0.33). */
-function quantityText(quantity: number): string {
+export function quantityText(quantity: number): string {
   const formatted = formatQuantity(quantity);
   return parseQuantity(formatted) === quantity ? formatted : String(quantity);
 }

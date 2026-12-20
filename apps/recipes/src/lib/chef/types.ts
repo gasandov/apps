@@ -1,3 +1,8 @@
+import type { ImportReply } from '@apps/shared';
+
+/** The import reply, from @apps/shared; "none" means no recipe was found. */
+export type ImportResult = ImportReply;
+
 /** Shapes of the CHEF API (apps/recipes-api/src/chef). Kept in step by hand: the two packages share no code. */
 
 export type ChefMessage = Readonly<{ role: 'user' | 'assistant'; content: string }>;

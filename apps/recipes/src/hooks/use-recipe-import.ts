@@ -1,0 +1,94 @@
+import { useCallback, useState } from 'react';
+
+import { chefClient } from '@/lib/chef/chef-client';
+import { ChefApiError } from '@/lib/chef/client';
+import type { ChefErrorKind } from '@/lib/chef/types';
+import { recipeDraftFromImport } from '@/lib/import/draft-from-import';
+import { setImportedDraft } from '@/lib/import/import-handoff';
+import { fileProblem, type FileProblem } from '@/lib/import/import-file';
+import { cleanPostUrl } from '@apps/shared';
+
+/** A picked screenshot or video. */
+export type ImportFile = Readonly<{ uri: string; name: string; mimeType: string }>;
+
+export type ImportRequest =
+  | Readonly<{ kind: 'text'; url: string; text: string }>
+  | Readonly<{ kind: 'image'; url: string; file: ImportFile }>
+  | Readonly<{ kind: 'video'; url: string; file: ImportFile; caption: string }>;
+
+/** Why an import did not produce a draft; each has a Spanish message in `es.importRecipe.errors`. */
+export type ImportError = ChefErrorKind | FileProblem | 'bad_link' | 'nothing_found';
+
+export type RecipeImport = Readonly<{
+  pending: boolean;
+  error: ImportError | null;
+  /** Starts the import; `onDraft` runs once a draft is ready for "Nueva receta". */
+  start: (request: ImportRequest, onDraft: () => void) => void;
+  reset: () => void;
+}>;
+
+async function loadFile(file: ImportFile): Promise<Blob> {
+  const res = await fetch(file.uri);
+  return res.blob();
+}
+
+/** The picked file is not one the API accepts; checked before uploading anything. */
+class FileRejected extends Error {
+  readonly problem: FileProblem;
+
+  constructor(problem: FileProblem) {
+    super(problem);
+    this.problem = problem;
+  }
+}
+
+async function send(request: ImportRequest, url: string) {
+  if (request.kind === 'text') return chefClient.importText(url, request.text);
+  const { file } = request;
+  const blob = await loadFile(file);
+  const problem = fileProblem(request.kind, file.mimeType, blob.size);
+  if (problem) throw new FileRejected(problem);
+  return request.kind === 'image'
+    ? chefClient.importImage(url, blob, file.name)
+    : chefClient.importVideo(url, blob, file.name, request.caption.trim());
+}
+
+/** Runs one import (text, screenshot or video). One of the guest's daily imports per call. */
+export function useRecipeImport(): RecipeImport {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ImportError | null>(null);
+
+  const start = useCallback(
+    (request: ImportRequest, onDraft: () => void) => {
+      if (pending) return;
+      const url = cleanPostUrl(request.url);
+      if (url === null) {
+        setError('bad_link');
+        return;
+      }
+      setPending(true);
+      setError(null);
+      send(request, url)
+        .then(
+          (result) => {
+            if (result.status === 'none') {
+              setError('nothing_found');
+              return;
+            }
+            setImportedDraft(recipeDraftFromImport(result.draft, url));
+            onDraft();
+          },
+          (failure: unknown) => {
+            if (failure instanceof FileRejected) setError(failure.problem);
+            else setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
+          },
+        )
+        .finally(() => setPending(false));
+    },
+    [pending],
+  );
+
+  const reset = useCallback(() => setError(null), []);
+
+  return { pending, error, start, reset };
+}
