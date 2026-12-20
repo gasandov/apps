@@ -96,6 +96,8 @@ export function createAppStore() {
       showDinner: { type: 'boolean', default: false },
       // 'system' | 'light' | 'dark', chosen in Ajustes (ADR 0019); read with parseColorScheme.
       colorScheme: { type: 'string', default: 'system' },
+      // «Siempre tengo» in «Cocinar con lo que tengo»: pantry staples ignored when matching, one per line.
+      pantryStaples: { type: 'string', default: 'sal\npimienta\nagua' },
     },
   );
 }

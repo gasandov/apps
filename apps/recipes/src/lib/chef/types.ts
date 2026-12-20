@@ -38,6 +38,14 @@ export type MenuReply = Readonly<{
   repeated: readonly string[];
 }>;
 
+export type CookRecipe = Readonly<{ id: string; title: string; ingredients: readonly string[] }>;
+
+export type CookRequest = Readonly<{ have: readonly string[]; recipes: readonly CookRecipe[] }>;
+
+export type CookPick = Readonly<{ recipeId: string; tip: string }>;
+
+export type CookReply = Readonly<{ picks: readonly CookPick[] }>;
+
 export type ChatReply = Readonly<{ reply: string; remaining: number | undefined }>;
 
 export type Usage = Readonly<{ remaining: number; limit: number }>;

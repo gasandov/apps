@@ -1,5 +1,14 @@
-import { parseChatReply, parseMenuReply, parseUsage } from './parse-reply';
-import type { ChatReply, ChefErrorKind, ChefMessage, MenuReply, MenuRequest, Usage } from './types';
+import { parseChatReply, parseCookReply, parseMenuReply, parseUsage } from './parse-reply';
+import type {
+  ChatReply,
+  ChefErrorKind,
+  ChefMessage,
+  CookReply,
+  CookRequest,
+  MenuReply,
+  MenuRequest,
+  Usage,
+} from './types';
 
 /** A CHEF API call that failed; `kind` says why, so the screen picks the Spanish message. */
 export class ChefApiError extends Error {
@@ -23,6 +32,7 @@ export type ChefClientDeps = Readonly<{
 export type ChefClient = Readonly<{
   chat: (messages: readonly ChefMessage[]) => Promise<ChatReply>;
   menu: (request: MenuRequest) => Promise<MenuReply>;
+  cook: (request: CookRequest) => Promise<CookReply>;
   usage: () => Promise<Usage>;
 }>;
 
@@ -101,6 +111,12 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     async menu(request) {
       const res = await post('/chef/menu', request);
       const reply = parseMenuReply(await readJson(res));
+      if (!reply) throw new ChefApiError('unavailable');
+      return reply;
+    },
+    async cook(request) {
+      const res = await post('/chef/cook', request);
+      const reply = parseCookReply(await readJson(res));
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
     },
