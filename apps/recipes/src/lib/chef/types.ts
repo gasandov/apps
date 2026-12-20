@@ -1,0 +1,47 @@
+/** Shapes of the CHEF API (apps/recipes-api/src/chef). Kept in step by hand: the two packages share no code. */
+
+export type ChefMessage = Readonly<{ role: 'user' | 'assistant'; content: string }>;
+
+export const MEALS = ['breakfast', 'lunch', 'dinner'] as const;
+export type Meal = (typeof MEALS)[number];
+
+export type MenuRecipe = Readonly<{
+  id: string;
+  title: string;
+  cuisine: string;
+  course: string;
+  servings: number;
+  ingredients: readonly string[];
+}>;
+
+export type MenuPreferences = Readonly<{
+  /** 0 (Monday) to 6 (Sunday). */
+  days: readonly number[];
+  meals: readonly Meal[];
+  servings: number;
+  cuisines: readonly string[];
+  restrictions: readonly string[];
+  note: string;
+}>;
+
+export type MenuRequest = Readonly<{
+  recipes: readonly MenuRecipe[];
+  preferences: MenuPreferences;
+}>;
+
+export type MenuItem = Readonly<{ day: number; meal: Meal; recipeId: string; servings: number }>;
+
+export type MenuReply = Readonly<{
+  items: readonly MenuItem[];
+  note: string;
+  /** Recipe IDs CHEF used more than once. */
+  repeated: readonly string[];
+}>;
+
+export type ChatReply = Readonly<{ reply: string; remaining: number | undefined }>;
+
+export type Usage = Readonly<{ remaining: number; limit: number }>;
+
+/** What went wrong, in the terms the screens show (each has a Spanish message in `es.chef.errors`). */
+export type ChefErrorKind =
+  'offline' | 'daily_limit' | 'bot_check' | 'no_match' | 'unavailable' | 'invalid';
