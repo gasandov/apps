@@ -180,3 +180,44 @@ describe('recipeChat', () => {
     expect(await kindOf(client.recipeChat(recipe, messages))).toBe('unavailable');
   });
 });
+
+describe('import', () => {
+  const none = { status: 'none', draft: null, missing: [] };
+
+  it('posts pasted text as JSON to /import/text', async () => {
+    const { client, calls } = buildClient(() => Response.json(none));
+    const result = await client.importText('https://x.test/p', 'receta');
+    expect(result.status).toBe('none');
+    expect(calls[0]?.url).toBe('https://api.test/import/text');
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      url: 'https://x.test/p',
+      text: 'receta',
+    });
+  });
+
+  it('uploads a screenshot as multipart with the device and bot-check headers', async () => {
+    const { client, calls } = buildClient(() => Response.json(none));
+    await client.importImage('https://x.test/p', new Blob(['x'], { type: 'image/png' }), 'a.png');
+    const init = calls[0]?.init;
+    expect(calls[0]?.url).toBe('https://api.test/import/image');
+    expect(init?.body).toBeInstanceOf(FormData);
+    expect(init?.headers).toEqual({ 'X-Device-Id': DEVICE, 'X-Turnstile-Token': 'token-1' });
+  });
+
+  it('sends the caption with a video only when it is not empty', async () => {
+    const { client, calls } = buildClient(() => Response.json(none));
+    const video = new Blob(['x'], { type: 'video/mp4' });
+    await client.importVideo('https://x.test/p', video, 'a.mp4', '');
+    await client.importVideo('https://x.test/p', video, 'a.mp4', 'Mi receta');
+    const [first, second] = calls.map((call) => call.init?.body);
+    expect(first instanceof FormData && first.has('caption')).toBe(false);
+    expect(second instanceof FormData && second.get('caption')).toBe('Mi receta');
+  });
+
+  it('maps a 429 to daily_limit and a bad body to unavailable', async () => {
+    const limited = buildClient(() => new Response('', { status: 429 }));
+    expect(await kindOf(limited.client.importText('https://x.test', 'a'))).toBe('daily_limit');
+    const odd = buildClient(() => Response.json({ status: 'complete' }));
+    expect(await kindOf(odd.client.importText('https://x.test', 'a'))).toBe('unavailable');
+  });
+});

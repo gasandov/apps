@@ -1,3 +1,4 @@
+import { MAX_IMPORT_IMAGE_BYTES, IMPORT_IMAGE_TYPES } from '@apps/shared';
 import { Hono } from 'hono';
 import { generateJson } from '../chef/json';
 import { selectProvider, type ChefEnv } from '../chef/select';
@@ -6,8 +7,8 @@ import { guestGuard, type GuardBindings } from '../guard/middleware';
 import { buildImportSystemPrompt, parseImportReply, parseImportUrl } from './text';
 
 /** Image cap chosen by the owner on 2026-12-20. */
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-export const IMAGE_TYPES: readonly ImageMediaType[] = ['image/jpeg', 'image/png', 'image/webp'];
+export const MAX_IMAGE_BYTES = MAX_IMPORT_IMAGE_BYTES;
+export const IMAGE_TYPES: readonly ImageMediaType[] = IMPORT_IMAGE_TYPES;
 
 export const IMPORT_IMAGE_SYSTEM_PROMPT = buildImportSystemPrompt(
   'Recibes una captura de pantalla de una publicación de redes sociales que puede contener una receta (texto, pie de foto o la imagen del platillo).',

@@ -1,4 +1,10 @@
-import { parseChatReply, parseCookReply, parseMenuReply, parseUsage } from './parse-reply';
+import {
+  parseChatReply,
+  parseCookReply,
+  parseImportResult,
+  parseMenuReply,
+  parseUsage,
+} from './parse-reply';
 import type {
   ChatRecipe,
   ChatReply,
@@ -8,6 +14,7 @@ import type {
   CookRequest,
   MenuReply,
   MenuRequest,
+  ImportResult,
   Usage,
 } from './types';
 
@@ -36,6 +43,12 @@ export type ChefClient = Readonly<{
   cook: (request: CookRequest) => Promise<CookReply>;
   /** Asks about one saved recipe; the API answers only from it. */
   recipeChat: (recipe: ChatRecipe, messages: readonly ChefMessage[]) => Promise<ChatReply>;
+  /** Turns pasted post text into a recipe draft. */
+  importText: (url: string, text: string) => Promise<ImportResult>;
+  /** Turns a screenshot of a post into a recipe draft. */
+  importImage: (url: string, image: Blob, name: string) => Promise<ImportResult>;
+  /** Turns a saved video (and its optional caption) into a recipe draft. */
+  importVideo: (url: string, video: Blob, name: string, caption: string) => Promise<ImportResult>;
   usage: () => Promise<Usage>;
 }>;
 
@@ -87,6 +100,15 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
 
   /** A POST that counts against the daily limit, so it carries the bot-check token. */
   async function post(path: string, body: unknown): Promise<Response> {
+    return postBody(path, JSON.stringify(body), { 'Content-Type': 'application/json' });
+  }
+
+  /** Same as `post`, with a ready body; a FormData body sets its own multipart Content-Type. */
+  async function postBody(
+    path: string,
+    body: string | FormData,
+    headers: Readonly<Record<string, string>> = {},
+  ): Promise<Response> {
     let token: string;
     try {
       token = await getTurnstileToken();
@@ -96,12 +118,18 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     return send(path, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json',
+        ...headers,
         'X-Device-Id': getDeviceId(),
         'X-Turnstile-Token': token,
       },
-      body: JSON.stringify(body),
+      body,
     });
+  }
+
+  async function readImport(res: Response): Promise<ImportResult> {
+    const result = parseImportResult(await readJson(res));
+    if (!result) throw new ChefApiError('unavailable');
+    return result;
   }
 
   return {
@@ -128,6 +156,22 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
       const reply = parseChatReply(await readJson(res), remainingFrom(res));
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
+    },
+    async importText(url, text) {
+      return readImport(await post('/import/text', { url, text }));
+    },
+    async importImage(url, image, name) {
+      const form = new FormData();
+      form.append('url', url);
+      form.append('image', image, name);
+      return readImport(await postBody('/import/image', form));
+    },
+    async importVideo(url, video, name, caption) {
+      const form = new FormData();
+      form.append('url', url);
+      form.append('video', video, name);
+      if (caption !== '') form.append('caption', caption);
+      return readImport(await postBody('/import/video', form));
     },
     async usage() {
       const res = await send('/chef/usage', { headers: { 'X-Device-Id': getDeviceId() } });

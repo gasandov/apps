@@ -1,11 +1,18 @@
-import { isUnitCode, UNIT_CODES, type UnitCode } from '@apps/shared';
+import {
+  cleanPostUrl,
+  isUnitCode,
+  UNIT_CODES,
+  type DraftIngredient,
+  type ImportReply,
+  type MissingField,
+  type RecipeImportDraft,
+} from '@apps/shared';
 import { Hono } from 'hono';
 import { generateJson } from '../chef/json';
 import { selectProvider, type ChefEnv } from '../chef/select';
 import { ChefError, type ChefProvider } from '../chef/types';
 import { guestGuard, type GuardBindings } from '../guard/middleware';
 
-export const MAX_URL = 2000;
 export const MAX_IMPORT_TEXT = 8000;
 export const MAX_INGREDIENTS = 80;
 export const MAX_STEPS = 60;
@@ -18,33 +25,7 @@ export interface ImportTextRequest {
   readonly text: string;
 }
 
-export interface DraftIngredient {
-  readonly quantity: number | null;
-  readonly unit: UnitCode | null;
-  readonly name: string;
-  readonly note: string;
-}
-
-export interface RecipeImportDraft {
-  readonly title: string;
-  readonly servings: number | null;
-  readonly prepMinutes: number | null;
-  readonly cookMinutes: number | null;
-  readonly ingredients: readonly DraftIngredient[];
-  readonly steps: readonly string[];
-}
-
-export type MissingField = 'title' | 'servings' | 'ingredients' | 'steps';
-
-/** complete: nothing missing. partial: a draft with gaps. none: no recipe found, draft is null. */
-export type ImportReply =
-  | { readonly status: 'complete'; readonly draft: RecipeImportDraft; readonly missing: [] }
-  | {
-      readonly status: 'partial';
-      readonly draft: RecipeImportDraft;
-      readonly missing: readonly MissingField[];
-    }
-  | { readonly status: 'none'; readonly draft: null; readonly missing: [] };
+export type { DraftIngredient, ImportReply, MissingField, RecipeImportDraft };
 
 type Parsed = Record<string, unknown>;
 
@@ -52,20 +33,9 @@ function isRecord(value: unknown): value is Parsed {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isHttpUrl(value: string): boolean {
-  try {
-    const { protocol } = new URL(value);
-    return protocol === 'http:' || protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
 /** The trimmed post link, or null when it is missing, too long or not http(s). */
 export function parseImportUrl(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const url = value.trim();
-  return url.length > MAX_URL || !isHttpUrl(url) ? null : url;
+  return typeof value === 'string' ? cleanPostUrl(value) : null;
 }
 
 /** Returns the validated request, or null when the body is not a usable one. */

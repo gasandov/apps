@@ -1,0 +1,94 @@
+import { cleanPostUrl, type RecipeImportDraft } from '@apps/shared';
+
+import { parseImportResult } from '../../chef/parse-reply';
+import { recipeDraftFromImport } from '../draft-from-import';
+import { setImportedDraft, takeImportedDraft } from '../import-handoff';
+import { fileProblem } from '../import-file';
+
+const DRAFT: RecipeImportDraft = {
+  title: 'Sopa',
+  servings: null,
+  prepMinutes: 10,
+  cookMinutes: null,
+  ingredients: [
+    { quantity: 0.5, unit: 'cup', name: 'arroz', note: '' },
+    { quantity: null, unit: null, name: 'sal', note: 'al gusto' },
+  ],
+  steps: ['Cocer'],
+};
+
+describe('recipeDraftFromImport', () => {
+  it('fills the form fields and keeps the link', () => {
+    const draft = recipeDraftFromImport(DRAFT, 'https://x.test/p');
+    expect(draft).toMatchObject({
+      title: 'Sopa',
+      baseServings: '4',
+      prepMinutes: '10',
+      cookMinutes: '',
+      sourceUrl: 'https://x.test/p',
+      steps: ['Cocer'],
+    });
+    expect(draft.ingredients[0]).toMatchObject({ unit: 'cup', name: 'arroz' });
+    expect(draft.ingredients[1]).toMatchObject({ quantity: '', note: 'al gusto' });
+  });
+
+  it('keeps one empty row when the draft has no ingredients or steps', () => {
+    const draft = recipeDraftFromImport({ ...DRAFT, ingredients: [], steps: [] }, 'https://x.test');
+    expect(draft.ingredients).toHaveLength(1);
+    expect(draft.steps).toEqual(['']);
+  });
+});
+
+describe('fileProblem', () => {
+  it('accepts allowed types within the cap', () => {
+    expect(fileProblem('image', 'image/png', 1000)).toBeUndefined();
+    expect(fileProblem('video', 'video/quicktime', 25 * 1024 * 1024)).toBeUndefined();
+  });
+
+  it('rejects other types and oversize files', () => {
+    expect(fileProblem('image', 'image/gif', 10)).toBe('type');
+    expect(fileProblem('image', 'image/png', 5 * 1024 * 1024 + 1)).toBe('too_big');
+    expect(fileProblem('video', '', 10)).toBe('type');
+  });
+});
+
+describe('cleanPostUrl', () => {
+  it('trims http(s) links and rejects the rest', () => {
+    expect(cleanPostUrl(' https://a.test/x ')).toBe('https://a.test/x');
+    expect(cleanPostUrl('ftp://a.test')).toBeNull();
+    expect(cleanPostUrl('hola')).toBeNull();
+    expect(cleanPostUrl('')).toBeNull();
+  });
+});
+
+describe('import handoff', () => {
+  it('hands the draft over once', () => {
+    const draft = recipeDraftFromImport(DRAFT, 'https://x.test');
+    setImportedDraft(draft);
+    expect(takeImportedDraft()).toBe(draft);
+    expect(takeImportedDraft()).toBeUndefined();
+  });
+});
+
+describe('parseImportResult', () => {
+  it('reads complete, partial and none replies', () => {
+    expect(parseImportResult({ status: 'none', draft: null, missing: [] })?.status).toBe('none');
+    const partial = parseImportResult({
+      status: 'partial',
+      draft: DRAFT,
+      missing: ['servings', 'x'],
+    });
+    expect(partial).toMatchObject({ status: 'partial', missing: ['servings'] });
+    expect(parseImportResult({ status: 'complete', draft: DRAFT, missing: [] })?.status).toBe(
+      'complete',
+    );
+  });
+
+  it('rejects malformed bodies', () => {
+    expect(parseImportResult(null)).toBeUndefined();
+    expect(parseImportResult({ status: 'complete', draft: { title: 1 } })).toBeUndefined();
+    expect(parseImportResult({ status: 'other', draft: DRAFT })).toBeUndefined();
+    const badUnit = { ...DRAFT, ingredients: [{ quantity: 1, unit: 'zzz', name: 'a', note: '' }] };
+    expect(parseImportResult({ status: 'complete', draft: badUnit })).toBeUndefined();
+  });
+});

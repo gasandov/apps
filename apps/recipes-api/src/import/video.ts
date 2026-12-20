@@ -1,3 +1,4 @@
+import { MAX_IMPORT_VIDEO_BYTES, IMPORT_VIDEO_TYPES } from '@apps/shared';
 import { Hono } from 'hono';
 import { generateJson } from '../chef/json';
 import { selectProvider, type ChefEnv } from '../chef/select';
@@ -15,8 +16,8 @@ import {
 } from './text';
 
 /** Video cap chosen by the owner on 2026-12-20. */
-export const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
-export const VIDEO_TYPES: readonly string[] = ['video/mp4', 'video/quicktime', 'video/webm'];
+export const MAX_VIDEO_BYTES = MAX_IMPORT_VIDEO_BYTES;
+export const VIDEO_TYPES: readonly string[] = IMPORT_VIDEO_TYPES;
 /** Whisper model chosen by the owner on 2026-12-20. */
 export const WHISPER_MODEL = '@cf/openai/whisper-large-v3-turbo';
 

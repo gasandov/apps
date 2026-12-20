@@ -1,8 +1,18 @@
 import {
+  isUnitCode,
+  MISSING_FIELDS,
+  type DraftIngredient,
+  type MissingField,
+  type RecipeImportDraft,
+  type UnitCode,
+} from '@apps/shared';
+
+import {
   MEALS,
   type ChatReply,
   type CookPick,
   type CookReply,
+  type ImportResult,
   type MenuItem,
   type MenuReply,
   type Meal,
@@ -68,4 +78,74 @@ export function parseCookReply(raw: unknown): CookReply | undefined {
     picks.push({ recipeId: entry.recipeId, tip: entry.tip });
   }
   return { picks };
+}
+
+function numberOrNull(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function unitOrNull(value: unknown): UnitCode | null | undefined {
+  if (value === null) return null;
+  return typeof value === 'string' && isUnitCode(value) ? value : undefined;
+}
+
+function parseDraftIngredient(raw: unknown): DraftIngredient | undefined {
+  if (!isRecord(raw) || typeof raw.name !== 'string' || typeof raw.note !== 'string') {
+    return undefined;
+  }
+  const quantity = numberOrNull(raw.quantity);
+  const unit = unitOrNull(raw.unit);
+  if (quantity === undefined || unit === undefined) return undefined;
+  return { quantity, unit, name: raw.name, note: raw.note };
+}
+
+function parseImportDraft(raw: unknown): RecipeImportDraft | undefined {
+  if (
+    !isRecord(raw) ||
+    typeof raw.title !== 'string' ||
+    !Array.isArray(raw.ingredients) ||
+    !Array.isArray(raw.steps)
+  ) {
+    return undefined;
+  }
+  const servings = numberOrNull(raw.servings);
+  const prepMinutes = numberOrNull(raw.prepMinutes);
+  const cookMinutes = numberOrNull(raw.cookMinutes);
+  const ingredients = raw.ingredients.map(parseDraftIngredient);
+  const steps = raw.steps.filter((step): step is string => typeof step === 'string');
+  if (
+    servings === undefined ||
+    prepMinutes === undefined ||
+    cookMinutes === undefined ||
+    ingredients.some((ingredient) => ingredient === undefined) ||
+    steps.length !== raw.steps.length
+  ) {
+    return undefined;
+  }
+  return {
+    title: raw.title,
+    servings,
+    prepMinutes,
+    cookMinutes,
+    ingredients: ingredients.filter((ingredient) => ingredient !== undefined),
+    steps,
+  };
+}
+
+function isMissingField(value: unknown): value is MissingField {
+  return MISSING_FIELDS.some((field) => field === value);
+}
+
+/** An import reply (/import/*), or undefined when the body is not what the API promises. */
+export function parseImportResult(raw: unknown): ImportResult | undefined {
+  if (!isRecord(raw)) return undefined;
+  if (raw.status === 'none') return { status: 'none', draft: null, missing: [] };
+  const draft = parseImportDraft(raw.draft);
+  if (!draft) return undefined;
+  if (raw.status === 'complete') return { status: 'complete', draft, missing: [] };
+  if (raw.status === 'partial' && Array.isArray(raw.missing)) {
+    return { status: 'partial', draft, missing: raw.missing.filter(isMissingField) };
+  }
+  return undefined;
 }
