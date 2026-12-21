@@ -44,6 +44,14 @@
           "cameraPermission": "Recetas necesita acceso a la cámara para que puedas tomarle foto a tus recetas.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Recetas usa el micrófono para que puedas dictar tus recetas.",
+          "speechRecognitionPermission": "Recetas usa el reconocimiento de voz para convertir lo que dictas en texto.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
       ]
     ],
     "experiments": {
