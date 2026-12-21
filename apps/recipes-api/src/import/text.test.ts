@@ -56,6 +56,13 @@ describe('parseImportReply', () => {
     expect(reply?.missing).toEqual(['servings', 'steps']);
   });
 
+  it('keeps the post tips in notes', () => {
+    expect(parseImportReply({ ...full, notes: ' Usa leche evaporada. ' })?.draft?.notes).toBe(
+      'Usa leche evaporada.',
+    );
+    expect(parseImportReply(full)?.draft?.notes).toBe('');
+  });
+
   it('flags a missing title', () => {
     expect(parseImportReply({ ...full, title: ' ' })?.missing).toEqual(['title']);
   });

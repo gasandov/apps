@@ -12,6 +12,7 @@ export function recipeDraftFromImport(draft: RecipeImportDraft, sourceUrl: strin
   return {
     ...blank,
     title: draft.title,
+    notes: draft.notes,
     baseServings: draft.servings === null ? blank.baseServings : String(draft.servings),
     prepMinutes: numberText(draft.prepMinutes),
     cookMinutes: numberText(draft.cookMinutes),

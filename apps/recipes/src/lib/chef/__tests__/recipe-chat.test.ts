@@ -5,6 +5,7 @@ import { MAX_LINE_LENGTH, MAX_RECIPE_LINES, toChatRecipe } from '../recipe-chat'
 const recipe: Recipe = {
   id: 'r1',
   title: 'Sopa de lentejas',
+  notes: '',
   description: '',
   cuisine: '',
   course: '',

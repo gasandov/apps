@@ -174,6 +174,13 @@ function RecipeDetail({
           ))}
         </VStack>
 
+        {recipe.notes === '' ? null : (
+          <VStack space="sm" className="rounded-xl bg-muted p-4">
+            <Heading size="lg">{es.recipeDetail.notes}</Heading>
+            <Text className="leading-6">{recipe.notes}</Text>
+          </VStack>
+        )}
+
         <Button variant="outline" className="mt-4 min-h-11" onPress={() => setAskingChef(true)}>
           <Icon name="kitchen-set" size={18} colorClassName="accent-foreground" />
           <ButtonText>{es.chef.recipeChat.open}</ButtonText>

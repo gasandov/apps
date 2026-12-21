@@ -130,6 +130,7 @@ function parseImportDraft(raw: unknown): RecipeImportDraft | undefined {
     cookMinutes,
     ingredients: ingredients.filter((ingredient) => ingredient !== undefined),
     steps,
+    notes: typeof raw.notes === 'string' ? raw.notes : '',
   };
 }
 

@@ -22,6 +22,7 @@ export type IngredientLine = {
 export type RecipeInput = {
   title: string;
   description?: string;
+  notes?: string;
   cuisine?: string;
   course?: string;
   baseServings: number;
@@ -80,6 +81,7 @@ function recipeCells(input: RecipeInput) {
   return {
     title: input.title.trim(),
     description: input.description ?? '',
+    notes: input.notes ?? '',
     cuisine: input.cuisine ?? '',
     course: input.course ?? '',
     baseServings: input.baseServings,
