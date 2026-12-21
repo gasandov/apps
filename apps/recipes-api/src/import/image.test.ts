@@ -83,7 +83,7 @@ describe('POST /import/image', () => {
     ['unsupported type', formWith(png(10, 'image/gif'))],
     ['an empty file', formWith(png(0))],
     ['a file over 5 MB', formWith(png(MAX_IMAGE_BYTES + 1))],
-    ['no link', formWith(png(), null)],
+    ['bad link', formWith(png(), 'hola')],
     ['a non-http link', formWith(png(), 'javascript:alert(1)')],
   ])('answers 400 for %s', async (_name, form) => {
     const { post, seen } = setup([reply]);

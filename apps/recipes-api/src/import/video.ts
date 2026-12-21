@@ -42,7 +42,7 @@ export interface ImportVideoForm {
   readonly video: File;
 }
 
-/** Reads `video` (mp4, mov or webm, up to 25 MB), the post `url` and an optional `caption`. Null when unusable. */
+/** Reads `video` (mp4, mov or webm, up to 25 MB), an optional post `url` and an optional `caption`. Null when unusable. */
 export function parseImportVideoForm(form: FormData): ImportVideoForm | null {
   const video = form.get('video');
   if (typeof video === 'string' || video === null) return null;
@@ -71,7 +71,7 @@ export interface ImportVideoRouteDeps {
   readonly transcribe?: Transcriber;
 }
 
-/** POST /import/video: multipart `video` + `url` + optional `caption`. Nothing is stored. */
+/** POST /import/video: multipart `video` + optional `url` + optional `caption`. Nothing is stored. */
 export function createImportVideoRoutes({
   fetcher,
   getProvider = selectProvider,
