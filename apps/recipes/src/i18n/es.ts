@@ -155,6 +155,19 @@ export const es = {
     chefHint: 'CHEF revisa tus mejores coincidencias. Usa 1 de tus consultas de hoy.',
     chefClose: 'Ocultar consejos',
   },
+  importReview: {
+    title: 'Revisa tu receta',
+    intro: 'Esto es lo que encontramos. Corrige lo que haga falta antes de guardar.',
+    missing: (fields: readonly string[]) =>
+      `No encontramos: ${fields.join(', ')}. Complétalo antes de guardar.`,
+    fields: {
+      title: 'el nombre',
+      servings: 'las porciones',
+      ingredients: 'los ingredientes',
+      steps: 'los pasos',
+    },
+    discard: 'Descartar',
+  },
   importRecipe: {
     title: 'Importar receta',
     open: 'Importar receta',

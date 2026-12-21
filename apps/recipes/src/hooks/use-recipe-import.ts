@@ -5,6 +5,7 @@ import { ChefApiError } from '@/lib/chef/client';
 import type { ChefErrorKind } from '@/lib/chef/types';
 import { recipeDraftFromImport } from '@/lib/import/draft-from-import';
 import { setImportedDraft } from '@/lib/import/import-handoff';
+import { sourceTypeFromUrl } from '@/lib/import/source-type';
 import { fileProblem, type FileProblem } from '@/lib/import/import-file';
 import { cleanPostUrl } from '@apps/shared';
 
@@ -75,7 +76,11 @@ export function useRecipeImport(): RecipeImport {
               setError('nothing_found');
               return;
             }
-            setImportedDraft(recipeDraftFromImport(result.draft, url));
+            setImportedDraft({
+              draft: recipeDraftFromImport(result.draft, url),
+              missing: result.missing,
+              sourceType: sourceTypeFromUrl(url),
+            });
             onDraft();
           },
           (failure: unknown) => {

@@ -4,6 +4,8 @@ import { parseImportResult } from '../../chef/parse-reply';
 import { recipeDraftFromImport } from '../draft-from-import';
 import { setImportedDraft, takeImportedDraft } from '../import-handoff';
 import { fileProblem } from '../import-file';
+import { fieldsToReview } from '../review';
+import { sourceTypeFromUrl } from '../source-type';
 
 const DRAFT: RecipeImportDraft = {
   title: 'Sopa',
@@ -64,9 +66,13 @@ describe('cleanPostUrl', () => {
 
 describe('import handoff', () => {
   it('hands the draft over once', () => {
-    const draft = recipeDraftFromImport(DRAFT, 'https://x.test');
-    setImportedDraft(draft);
-    expect(takeImportedDraft()).toBe(draft);
+    const imported = {
+      draft: recipeDraftFromImport(DRAFT, 'https://x.test'),
+      missing: ['servings' as const],
+      sourceType: 'manual' as const,
+    };
+    setImportedDraft(imported);
+    expect(takeImportedDraft()).toBe(imported);
     expect(takeImportedDraft()).toBeUndefined();
   });
 });
@@ -91,5 +97,40 @@ describe('parseImportResult', () => {
     expect(parseImportResult({ status: 'other', draft: DRAFT })).toBeUndefined();
     const badUnit = { ...DRAFT, ingredients: [{ quantity: 1, unit: 'zzz', name: 'a', note: '' }] };
     expect(parseImportResult({ status: 'complete', draft: badUnit })).toBeUndefined();
+  });
+});
+
+describe('sourceTypeFromUrl', () => {
+  it.each([
+    ['https://www.instagram.com/reel/abc/', 'instagram'],
+    ['https://instagr.am/p/abc', 'instagram'],
+    ['https://m.facebook.com/watch?v=1', 'facebook'],
+    ['https://fb.watch/xyz', 'facebook'],
+    ['https://example.com/receta', 'manual'],
+    ['https://notinstagram.com/x', 'manual'],
+    ['', 'manual'],
+  ])('%s -> %s', (url, expected) => {
+    expect(sourceTypeFromUrl(url)).toBe(expected);
+  });
+});
+
+describe('fieldsToReview', () => {
+  const initial = recipeDraftFromImport({ ...DRAFT, title: '', steps: [] }, '');
+
+  it('keeps flagged fields that are still empty or untouched', () => {
+    expect(fieldsToReview(initial, initial, ['title', 'servings', 'steps'])).toEqual([
+      'title',
+      'servings',
+      'steps',
+    ]);
+  });
+
+  it('clears a field once the user fills it or changes servings', () => {
+    const edited = { ...initial, title: 'Sopa', baseServings: '6', steps: ['Cocer'] };
+    expect(fieldsToReview(edited, initial, ['title', 'servings', 'steps'])).toEqual([]);
+  });
+
+  it('ignores fields the import did not flag', () => {
+    expect(fieldsToReview(initial, initial, [])).toEqual([]);
   });
 });
