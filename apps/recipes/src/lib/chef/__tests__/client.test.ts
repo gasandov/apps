@@ -214,6 +214,25 @@ describe('import', () => {
     expect(second instanceof FormData && second.get('caption')).toBe('Mi receta');
   });
 
+  it('uploads dictation audio to /import/transcribe and returns the text', async () => {
+    const { client, calls } = buildClient(() => Response.json({ text: 'mezcla la harina' }));
+    const audio = new Blob(['x'], { type: 'audio/mp4' });
+    expect(await client.transcribeAudio(audio, 'dictation.m4a')).toBe('mezcla la harina');
+    expect(calls[0]?.url).toBe('https://api.test/import/transcribe');
+    const body = calls[0]?.init?.body;
+    expect(body instanceof FormData && body.has('audio')).toBe(true);
+  });
+
+  it('maps transcription errors like the other calls', async () => {
+    const audio = new Blob(['x'], { type: 'audio/mp4' });
+    const odd = buildClient(() => Response.json({ nope: true }));
+    expect(await kindOf(odd.client.transcribeAudio(audio, 'a.m4a'))).toBe('unavailable');
+    const limited = buildClient(() => new Response('', { status: 429 }));
+    expect(await kindOf(limited.client.transcribeAudio(audio, 'a.m4a'))).toBe('daily_limit');
+    const offline = buildClient(() => Promise.reject(new TypeError('network')));
+    expect(await kindOf(offline.client.transcribeAudio(audio, 'a.m4a'))).toBe('offline');
+  });
+
   it('maps a 429 to daily_limit and a bad body to unavailable', async () => {
     const limited = buildClient(() => new Response('', { status: 429 }));
     expect(await kindOf(limited.client.importText('https://x.test', 'a'))).toBe('daily_limit');
