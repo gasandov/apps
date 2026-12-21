@@ -29,7 +29,7 @@ export function toBase64(bytes: Uint8Array): string {
   return parts.join('');
 }
 
-/** Reads `image` (jpeg, png or webp, up to 5 MB) and an optional post `url` from the form. Null when unusable. */
+/** Reads `image` (jpeg, png or webp, up to 5 MB) and an optional post `url` (may be empty) from the form. Null when unusable. */
 export async function parseImportImageForm(
   form: FormData,
 ): Promise<{ url: string; image: ChefImage } | null> {
@@ -47,7 +47,7 @@ export interface ImportImageRouteDeps {
   readonly getProvider?: (env: ChefEnv) => ChefProvider;
 }
 
-/** POST /import/image: multipart `image` + `url`. The image goes to the vision model and is never stored. */
+/** POST /import/image: multipart `image` + optional `url`. The image goes to the vision model and is never stored. */
 export function createImportImageRoutes({
   fetcher,
   getProvider = selectProvider,
@@ -66,7 +66,12 @@ export function createImportImageRoutes({
         getProvider(c.env),
         {
           system: IMPORT_IMAGE_SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: JSON.stringify({ enlace: request.url }) }],
+          messages: [
+            {
+              role: 'user',
+              content: JSON.stringify(request.url === '' ? {} : { enlace: request.url }),
+            },
+          ],
           image: request.image,
           maxTokens: 2000,
         },

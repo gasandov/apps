@@ -11,10 +11,16 @@ describe('parseImportTextBody', () => {
     ['text too long', { ...body, text: 'a'.repeat(8001) }],
     ['not a link', { ...body, url: 'hola' }],
     ['non-http link', { ...body, url: 'javascript:alert(1)' }],
-    ['missing url', { text: 'x' }],
     ['not an object', 'hi'],
   ])('rejects %s', (_name, input) => {
     expect(parseImportTextBody(input)).toBeNull();
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['blank', '   '],
+  ])('accepts a %s link as no link', (_n, url) => {
+    expect(parseImportTextBody({ url, text: 'hola' })).toEqual({ url: '', text: 'hola' });
   });
 
   it('trims a valid body', () => {

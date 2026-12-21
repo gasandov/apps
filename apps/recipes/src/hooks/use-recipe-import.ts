@@ -61,7 +61,8 @@ export function useRecipeImport(): RecipeImport {
   const start = useCallback(
     (request: ImportRequest, onDraft: () => void) => {
       if (pending) return;
-      const url = cleanPostUrl(request.url);
+      // The link is optional: blank means "no link", anything else must be a real http(s) link.
+      const url = request.url.trim() === '' ? '' : cleanPostUrl(request.url);
       if (url === null) {
         setError('bad_link');
         return;

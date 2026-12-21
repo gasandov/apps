@@ -97,7 +97,7 @@ describe('POST /import/video', () => {
     ['unsupported type', formWith(mp4(10, 'video/x-msvideo'))],
     ['an empty file', formWith(mp4(0))],
     ['a file over 25 MB', formWith(mp4(MAX_VIDEO_BYTES + 1))],
-    ['no link', formWith(mp4(), null)],
+    ['bad link', formWith(mp4(), 'hola')],
     ['a non-http link', formWith(mp4(), 'javascript:alert(1)')],
   ])('answers 400 for %s', async (_name, form) => {
     const { post, audio } = setup('hola');

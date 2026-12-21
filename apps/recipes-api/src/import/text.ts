@@ -22,6 +22,7 @@ export const MAX_SERVINGS = 100;
 export const MAX_MINUTES = 3000;
 
 export interface ImportTextRequest {
+  /** Empty when the post has no known link. */
   readonly url: string;
   readonly text: string;
 }
@@ -34,9 +35,11 @@ function isRecord(value: unknown): value is Parsed {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The trimmed post link, or null when it is missing, too long or not http(s). */
+/** The trimmed post link: '' when absent or blank (the link is optional), null when it is not a usable http(s) link. */
 export function parseImportUrl(value: unknown): string | null {
-  return typeof value === 'string' ? cleanPostUrl(value) : null;
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') return null;
+  return value.trim() === '' ? '' : cleanPostUrl(value);
 }
 
 /** Returns the validated request, or null when the body is not a usable one. */
@@ -140,7 +143,7 @@ export const IMPORT_TEXT_SYSTEM_PROMPT = buildImportSystemPrompt(
 );
 
 export function buildImportTextPrompt({ url, text }: ImportTextRequest): string {
-  return JSON.stringify({ enlace: url, publicacion: text });
+  return JSON.stringify(url === '' ? { publicacion: text } : { enlace: url, publicacion: text });
 }
 
 export interface ImportTextRouteDeps {
