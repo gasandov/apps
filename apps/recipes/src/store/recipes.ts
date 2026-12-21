@@ -1,12 +1,12 @@
 import { totalMinutes, type FilterableRecipe } from '@/lib/recipe-filters';
-import type { UnitCode } from '@apps/shared';
+import { type SourceType, type UnitCode } from '@apps/shared';
 import { newId } from '@/lib/uuid';
 
 import type { Table } from 'tinybase/with-schemas';
 
 import type { AppSchemas, AppStore } from './create-store';
 
-export type SourceType = 'manual' | 'instagram' | 'facebook';
+export type { SourceType };
 
 export type IngredientLine = {
   /** Null for lines with no amount, such as "sal al gusto". */

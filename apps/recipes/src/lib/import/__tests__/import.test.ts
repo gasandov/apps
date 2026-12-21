@@ -1,4 +1,11 @@
-import { cleanPostUrl, type RecipeImportDraft } from '@apps/shared';
+import {
+  cleanPostUrl,
+  IMPORT_AUDIO_TYPES,
+  MAX_IMPORT_AUDIO_BYTES,
+  MAX_VOICE_SECONDS,
+  SOURCE_TYPES,
+  type RecipeImportDraft,
+} from '@apps/shared';
 
 import { parseImportResult } from '../../chef/parse-reply';
 import { recipeDraftFromImport } from '../draft-from-import';
@@ -132,5 +139,23 @@ describe('fieldsToReview', () => {
 
   it('ignores fields the import did not flag', () => {
     expect(fieldsToReview(initial, initial, [])).toEqual([]);
+  });
+});
+
+describe('voice limits and source types', () => {
+  it('limits a dictation to 5 minutes and a recording to 10 MB', () => {
+    expect(MAX_VOICE_SECONDS).toBe(300);
+    expect(MAX_IMPORT_AUDIO_BYTES).toBe(10 * 1024 * 1024);
+  });
+
+  it('accepts m4a, mp4, webm, wav and mp3 audio', () => {
+    expect(IMPORT_AUDIO_TYPES).toEqual(
+      expect.arrayContaining(['audio/mp4', 'audio/webm', 'audio/wav', 'audio/mpeg']),
+    );
+  });
+
+  it('knows the voice source type', () => {
+    expect(SOURCE_TYPES).toContain('voice');
+    expect(sourceTypeFromUrl('')).toBe('manual');
   });
 });
