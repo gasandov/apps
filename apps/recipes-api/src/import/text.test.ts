@@ -66,11 +66,25 @@ describe('parseImportReply', () => {
       ingredients: [{ quantity: 1, unit: 'manojo', name: 'cilantro' }],
     });
     expect(reply?.draft?.ingredients[0]).toEqual({
-      quantity: null,
+      quantity: 1,
       unit: null,
       name: 'cilantro',
       note: 'manojo',
     });
+  });
+
+  it('maps Spanish unit words to codes and keeps the quantity', () => {
+    const reply = parseImportReply({
+      ...full,
+      ingredients: [
+        { quantity: 4.5, unit: 'tazas', name: 'leche' },
+        { quantity: 0.75, unit: 'cdita', name: 'vainilla' },
+      ],
+    });
+    expect(reply?.draft?.ingredients).toEqual([
+      { quantity: 4.5, unit: 'cup', name: 'leche', note: '' },
+      { quantity: 0.75, unit: 'tsp', name: 'vainilla', note: '' },
+    ]);
   });
 
   it('drops invalid numbers and blank lines', () => {
