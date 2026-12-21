@@ -53,7 +53,7 @@ export function createAppStore() {
       },
       menus: {
         weekStart: { type: 'string', default: '' },
-        generatedBy: { enum: ['user', 'chef'], default: 'user' },
+        generatedBy: { enum: ['user', 'chef', 'random'], default: 'user' },
       },
       menuItems: {
         menuId: { type: 'string', default: '' },

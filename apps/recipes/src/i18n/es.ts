@@ -242,6 +242,7 @@ export const es = {
     editDishLabel: (title: string, details: string) => `Editar «${title}». ${details}`,
     meals: { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' },
     generateWithChef: 'Generar con CHEF',
+    generateRandom: 'Generar al azar',
     courses: {
       starter: 'Entrada',
       soup: 'Sopa',
@@ -431,6 +432,21 @@ export const es = {
     },
     botCheckTitle: 'Comprobando que eres una persona',
     botCheckCancel: 'Cancelar',
+  },
+  randomMenu: {
+    title: 'Menú al azar',
+    intro:
+      'Elige un plato fuerte de tus recetas para cada comida. Sin postres ni bebidas como plato principal, y sin repetir hasta usar todos. No necesita internet ni usa consultas.',
+    noMains:
+      'Necesitas al menos una receta de tipo plato fuerte para armar un menú al azar. Agrega una o cambia el tipo de platillo de una receta.',
+    previewTitle: 'Propuesta al azar',
+    another: 'Otra propuesta',
+    apply: 'Aplicar a la semana',
+    replaceWeek: 'Reemplazar la semana',
+    fillGaps: 'Solo llenar los huecos',
+    weekHasDishes: 'Esta semana ya tiene platillos. ¿Qué hacemos con ellos?',
+    nothingToFill: 'No hay huecos libres donde agregar platillos.',
+    cancel: 'Cancelar',
   },
   /** Unit labels by code (decision 0012): `one` for a quantity of 1, `other` otherwise. */
   units: {

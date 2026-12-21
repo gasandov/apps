@@ -44,6 +44,7 @@ export function applyChefMenu(
   items: readonly MenuItem[],
   mode: ApplyMode,
   deps: Deps = defaultDeps,
+  generatedBy: 'chef' | 'random' = 'chef',
 ): number {
   const menuId = menuIdForWeek(weekStart);
   let added = 0;
@@ -74,9 +75,9 @@ export function applyChefMenu(
       );
       added++;
     }
-    // A week CHEF planned from nothing, or replaced, is CHEF's; a filled one stays the user's.
+    // A week planned from nothing, or replaced, belongs to the generator; a filled one stays the user's.
     if (added > 0 && (mode === 'replace' || !hadDishes)) {
-      store.setCell('menus', menuId, 'generatedBy', 'chef');
+      store.setCell('menus', menuId, 'generatedBy', generatedBy);
     }
   });
   return added;

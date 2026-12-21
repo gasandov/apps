@@ -2,6 +2,7 @@ import { type ComponentRef, useMemo, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { ChefMenuSheet } from '@/components/chef/chef-menu-sheet';
+import { RandomMenuSheet } from '@/components/menu/random-menu-sheet';
 import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
@@ -53,6 +54,7 @@ export default function MenuScreen() {
 
   const store = useAppStore();
   const [chefOpen, setChefOpen] = useState(false);
+  const [randomOpen, setRandomOpen] = useState(false);
   const menuItems = useTable('menuItems');
   const mealsOut = useTable('mealsOut');
   const recipes = useTable('recipes');
@@ -102,6 +104,13 @@ export default function MenuScreen() {
           >
             <ButtonText>{es.menu.generateWithChef}</ButtonText>
           </Button>
+          <Button
+            variant="outline"
+            className="min-h-11 self-start"
+            onPress={() => setRandomOpen(true)}
+          >
+            <ButtonText>{es.menu.generateRandom}</ButtonText>
+          </Button>
           <WeekStrip
             weekStart={weekStart}
             todayIndex={todayIndex}
@@ -148,6 +157,15 @@ export default function MenuScreen() {
         showBreakfast={showBreakfast}
         showDinner={showDinner}
         onClose={() => setChefOpen(false)}
+      />
+      <RandomMenuSheet
+        visible={randomOpen}
+        weekStart={weekStart}
+        dishes={dishes}
+        mealsOut={mealsOutOfWeek}
+        showBreakfast={showBreakfast}
+        showDinner={showDinner}
+        onClose={() => setRandomOpen(false)}
       />
     </SafeAreaView>
   );
