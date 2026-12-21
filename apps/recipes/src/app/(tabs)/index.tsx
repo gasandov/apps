@@ -206,6 +206,15 @@ export default function RecipesScreen() {
               <ButtonText>{es.importRecipe.open}</ButtonText>
             </Button>
           </Link>
+          <Link href="/recipes/dictate" asChild>
+            <Button
+              variant="outline"
+              className="min-h-14 w-14 rounded-xl bg-background px-0 shadow-lg"
+              aria-label={es.dictate.open}
+            >
+              <Icon name="microphone" size={22} colorClassName="accent-foreground" />
+            </Button>
+          </Link>
           <Link href="/recipes/new" asChild>
             <Button className="min-h-14 rounded-xl px-5 shadow-lg">
               <Icon name="plus" size={22} colorClassName="accent-primary-foreground" />

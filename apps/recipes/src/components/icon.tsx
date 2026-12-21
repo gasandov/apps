@@ -15,8 +15,10 @@ type SolidGlyph =
   | 'kitchen-set'
   | 'paper-plane'
   | 'magnifying-glass'
+  | 'microphone'
   | 'minus'
   | 'plus'
+  | 'stop'
   | 'user-group'
   | 'utensils'
   | 'xmark';

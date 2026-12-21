@@ -25,10 +25,15 @@ export default function NewRecipeScreen() {
   return (
     <View className="flex-1 bg-background">
       {imported || url ? null : (
-        <View className="w-full max-w-2xl self-center px-4 pt-3">
+        <View className="w-full max-w-2xl flex-row gap-3 self-center px-4 pt-3">
           <Link href="/recipes/import" replace asChild>
-            <Button variant="outline">
+            <Button variant="outline" className="flex-1">
               <ButtonText>{es.importRecipe.open}</ButtonText>
+            </Button>
+          </Link>
+          <Link href="/recipes/dictate" replace asChild>
+            <Button variant="outline" className="flex-1">
+              <ButtonText>{es.dictate.open}</ButtonText>
             </Button>
           </Link>
         </View>
