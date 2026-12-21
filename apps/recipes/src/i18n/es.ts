@@ -201,6 +201,35 @@ export const es = {
       nothing_found: 'No encontramos una receta en ese contenido.',
     },
   },
+  dictate: {
+    title: 'Dictar receta',
+    open: 'Dictar receta',
+    intro:
+      'Cuéntanos la receta en voz alta: el nombre, los ingredientes y los pasos. Armamos un borrador que podrás revisar antes de guardar.',
+    start: 'Empezar a dictar',
+    stop: 'Terminar',
+    recording: 'Escuchando…',
+    limit: 'Puedes dictar hasta 5 minutos.',
+    working: 'Armando tu receta…',
+    liveLabel: 'Lo que llevamos escuchado',
+    timer: (seconds: number) =>
+      `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    typeIt: 'Escribirla yo',
+    deniedTitle: 'Necesitamos el micrófono',
+    deniedBody:
+      'Sin acceso al micrófono no podemos escuchar tu receta. Puedes permitirlo en los ajustes de tu dispositivo o escribirla tú.',
+    errors: {
+      'permission-denied': 'No tenemos permiso para usar el micrófono.',
+      'transcription-failed': 'No pudimos entender el audio. Inténtalo de nuevo.',
+      nothing_found: 'No escuchamos una receta. Inténtalo de nuevo o escríbela tú.',
+      offline: 'No hay conexión. Revisa tu internet e inténtalo de nuevo.',
+      daily_limit: 'Ya usaste tus importaciones de hoy. Mañana podrás dictar de nuevo.',
+      bot_check: 'No pudimos comprobar que eres una persona. Inténtalo de nuevo.',
+      no_match: 'No encontramos una receta en lo que dijiste.',
+      unavailable: 'No se pudo armar la receta por ahora. Inténtalo más tarde.',
+      invalid: 'No se pudo enviar el audio. Inténtalo de nuevo.',
+    },
+  },
   recipeActions: {
     add: 'Nueva receta',
     edit: 'Editar',

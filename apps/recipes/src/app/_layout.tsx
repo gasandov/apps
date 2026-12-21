@@ -82,6 +82,7 @@ function AppNavigator() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="recipes/[id]" options={{ title: '' }} />
         <Stack.Screen name="recipes/cook" options={{ title: es.cookWith.title }} />
+        <Stack.Screen name="recipes/dictate" options={{ title: es.dictate.title }} />
         <Stack.Screen name="recipes/import" options={{ title: es.importRecipe.title }} />
         <Stack.Screen name="recipes/new" options={{ title: es.recipeForm.newTitle }} />
         <Stack.Screen name="recipes/edit/[id]" options={{ title: es.recipeForm.editTitle }} />
