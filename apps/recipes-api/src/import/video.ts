@@ -1,19 +1,11 @@
 import { MAX_IMPORT_VIDEO_BYTES, IMPORT_VIDEO_TYPES } from '@apps/shared';
 import { Hono } from 'hono';
-import { generateJson } from '../chef/json';
 import { selectProvider, type ChefEnv } from '../chef/select';
 import { ChefError, type ChefProvider } from '../chef/types';
 import type { AiBinding } from '../chef/workers-ai';
 import { guestGuard, type GuardBindings } from '../guard/middleware';
 import { toBase64 } from './image';
-import {
-  buildImportTextPrompt,
-  IMPORT_TEXT_SYSTEM_PROMPT,
-  MAX_IMPORT_TEXT,
-  parseImportReply,
-  parseImportUrl,
-  type ImportReply,
-} from './text';
+import { draftFromText, MAX_IMPORT_TEXT, parseImportUrl, type ImportReply } from './text';
 
 /** Video cap chosen by the owner on 2026-12-20. */
 export const MAX_VIDEO_BYTES = MAX_IMPORT_VIDEO_BYTES;
@@ -92,15 +84,7 @@ export function createImportVideoRoutes({
       const text = joinCaptionAndTranscript(request.caption, transcript);
       // Silent video and no caption: nothing to read, so skip the model.
       if (!text) return c.json({ status: 'none', draft: null, missing: [] } satisfies ImportReply);
-      const reply = await generateJson(
-        getProvider(c.env),
-        {
-          system: IMPORT_TEXT_SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: buildImportTextPrompt({ url: request.url, text }) }],
-          maxTokens: 2000,
-        },
-        parseImportReply,
-      );
+      const reply = await draftFromText(getProvider(c.env), { url: request.url, text });
       return c.json(reply);
     } catch (error) {
       if (!(error instanceof ChefError)) throw error;

@@ -146,6 +146,22 @@ export function buildImportTextPrompt({ url, text }: ImportTextRequest): string 
   return JSON.stringify(url === '' ? { publicacion: text } : { enlace: url, publicacion: text });
 }
 
+/** The shared draft step: pasted, transcribed or read text in, one import reply out. */
+export function draftFromText(
+  provider: ChefProvider,
+  request: { readonly url: string; readonly text: string },
+): Promise<ImportReply> {
+  return generateJson(
+    provider,
+    {
+      system: IMPORT_TEXT_SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: buildImportTextPrompt(request) }],
+      maxTokens: 2000,
+    },
+    parseImportReply,
+  );
+}
+
 export interface ImportTextRouteDeps {
   readonly fetcher?: typeof fetch;
   readonly getProvider?: (env: ChefEnv) => ChefProvider;
@@ -164,15 +180,7 @@ export function createImportTextRoutes({
     const request = parseImportTextBody(await c.req.json().catch(() => null));
     if (!request) return c.json({ error: 'invalid_request' }, 400);
     try {
-      const reply = await generateJson(
-        getProvider(c.env),
-        {
-          system: IMPORT_TEXT_SYSTEM_PROMPT,
-          messages: [{ role: 'user', content: buildImportTextPrompt(request) }],
-          maxTokens: 2000,
-        },
-        parseImportReply,
-      );
+      const reply = await draftFromText(getProvider(c.env), request);
       return c.json(reply);
     } catch (error) {
       if (!(error instanceof ChefError)) throw error;
