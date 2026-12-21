@@ -172,8 +172,8 @@ export const es = {
     title: 'Importar receta',
     open: 'Importar receta',
     intro:
-      'Pega el enlace de la publicación de Instagram o Facebook y comparte su texto, una captura o un video guardado. Armamos un borrador que podrás revisar antes de guardar.',
-    linkLabel: 'Enlace de la publicación',
+      'Comparte el texto de la publicación de Instagram o Facebook, una captura o un video guardado; el enlace es opcional. Armamos un borrador que podrás revisar antes de guardar.',
+    linkLabel: 'Enlace de la publicación (opcional)',
     linkPlaceholder: 'https://www.instagram.com/…',
     sources: { text: 'Texto', image: 'Captura', video: 'Video' },
     textLabel: 'Texto de la publicación',
@@ -189,7 +189,7 @@ export const es = {
     manualEntry: 'Captura la receta manualmente',
     working: 'Leyendo la receta…',
     errors: {
-      bad_link: 'Escribe un enlace válido que empiece con http:// o https://.',
+      bad_link: 'Si escribes un enlace, que sea válido que empiece con http:// o https://.',
       offline: 'No hay conexión. Revisa tu internet e inténtalo de nuevo.',
       daily_limit: 'Ya usaste tus importaciones de hoy. Mañana podrás importar de nuevo.',
       bot_check: 'No pudimos comprobar que eres una persona. Inténtalo de nuevo.',

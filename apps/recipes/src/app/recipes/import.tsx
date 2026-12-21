@@ -141,11 +141,7 @@ export default function ImportRecipeScreen() {
         </Button>
       ) : null}
 
-      <Button
-        className="min-h-12"
-        isDisabled={pending || !ready || url.trim() === ''}
-        onPress={submit}
-      >
+      <Button className="min-h-12" isDisabled={pending || !ready} onPress={submit}>
         {pending ? <ButtonSpinner /> : null}
         <ButtonText>{pending ? strings.working : strings.submit}</ButtonText>
       </Button>
