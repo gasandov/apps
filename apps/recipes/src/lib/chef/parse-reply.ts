@@ -68,6 +68,11 @@ export function parseUsage(raw: unknown): Usage | undefined {
   return { remaining: raw.remaining, limit: raw.limit };
 }
 
+/** The text of a /import/transcribe reply; undefined when the reply has no text field. */
+export function parseTranscript(raw: unknown): string | undefined {
+  return isRecord(raw) && typeof raw.text === 'string' ? raw.text : undefined;
+}
+
 export function parseCookReply(raw: unknown): CookReply | undefined {
   if (!isRecord(raw) || !Array.isArray(raw.picks)) return undefined;
   const picks: CookPick[] = [];

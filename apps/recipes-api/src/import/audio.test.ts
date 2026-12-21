@@ -44,9 +44,9 @@ function setup(transcript: string | Error, replies: string[] = [reply], remainin
       },
     }),
   );
-  const post = (form: FormData) =>
+  const post = (form: FormData, path = '/import/audio') =>
     app.request(
-      '/import/audio',
+      path,
       {
         method: 'POST',
         headers: {
@@ -122,5 +122,40 @@ describe('POST /import/audio', () => {
     const { post, audio } = setup('hola', [reply], -1);
     expect((await post(formWith(clip()))).status).toBe(429);
     expect(audio).toHaveLength(0);
+  });
+});
+
+describe('POST /import/transcribe', () => {
+  const path = '/import/transcribe';
+
+  it('replies with the transcript only and never calls the model', async () => {
+    const { post, seen } = setup('mezcla la harina');
+    const res = await post(formWith(clip()), path);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ text: 'mezcla la harina' });
+    expect(seen).toHaveLength(0);
+  });
+
+  it('is not counted against the daily limit, even when it is used up', async () => {
+    const { post } = setup('hola', [reply], -1);
+    expect((await post(formWith(clip()), path)).status).toBe(200);
+    expect((await post(formWith(clip()))).status).toBe(429);
+  });
+
+  it('replies with an empty transcript for a silent recording', async () => {
+    const { post } = setup('');
+    expect(await (await post(formWith(clip()), path)).json()).toEqual({ text: '' });
+  });
+
+  it('rejects a bad type, an empty file and an oversized file', async () => {
+    const { post } = setup('x');
+    expect((await post(formWith(clip(10, 'video/mp4')), path)).status).toBe(400);
+    expect((await post(formWith(clip(0)), path)).status).toBe(400);
+    expect((await post(formWith(clip(MAX_IMPORT_AUDIO_BYTES + 1)), path)).status).toBe(400);
+  });
+
+  it('answers 502 when transcription fails', async () => {
+    const { post } = setup(new ChefError('whisper down'));
+    expect((await post(formWith(clip()), path)).status).toBe(502);
   });
 });

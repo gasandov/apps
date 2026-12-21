@@ -38,6 +38,12 @@
       ],
       "expo-sqlite",
       [
+        "expo-audio",
+        {
+          "microphonePermission": "Recetas necesita el micrófono para que puedas dictar tus recetas."
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "Recetas necesita acceso a tus fotos para que puedas agregar una foto a cada receta.",

@@ -30,8 +30,13 @@ export function isDeviceId(value: string | undefined): value is string {
 /**
  * Guard for every AI route: valid device ID, passing Turnstile check, then the per-device daily limit.
  * Replies 400 (bad ID), 403 (bot check failed) or 429 (limit reached); the app shows the Spanish text.
+ * With `count: false` the device is still checked, but the call is not counted against the limit.
  */
-export function guestGuard(feature: AiFeature, fetcher: typeof fetch = fetch) {
+export function guestGuard(
+  feature: AiFeature,
+  fetcher: typeof fetch = fetch,
+  { count = true }: Readonly<{ count?: boolean }> = {},
+) {
   return createMiddleware<{ Bindings: GuardBindings }>(async (c, next) => {
     const deviceId = c.req.header(DEVICE_ID_HEADER);
     if (!deviceId || !UUID.test(deviceId)) {
@@ -43,6 +48,9 @@ export function guestGuard(feature: AiFeature, fetcher: typeof fetch = fetch) {
     if (!token || !(await verifyTurnstile(token, c.env.TURNSTILE_SECRET, ip, fetcher))) {
       return c.json({ error: 'bot_check_failed' }, 403);
     }
+
+    // Checks that do not use up the limit (e.g. transcription only) stop after the bot check.
+    if (!count) return next();
 
     const limit = parseLimit(
       feature === 'chef' ? c.env.CHEF_DAILY_LIMIT : c.env.IMPORT_DAILY_LIMIT,

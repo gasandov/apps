@@ -3,6 +3,7 @@ import {
   parseCookReply,
   parseImportResult,
   parseMenuReply,
+  parseTranscript,
   parseUsage,
 } from './parse-reply';
 import type {
@@ -49,6 +50,8 @@ export type ChefClient = Readonly<{
   importImage: (url: string, image: Blob, name: string) => Promise<ImportResult>;
   /** Turns a saved video (and its optional caption) into a recipe draft. */
   importVideo: (url: string, video: Blob, name: string, caption: string) => Promise<ImportResult>;
+  /** Turns a dictation recording into text only (Whisper). Does not use up an import; the draft step does. */
+  transcribeAudio: (audio: Blob, name: string) => Promise<string>;
   usage: () => Promise<Usage>;
 }>;
 
@@ -172,6 +175,13 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
       form.append('video', video, name);
       if (caption !== '') form.append('caption', caption);
       return readImport(await postBody('/import/video', form));
+    },
+    async transcribeAudio(audio, name) {
+      const form = new FormData();
+      form.append('audio', audio, name);
+      const text = parseTranscript(await readJson(await postBody('/import/transcribe', form)));
+      if (text === undefined) throw new ChefApiError('unavailable');
+      return text;
     },
     async usage() {
       const res = await send('/chef/usage', { headers: { 'X-Device-Id': getDeviceId() } });
