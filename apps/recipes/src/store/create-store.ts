@@ -1,7 +1,7 @@
 import { createMergeableStore, type MergeableStore } from 'tinybase/with-schemas';
 
 import { MEALS } from '@/lib/menu';
-import { UNIT_CODES } from '@apps/shared';
+import { SOURCE_TYPES, UNIT_CODES } from '@apps/shared';
 
 /**
  * Creates the app's on-device store with its schema.
@@ -26,7 +26,7 @@ export function createAppStore() {
         cookMinutes: { type: 'number', allowNull: true, default: null },
         photoUri: { type: 'string', default: '' },
         sourceUrl: { type: 'string', default: '' },
-        sourceType: { enum: ['manual', 'instagram', 'facebook'], default: 'manual' },
+        sourceType: { enum: [...SOURCE_TYPES], default: 'manual' },
         createdAt: { type: 'number', default: 0 },
         updatedAt: { type: 'number', default: 0 },
       },
