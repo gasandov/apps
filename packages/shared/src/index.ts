@@ -1,2 +1,2 @@
-export { UNIT_CODES, type UnitCode, isUnitCode } from './units';
+export { UNIT_CODES, type UnitCode, isUnitCode, unitCodeFromText } from './units';
 export * from './import';

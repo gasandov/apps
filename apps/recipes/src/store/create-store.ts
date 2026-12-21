@@ -18,6 +18,7 @@ export function createAppStore() {
       recipes: {
         title: { type: 'string', default: '' },
         description: { type: 'string', default: '' },
+        notes: { type: 'string', default: '' },
         cuisine: { type: 'string', default: '' },
         course: { type: 'string', default: '' },
         baseServings: { type: 'number', default: 4 },

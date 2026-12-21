@@ -21,6 +21,7 @@ describe('addRecipe and getRecipe', () => {
       id,
       title: 'Pasta con jitomate',
       description: '',
+      notes: '',
       cuisine: 'Italiana',
       course: '',
       baseServings: 4,

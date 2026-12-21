@@ -56,6 +56,7 @@ describe('parseDraft', () => {
       input: {
         title: 'Sopa de fideo',
         description: '',
+        notes: '',
         cuisine: 'Mexicana',
         course: '',
         baseServings: 4,
@@ -154,6 +155,7 @@ describe('draftFromRecipe', () => {
   const recipe: Recipe = {
     id: 'r1',
     title: 'Arroz rojo',
+    notes: 'Sirve caliente.',
     description: 'Clásico',
     cuisine: 'Mexicana',
     course: 'Guarnición',
@@ -176,6 +178,7 @@ describe('draftFromRecipe', () => {
     expect(draftFromRecipe(recipe)).toEqual({
       title: 'Arroz rojo',
       description: 'Clásico',
+      notes: 'Sirve caliente.',
       cuisine: 'Mexicana',
       course: 'Guarnición',
       baseServings: '4',

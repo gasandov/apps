@@ -30,3 +30,60 @@ export type UnitCode = (typeof UNIT_CODES)[number];
 export function isUnitCode(value: string): value is UnitCode {
   return UNIT_CODES.some((code) => code === value);
 }
+
+/** Spanish and English spellings a model or a post may use instead of the code. */
+const UNIT_ALIASES: Readonly<Record<string, UnitCode>> = {
+  gr: 'g',
+  gramo: 'g',
+  gramos: 'g',
+  kilo: 'kg',
+  kilos: 'kg',
+  kilogramo: 'kg',
+  kilogramos: 'kg',
+  mililitro: 'ml',
+  mililitros: 'ml',
+  litro: 'l',
+  litros: 'l',
+  lt: 'l',
+  taza: 'cup',
+  tazas: 'cup',
+  cups: 'cup',
+  cda: 'tbsp',
+  cdas: 'tbsp',
+  cucharada: 'tbsp',
+  cucharadas: 'tbsp',
+  tbsps: 'tbsp',
+  cdita: 'tsp',
+  cditas: 'tsp',
+  cucharadita: 'tsp',
+  cucharaditas: 'tsp',
+  tsps: 'tsp',
+  pieza: 'piece',
+  piezas: 'piece',
+  pieces: 'piece',
+  diente: 'clove',
+  dientes: 'clove',
+  cloves: 'clove',
+  barra: 'stick',
+  barras: 'stick',
+  rajas: 'stick',
+  raja: 'stick',
+  sticks: 'stick',
+  rebanada: 'slice',
+  rebanadas: 'slice',
+  rodaja: 'slice',
+  rodajas: 'slice',
+  slices: 'slice',
+  lata: 'can',
+  latas: 'can',
+  cans: 'can',
+  pizca: 'pinch',
+  pizcas: 'pinch',
+};
+
+/** The unit code for a code or a known spelling ("tazas", "cdita"), or null. */
+export function unitCodeFromText(value: string): UnitCode | null {
+  const text = value.trim().toLowerCase().replace(/\.$/, '');
+  if (isUnitCode(text)) return text;
+  return UNIT_ALIASES[text] ?? null;
+}

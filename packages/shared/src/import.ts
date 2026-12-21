@@ -16,6 +16,8 @@ export interface RecipeImportDraft {
   readonly cookMinutes: number | null;
   readonly ingredients: readonly DraftIngredient[];
   readonly steps: readonly string[];
+  /** Tips and remarks from the post that are not steps. */
+  readonly notes: string;
 }
 
 export const MISSING_FIELDS = ['title', 'servings', 'ingredients', 'steps'] as const;

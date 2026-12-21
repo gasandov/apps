@@ -273,6 +273,15 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
             <ButtonText>{form.addStep}</ButtonText>
           </Button>
         </VStack>
+
+        <VStack space="md" className="gap-4 rounded-xl border border-border bg-card p-4">
+          <FormField
+            label={form.notes}
+            value={draft.notes}
+            multiline
+            onChangeText={(notes) => update({ notes })}
+          />
+        </VStack>
       </ScrollView>
       {/* Fixed, so saving is always one tap away however long the recipe is. */}
       <VStack

@@ -25,6 +25,7 @@ export type IngredientDraft = Readonly<{
 export type RecipeDraft = Readonly<{
   title: string;
   description: string;
+  notes: string;
   cuisine: string;
   course: string;
   baseServings: string;
@@ -60,6 +61,7 @@ export function emptyDraft(): RecipeDraft {
   return {
     title: '',
     description: '',
+    notes: '',
     cuisine: '',
     course: '',
     baseServings: '4',
@@ -93,6 +95,7 @@ export function draftFromRecipe(recipe: Recipe): RecipeDraft {
   return {
     title: recipe.title,
     description: recipe.description,
+    notes: recipe.notes,
     cuisine: recipe.cuisine,
     course: recipe.course,
     baseServings: String(recipe.baseServings),
@@ -209,6 +212,7 @@ export function parseDraft(draft: RecipeDraft): ParseResult {
     input: {
       title: draft.title.trim(),
       description: draft.description.trim(),
+      notes: draft.notes.trim(),
       cuisine: draft.cuisine.trim(),
       course: draft.course.trim(),
       baseServings,

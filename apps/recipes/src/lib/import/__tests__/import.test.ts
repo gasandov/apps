@@ -15,6 +15,7 @@ const DRAFT: RecipeImportDraft = {
     { quantity: null, unit: null, name: 'sal', note: 'al gusto' },
   ],
   steps: ['Cocer'],
+  notes: 'Sirve con limón.',
 };
 
 describe('recipeDraftFromImport', () => {

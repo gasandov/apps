@@ -56,6 +56,13 @@ describe('parseImportReply', () => {
     expect(reply?.missing).toEqual(['servings', 'steps']);
   });
 
+  it('keeps the post tips in notes', () => {
+    expect(parseImportReply({ ...full, notes: ' Usa leche evaporada. ' })?.draft?.notes).toBe(
+      'Usa leche evaporada.',
+    );
+    expect(parseImportReply(full)?.draft?.notes).toBe('');
+  });
+
   it('flags a missing title', () => {
     expect(parseImportReply({ ...full, title: ' ' })?.missing).toEqual(['title']);
   });
@@ -66,11 +73,25 @@ describe('parseImportReply', () => {
       ingredients: [{ quantity: 1, unit: 'manojo', name: 'cilantro' }],
     });
     expect(reply?.draft?.ingredients[0]).toEqual({
-      quantity: null,
+      quantity: 1,
       unit: null,
       name: 'cilantro',
       note: 'manojo',
     });
+  });
+
+  it('maps Spanish unit words to codes and keeps the quantity', () => {
+    const reply = parseImportReply({
+      ...full,
+      ingredients: [
+        { quantity: 4.5, unit: 'tazas', name: 'leche' },
+        { quantity: 0.75, unit: 'cdita', name: 'vainilla' },
+      ],
+    });
+    expect(reply?.draft?.ingredients).toEqual([
+      { quantity: 4.5, unit: 'cup', name: 'leche', note: '' },
+      { quantity: 0.75, unit: 'tsp', name: 'vainilla', note: '' },
+    ]);
   });
 
   it('drops invalid numbers and blank lines', () => {
