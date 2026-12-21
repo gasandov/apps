@@ -1,5 +1,6 @@
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { useRouter } from 'expo-router';
+import { cleanPostUrl } from '@apps/shared';
 import { useState } from 'react';
 import { ScrollView } from 'react-native';
 
@@ -127,6 +128,17 @@ export default function ImportRecipeScreen() {
         <Text className="text-destructive" role="alert">
           {error ? strings.errors[error] : strings.pickFailed}
         </Text>
+      ) : null}
+
+      {error === 'nothing_found' ? (
+        <Button
+          variant="outline"
+          onPress={() =>
+            router.replace({ pathname: '/recipes/new', params: { url: cleanPostUrl(url) ?? '' } })
+          }
+        >
+          <ButtonText>{strings.manualEntry}</ButtonText>
+        </Button>
       ) : null}
 
       <Button

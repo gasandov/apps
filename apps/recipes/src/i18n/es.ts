@@ -186,6 +186,7 @@ export const es = {
     pickFailed: 'No se pudo abrir el archivo. Inténtalo de nuevo.',
     limits: { image: 'JPG, PNG o WebP, hasta 5 MB.', video: 'MP4, MOV o WebM, hasta 25 MB.' },
     submit: 'Importar',
+    manualEntry: 'Captura la receta manualmente',
     working: 'Leyendo la receta…',
     errors: {
       bad_link: 'Escribe un enlace válido que empiece con http:// o https://.',
