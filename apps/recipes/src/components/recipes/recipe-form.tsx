@@ -22,10 +22,14 @@ import {
   type DraftErrors,
   type RecipeDraft,
 } from '@/lib/recipe-draft';
+import { fieldsToReview } from '@/lib/import/review';
+import type { MissingField } from '@apps/shared';
 import type { RecipeInput } from '@/store/recipes';
 
 type RecipeFormProps = Readonly<{
   initialDraft: RecipeDraft;
+  /** Set for an imported draft: what the import did not find. Shows the review banner. */
+  review?: readonly MissingField[];
   onSave: (input: RecipeInput) => void;
   onCancel: () => void;
 }>;
@@ -50,7 +54,7 @@ function useRowKeys(initialCount: number) {
  * The Nueva receta / Editar receta form. Errors appear after the first try
  * to save, then update as the user types.
  */
-export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) {
+export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFormProps) {
   const [draft, setDraft] = useState(initialDraft);
   const [triedToSave, setTriedToSave] = useState(false);
   const [photoError, setPhotoError] = useState<string | undefined>();
@@ -60,6 +64,9 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
   const ingredientKeys = useRowKeys(initialDraft.ingredients.length);
   const stepKeys = useRowKeys(initialDraft.steps.length);
   const form = es.recipeForm;
+  const toReview = review ? fieldsToReview(draft, initialDraft, review) : [];
+  const flag = (...fields: MissingField[]) =>
+    fields.some((field) => toReview.includes(field)) ? 'border-highlight' : 'border-border';
   const scrollView = useRef<ScrollViewInstance>(null);
   const insets = useSafeAreaInsets();
 
@@ -136,6 +143,17 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
         contentContainerClassName="mx-auto w-full max-w-3xl gap-4 p-4"
         keyboardShouldPersistTaps="handled"
       >
+        {review ? (
+          <VStack space="xs" className="rounded-xl border border-highlight bg-card p-4">
+            <Heading size="lg">{es.importReview.title}</Heading>
+            <Text size="sm">
+              {toReview.length > 0
+                ? es.importReview.missing(toReview.map((field) => es.importReview.fields[field]))
+                : es.importReview.intro}
+            </Text>
+          </VStack>
+        ) : null}
+
         <PhotoPicker
           uri={draft.photoUri}
           onChange={(photoUri) => {
@@ -145,7 +163,10 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
           }}
         />
 
-        <VStack space="md" className="gap-4 rounded-xl border border-border bg-card p-4">
+        <VStack
+          space="md"
+          className={`gap-4 rounded-xl border bg-card p-4 ${flag('title', 'servings')}`}
+        >
           <Heading size="lg">{form.details}</Heading>
           <FormField
             label={form.title}
@@ -213,7 +234,7 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
           />
         </VStack>
 
-        <VStack space="md" className="gap-4 rounded-xl border border-border bg-card p-4">
+        <VStack space="md" className={`gap-4 rounded-xl border bg-card p-4 ${flag('ingredients')}`}>
           <Heading size="lg">{form.ingredients}</Heading>
           {draft.ingredients.map((row, index) => (
             <IngredientRow
@@ -242,7 +263,7 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
           </Button>
         </VStack>
 
-        <VStack space="md" className="gap-4 rounded-xl border border-border bg-card p-4">
+        <VStack space="md" className={`gap-4 rounded-xl border bg-card p-4 ${flag('steps')}`}>
           <Heading size="lg">{form.steps}</Heading>
           {draft.steps.map((step, index) => (
             <HStack key={stepKeys.keys[index]} space="sm" className="items-end">
@@ -292,7 +313,7 @@ export function RecipeForm({ initialDraft, onSave, onCancel }: RecipeFormProps) 
         <FieldError message={showErrors ? form.fixErrors : photoError} />
         <HStack space="md">
           <Button variant="outline" className="min-h-12" isDisabled={saving} onPress={cancel}>
-            <ButtonText>{form.cancel}</ButtonText>
+            <ButtonText>{review ? es.importReview.discard : form.cancel}</ButtonText>
           </Button>
           <Button className="min-h-12 flex-1" isDisabled={saving} onPress={() => void save()}>
             <ButtonText>{saving ? form.saving : form.save}</ButtonText>
