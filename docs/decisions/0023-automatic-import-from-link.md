@@ -21,8 +21,12 @@
 - **Scope:** public posts only. No logins, no accounts, no getting around blocks. If a step finds nothing, the existing manual fallback applies.
 - 0007 stays in force for everything else; this adds an automatic path next to text, screenshot and video.
 
+## Limits (owner, 2026-12-22)
+- Share the guest guard's 3 imports per device per day.
+- Pause automatic import for everyone once **$1 of Apify usage** is spent in a month (about 50 Facebook imports), then offer manual entry. The amount is one Worker setting (`AUTO_IMPORT_MONTHLY_BUDGET_USD`, default 1) so it is easy to change.
+- The old 4,000-record pause was a Bright Data figure and no longer applies.
+
 ## Still open (ask the owner before building)
-- **Limits (awaiting owner's OK):** share the guest guard's 3 imports per device per day, and pause automatic import for everyone once about $4 of Apify's $5 monthly usage is spent (about 200 imports), then offer manual entry. The old pause at 4,000 records was a Bright Data figure and no longer applies.
 - Instagram support: one public reel works with Apify (see Context); confirm it is in scope for step 1, and test private posts, non-reel posts and a caption with a recipe.
 
 ## Consequences
