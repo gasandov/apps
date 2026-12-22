@@ -149,6 +149,26 @@ export function removeDish(store: AppStore, id: string): boolean {
   return true;
 }
 
+/** Removes every dish and «Comemos fuera» mark of a week. Returns how many dishes were removed. */
+export function clearWeek(store: AppStore, weekStart: string): number {
+  const menuId = menuIdForWeek(weekStart);
+  let removed = 0;
+  store.transaction(() => {
+    for (const id of store.getRowIds('menuItems')) {
+      if (store.getCell('menuItems', id, 'menuId') === menuId) {
+        store.delRow('menuItems', id);
+        removed++;
+      }
+    }
+    for (const id of store.getRowIds('mealsOut')) {
+      if (store.getCell('mealsOut', id, 'menuId') === menuId) {
+        store.delRow('mealsOut', id);
+      }
+    }
+  });
+  return removed;
+}
+
 type AppTables = AppSchemas[0];
 
 /** The tables a week's dishes are read from, as `useTable` returns them. */

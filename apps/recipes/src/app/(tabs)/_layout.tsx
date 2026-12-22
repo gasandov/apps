@@ -18,10 +18,10 @@ function tabIcon(name: IconName) {
   };
 }
 
-const TABS: readonly { name: string; title: string; icon: IconName }[] = [
+const TABS: readonly { name: string; title: string; icon: IconName; hidden?: boolean }[] = [
   { name: 'index', title: es.tabs.recipes, icon: 'book-open' },
   { name: 'menu', title: es.tabs.menu, icon: 'calendar-days' },
-  { name: 'chef', title: es.tabs.chef, icon: 'kitchen-set' },
+  { name: 'chef', title: es.tabs.chef, icon: 'kitchen-set', hidden: true },
   { name: 'grocery-list', title: es.tabs.groceryList, icon: 'cart-shopping' },
   { name: 'settings', title: es.tabs.settings, icon: 'gear' },
 ];
@@ -41,7 +41,12 @@ export default function TabsLayout() {
         <Tabs.Screen
           key={tab.name}
           name={tab.name}
-          options={{ title: tab.title, tabBarIcon: tabIcon(tab.icon) }}
+          options={{
+            title: tab.title,
+            tabBarIcon: tabIcon(tab.icon),
+            // `href: null` keeps the route (and its deep link) but drops it from the tab bar.
+            ...(tab.hidden ? { href: null } : {}),
+          }}
         />
       ))}
     </Tabs>

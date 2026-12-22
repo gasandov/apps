@@ -2,7 +2,8 @@ import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, ButtonText } from '@/components/ui/button';
+import { Icon } from '@/components/icon';
+import { HeaderIconButton } from '@/components/navigation/header-icon-button';
 import { RecipeForm } from '@/components/recipes/recipe-form';
 import { useGoBack } from '@/hooks/use-go-back';
 import { es } from '@/i18n/es';
@@ -25,11 +26,16 @@ export default function NewRecipeScreen() {
   return (
     <View className="flex-1 bg-background">
       {imported || url ? null : (
-        <View className="w-full max-w-2xl self-center px-4 pt-3">
+        <View className="w-full max-w-2xl flex-row justify-end gap-3 self-center px-4 pt-3">
           <Link href="/recipes/import" replace asChild>
-            <Button variant="outline">
-              <ButtonText>{es.importRecipe.open}</ButtonText>
-            </Button>
+            <HeaderIconButton label={es.importRecipe.open}>
+              <Icon name="file-import" size={20} colorClassName="accent-foreground" />
+            </HeaderIconButton>
+          </Link>
+          <Link href="/recipes/dictate" replace asChild>
+            <HeaderIconButton label={es.dictate.open}>
+              <Icon name="microphone" size={20} colorClassName="accent-foreground" />
+            </HeaderIconButton>
           </Link>
         </View>
       )}

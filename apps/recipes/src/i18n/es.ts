@@ -4,6 +4,9 @@
  */
 export const es = {
   appName: 'Recetas',
+  navigation: {
+    back: 'Regresar',
+  },
   loading: 'Cargando…',
   tabs: {
     recipes: 'Recetas',
@@ -175,7 +178,11 @@ export const es = {
       'Comparte el texto de la publicación de Instagram o Facebook, una captura o un video guardado; el enlace es opcional. Armamos un borrador que podrás revisar antes de guardar.',
     linkLabel: 'Enlace de la publicación (opcional)',
     linkPlaceholder: 'https://www.instagram.com/…',
-    sources: { text: 'Texto', image: 'Captura', video: 'Video' },
+    sources: { link: 'Enlace', text: 'Texto', image: 'Captura', video: 'Video' },
+    linkRequiredLabel: 'Enlace de la publicación',
+    linkHint:
+      'Pega el enlace de una publicación pública de Instagram o Facebook y buscamos la receta en la descripción, el audio del video y los primeros comentarios. Tarda unos segundos.',
+    linkWorking: 'Buscando la receta… puede tardar unos segundos.',
     textLabel: 'Texto de la publicación',
     textPlaceholder: 'Pega aquí la descripción o los comentarios con la receta',
     captionLabel: 'Texto de la publicación (opcional)',
@@ -199,6 +206,41 @@ export const es = {
       type: 'Ese tipo de archivo no se puede importar.',
       too_big: 'El archivo es demasiado grande.',
       nothing_found: 'No encontramos una receta en ese contenido.',
+      paused:
+        'La importación automática está en pausa por este mes. Puedes pegar el texto o capturar la receta manualmente.',
+      post_not_found:
+        'No encontramos esa publicación. Revisa que sea pública y que el enlace esté completo.',
+      unsupported_link:
+        'Por ahora solo podemos leer enlaces de publicaciones de Instagram y Facebook.',
+    },
+  },
+  dictate: {
+    title: 'Dictar receta',
+    open: 'Dictar receta',
+    intro:
+      'Cuéntanos la receta en voz alta: el nombre, los ingredientes y los pasos. Armamos un borrador que podrás revisar antes de guardar.',
+    start: 'Empezar a dictar',
+    stop: 'Terminar',
+    recording: 'Escuchando…',
+    limit: 'Puedes dictar hasta 5 minutos.',
+    working: 'Armando tu receta…',
+    liveLabel: 'Lo que llevamos escuchado',
+    timer: (seconds: number) =>
+      `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    typeIt: 'Escribirla yo',
+    deniedTitle: 'Necesitamos el micrófono',
+    deniedBody:
+      'Sin acceso al micrófono no podemos escuchar tu receta. Puedes permitirlo en los ajustes de tu dispositivo o escribirla tú.',
+    errors: {
+      'permission-denied': 'No tenemos permiso para usar el micrófono.',
+      'transcription-failed': 'No pudimos entender el audio. Inténtalo de nuevo.',
+      nothing_found: 'No escuchamos una receta. Inténtalo de nuevo o escríbela tú.',
+      offline: 'No hay conexión. Revisa tu internet e inténtalo de nuevo.',
+      daily_limit: 'Ya usaste tus importaciones de hoy. Mañana podrás dictar de nuevo.',
+      bot_check: 'No pudimos comprobar que eres una persona. Inténtalo de nuevo.',
+      no_match: 'No encontramos una receta en lo que dijiste.',
+      unavailable: 'No se pudo armar la receta por ahora. Inténtalo más tarde.',
+      invalid: 'No se pudo enviar el audio. Inténtalo de nuevo.',
     },
   },
   recipeActions: {
@@ -243,6 +285,12 @@ export const es = {
     meals: { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' },
     generateWithChef: 'Generar con CHEF',
     generateRandom: 'Generar al azar',
+    clear: 'Vaciar menú',
+    clearTitle: '¿Vaciar el menú de esta semana?',
+    clearMessage:
+      'Se quitarán todos los platillos y las marcas de «Comemos fuera» de esta semana. Tus recetas no se borran.',
+    clearConfirm: 'Vaciar',
+    cancel: 'Cancelar',
     courses: {
       starter: 'Entrada',
       soup: 'Sopa',
@@ -308,7 +356,6 @@ export const es = {
   groceryList: {
     title: 'Lista de compras',
     empty: 'Tu lista se arma sola con los platillos del menú de la semana.',
-    goToMenu: 'Ir al menú',
     remaining: (count: number) =>
       count === 1 ? 'Te falta 1 artículo' : `Te faltan ${count} artículos`,
     allBought: 'Ya tienes todo lo de la semana.',
@@ -426,7 +473,7 @@ export const es = {
       replaceWeek: 'Reemplazar la semana',
       fillGaps: 'Solo llenar los huecos',
       weekHasDishes: 'Esta semana ya tiene platillos. ¿Qué hacemos con ellos?',
-      back: 'Volver',
+      back: 'Regresar',
       discard: 'Descartar',
       nothingToFill: 'No hay huecos libres donde CHEF pueda agregar platillos.',
     },

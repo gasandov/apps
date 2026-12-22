@@ -26,6 +26,10 @@ export function TabBar({
     >
       {state.routes.map((route, index) => {
         const { options } = descriptors[route.key];
+        // expo-router adds `href` to the options; `null` means the tab is hidden.
+        if ('href' in options && options.href === null) {
+          return null;
+        }
         const focused = state.index === index;
         const label = options.title ?? route.name;
 

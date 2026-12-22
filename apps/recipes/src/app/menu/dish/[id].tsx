@@ -64,7 +64,6 @@ export default function DishScreen() {
       key={shown.dish.id}
       dish={shown.dish}
       weekStart={shown.weekStart}
-      onCancel={goBack}
       onSave={(placement) => leave(() => updateDish(store, id, placement))}
       onRemove={() => leave(() => removeDish(store, id))}
     />
@@ -74,12 +73,11 @@ export default function DishScreen() {
 type DishEditorProps = Readonly<{
   dish: MenuDish;
   weekStart: string;
-  onCancel: () => void;
   onSave: (placement: DishPlacement) => void;
   onRemove: () => void;
 }>;
 
-function DishEditor({ dish, weekStart, onCancel, onSave, onRemove }: DishEditorProps) {
+function DishEditor({ dish, weekStart, onSave, onRemove }: DishEditorProps) {
   const showBreakfast = useValue('showBreakfast');
   const showDinner = useValue('showDinner');
   const [placement, setPlacement] = useState<DishPlacement>({
@@ -132,9 +130,6 @@ function DishEditor({ dish, weekStart, onCancel, onSave, onRemove }: DishEditorP
       <VStack space="md">
         <Button className="min-h-11" onPress={() => onSave(placement)}>
           <ButtonText>{strings.save}</ButtonText>
-        </Button>
-        <Button variant="outline" className="min-h-11" onPress={onCancel}>
-          <ButtonText>{strings.cancel}</ButtonText>
         </Button>
         <Button variant="outline" className="min-h-11" onPress={() => setConfirmingRemove(true)}>
           <ButtonText className="text-destructive">{strings.remove}</ButtonText>
