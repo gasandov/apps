@@ -27,7 +27,7 @@
 - The old 4,000-record pause was a Bright Data figure and no longer applies.
 
 ## Still open (ask the owner before building)
-- Instagram support: one public reel works with Apify (see Context); confirm it is in scope for step 1, and test private posts, non-reel posts and a caption with a recipe.
+- Instagram support: built in A5 with the post scraper only. Tested: reels, a carousel post and a missing post. Not tested: a private post (no link to try) and a caption holding a full recipe.
 
 ## Consequences
 - Apify sees the links users import, and its API key lives only as a Worker secret.

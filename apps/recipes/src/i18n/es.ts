@@ -181,7 +181,7 @@ export const es = {
     sources: { link: 'Enlace', text: 'Texto', image: 'Captura', video: 'Video' },
     linkRequiredLabel: 'Enlace de la publicación',
     linkHint:
-      'Pega el enlace de una publicación pública de Facebook y buscamos la receta en la descripción, el audio del video y los primeros comentarios. Tarda unos segundos.',
+      'Pega el enlace de una publicación pública de Instagram o Facebook y buscamos la receta en la descripción, el audio del video y los primeros comentarios. Tarda unos segundos.',
     linkWorking: 'Buscando la receta… puede tardar unos segundos.',
     textLabel: 'Texto de la publicación',
     textPlaceholder: 'Pega aquí la descripción o los comentarios con la receta',
@@ -210,7 +210,8 @@ export const es = {
         'La importación automática está en pausa por este mes. Puedes pegar el texto o capturar la receta manualmente.',
       post_not_found:
         'No encontramos esa publicación. Revisa que sea pública y que el enlace esté completo.',
-      unsupported_link: 'Por ahora solo podemos leer enlaces de publicaciones de Facebook.',
+      unsupported_link:
+        'Por ahora solo podemos leer enlaces de publicaciones de Instagram y Facebook.',
     },
   },
   dictate: {
