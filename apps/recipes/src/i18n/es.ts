@@ -4,6 +4,9 @@
  */
 export const es = {
   appName: 'Recetas',
+  navigation: {
+    back: 'Volver',
+  },
   loading: 'Cargando…',
   tabs: {
     recipes: 'Recetas',

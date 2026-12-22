@@ -11,6 +11,7 @@ type SolidGlyph =
   | 'cart-shopping'
   | 'chevron-left'
   | 'chevron-right'
+  | 'file-import'
   | 'gear'
   | 'kitchen-set'
   | 'paper-plane'
