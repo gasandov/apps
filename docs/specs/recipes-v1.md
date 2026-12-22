@@ -150,5 +150,15 @@ Each task is one PR, in order. Rules: the **Voice dictation** rule above and [00
 - [x] **V5. Recorder and Whisper upload.** The adapter that records up to 5 minutes (stops by itself at the limit) and uploads the recording for Whisper. *Decided (owner, 2026-12-21):* the recording is kept while on-device dictation runs, so a failure falls back to Whisper without asking the user to repeat. *Decided (owner, 2026-12-21):* the Whisper path calls a new transcript-only endpoint `POST /import/transcribe` (reply `{ text }`), then the app sends the text to `/import/text`; transcribe is bot-checked but not counted, so one dictation uses one import. *Decided (owner, 2026-12-21):* recording with `expo-audio` (part of Expo). *Manual check:* record, stop, upload, error and limit-reached states.
 - [x] **V6. Dictar receta screen.** Entry from "Nueva receta" and the recipe list next to "Importar receta". Microphone permission request, plus a plain explanation and "Escribirla yo" when it is denied; big record button, timer, live text when on-device, progress while the draft is made. Errors: limit reached, CHEF unavailable, nothing found (goes to the manual fallback, task 6). On success it hands the draft to the review screen with `source_type` `voice` and the fields the user did not mention highlighted. *Manual check:* permission denied, 5-minute stop, silence, offline.
 
+### Milestone 4, third part: automatic import from a link
+Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Public posts only; order caption, then audio, then 5 comments; background job with a notification when ready. Tasks are planned once the owner settles the open points in 0023.
+
+- [ ] **A1. Fetch the post.** API module that gets caption and video link from a post URL through the provider, behind a small interface so the provider can change.
+- [ ] **A2. Pipeline.** Caption, then audio (download, Whisper), then 5 comments, stopping at the first that yields a recipe; reuses the draft step and reply of `/import/text`.
+- [ ] **A3. Background job.** Start, status and result endpoints; limits and cost cap.
+- [ ] **A4. In-app notice.** Working state, "listo" notice and a badge on the recipe list.
+- [ ] **A5. Push notifications.** Expo push when the job finishes (development build).
+- [ ] **A6. Instagram.** After testing it.
+
 ### Milestone 7: Google Play (later)
 Publish the Android app: EAS build and submit, Google Play developer account (one-time US$25), closed test first. Planned when the owner decides to start.
