@@ -4,6 +4,9 @@
  */
 export const es = {
   appName: 'Recetas',
+  navigation: {
+    back: 'Regresar',
+  },
   loading: 'Cargando…',
   tabs: {
     recipes: 'Recetas',
@@ -460,7 +463,7 @@ export const es = {
       replaceWeek: 'Reemplazar la semana',
       fillGaps: 'Solo llenar los huecos',
       weekHasDishes: 'Esta semana ya tiene platillos. ¿Qué hacemos con ellos?',
-      back: 'Volver',
+      back: 'Regresar',
       discard: 'Descartar',
       nothingToFill: 'No hay huecos libres donde CHEF pueda agregar platillos.',
     },

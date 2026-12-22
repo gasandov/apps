@@ -8,7 +8,8 @@ import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
 import { Icon } from '@/components/icon';
-import { Button, ButtonText } from '@/components/ui/button';
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { HeaderIconButton } from '@/components/navigation/header-icon-button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
@@ -77,23 +78,28 @@ function RecipeDetail({
         options={{
           title: recipe.title,
           headerRight: () => (
-            <HStack space="sm" className="items-center web:pr-4">
+            <HStack space="sm" className="items-center">
               <Link href={{ pathname: '/recipes/edit/[id]', params: { id: recipe.id } }} asChild>
-                <Button
-                  variant="outline"
-                  className="h-11 w-11 rounded-full p-0"
-                  accessibilityLabel={actions.editLabel(recipe.title)}
-                >
+                <HeaderIconButton label={actions.editLabel(recipe.title)}>
                   <Icon name="pen-to-square" outline size={20} colorClassName="accent-foreground" />
-                </Button>
+                </HeaderIconButton>
               </Link>
+              <HeaderIconButton label={es.chef.recipeChat.open} onPress={() => setAskingChef(true)}>
+                <Icon name="kitchen-set" size={20} colorClassName="accent-foreground" />
+              </HeaderIconButton>
               <FavoriteButton recipeId={recipe.id} />
+              <HeaderIconButton
+                label={actions.deleteLabel(recipe.title)}
+                onPress={() => setConfirmingDelete(true)}
+              >
+                <Icon name="trash-can" outline size={20} colorClassName="accent-destructive" />
+              </HeaderIconButton>
             </HStack>
           ),
         }}
       />
       <RecipePhoto uri={recipe.photoUri} label={es.recipeDetail.photo(recipe.title)} />
-      <VStack space="lg" className="mx-auto w-full max-w-3xl p-5">
+      <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} p-5`}>
         <VStack space="sm">
           <Heading size="2xl">{recipe.title}</Heading>
           {recipe.description === '' ? null : (
@@ -180,21 +186,6 @@ function RecipeDetail({
             <Text className="leading-6">{recipe.notes}</Text>
           </VStack>
         )}
-
-        <Button variant="outline" className="mt-4 min-h-11" onPress={() => setAskingChef(true)}>
-          <Icon name="kitchen-set" size={18} colorClassName="accent-foreground" />
-          <ButtonText>{es.chef.recipeChat.open}</ButtonText>
-        </Button>
-
-        <Button
-          variant="outline"
-          className="min-h-11 self-end"
-          accessibilityLabel={actions.deleteLabel(recipe.title)}
-          onPress={() => setConfirmingDelete(true)}
-        >
-          <Icon name="trash-can" outline size={18} colorClassName="accent-destructive" />
-          <ButtonText className="text-destructive">{actions.delete}</ButtonText>
-        </Button>
       </VStack>
       <RecipeChatSheet
         visible={askingChef}

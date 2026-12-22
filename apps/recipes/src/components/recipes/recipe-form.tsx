@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { IngredientRow } from '@/components/recipes/ingredient-row';
 import { PhotoPicker } from '@/components/recipes/photo-picker';
@@ -140,7 +141,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
       <ScrollView
         ref={scrollView}
         className="flex-1"
-        contentContainerClassName="mx-auto w-full max-w-3xl gap-4 p-4"
+        contentContainerClassName={`mx-auto w-full ${PAGE_WIDTH_CLASS} gap-4 p-4`}
         keyboardShouldPersistTaps="handled"
       >
         {review ? (

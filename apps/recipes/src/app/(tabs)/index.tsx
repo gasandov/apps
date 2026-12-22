@@ -202,8 +202,12 @@ export default function RecipesScreen() {
           style={GRID_CONTENT_STYLE}
         >
           <Link href="/recipes/import" asChild>
-            <Button variant="outline" className="min-h-14 rounded-xl bg-background px-5 shadow-lg">
-              <ButtonText>{es.importRecipe.open}</ButtonText>
+            <Button
+              variant="outline"
+              className="min-h-14 w-14 rounded-xl bg-background px-0 shadow-lg"
+              aria-label={es.importRecipe.open}
+            >
+              <Icon name="file-import" size={22} colorClassName="accent-foreground" />
             </Button>
           </Link>
           <Link href="/recipes/dictate" asChild>
@@ -216,9 +220,11 @@ export default function RecipesScreen() {
             </Button>
           </Link>
           <Link href="/recipes/new" asChild>
-            <Button className="min-h-14 rounded-xl px-5 shadow-lg">
+            <Button
+              className="min-h-14 w-14 rounded-xl px-0 shadow-lg"
+              aria-label={es.recipeActions.add}
+            >
               <Icon name="plus" size={22} colorClassName="accent-primary-foreground" />
-              <ButtonText>{es.recipeActions.add}</ButtonText>
             </Button>
           </Link>
         </View>

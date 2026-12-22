@@ -18,6 +18,7 @@ import { Uniwind, useCSSVariable, useUniwind } from 'uniwind';
 import { ICON_FONTS } from '@/components/icon';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { LoadingScreen } from '@/components/loading-screen';
+import { ScreenHeader } from '@/components/navigation/screen-header';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
@@ -66,17 +67,12 @@ function useNavigationTheme(): Theme {
 
 function AppNavigator() {
   const navigationTheme = useNavigationTheme();
-  const { colors } = navigationTheme;
   return (
     <ThemeProvider value={navigationTheme}>
       <Stack
         screenOptions={{
-          headerBackTitle: es.tabs.recipes,
-          // Theme colors and DM Sans for the native header (ADR 0016).
-          headerStyle: { backgroundColor: colors.background },
-          headerTintColor: colors.text,
-          headerTitleStyle: { fontFamily: 'DMSans_700Bold' },
-          headerShadowVisible: false,
+          // One header for every screen outside the tabs, as wide as the page content.
+          header: (props) => <ScreenHeader {...props} />,
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
@@ -86,14 +82,8 @@ function AppNavigator() {
         <Stack.Screen name="recipes/import" options={{ title: es.importRecipe.title }} />
         <Stack.Screen name="recipes/new" options={{ title: es.recipeForm.newTitle }} />
         <Stack.Screen name="recipes/edit/[id]" options={{ title: es.recipeForm.editTitle }} />
-        <Stack.Screen
-          name="menu/add"
-          options={{ title: es.dishForm.addTitle, headerBackTitle: es.tabs.menu }}
-        />
-        <Stack.Screen
-          name="menu/dish/[id]"
-          options={{ title: es.dishForm.editTitle, headerBackTitle: es.tabs.menu }}
-        />
+        <Stack.Screen name="menu/add" options={{ title: es.dishForm.addTitle }} />
+        <Stack.Screen name="menu/dish/[id]" options={{ title: es.dishForm.editTitle }} />
       </Stack>
     </ThemeProvider>
   );
