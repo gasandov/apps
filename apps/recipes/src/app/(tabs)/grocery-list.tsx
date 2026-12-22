@@ -1,4 +1,3 @@
-import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
@@ -88,14 +87,7 @@ export default function GroceryListScreen() {
           </VStack>
 
           {items.length === 0 ? (
-            <VStack space="sm" className="items-end">
-              <Text className="self-stretch text-muted-foreground">{strings.empty}</Text>
-              <Link href="/menu" asChild>
-                <Button variant="outline" className="min-h-11">
-                  <ButtonText>{strings.goToMenu}</ButtonText>
-                </Button>
-              </Link>
-            </VStack>
+            <Text className="text-muted-foreground">{strings.empty}</Text>
           ) : (
             <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
               <HStack space="md" className="flex-wrap items-center justify-between">

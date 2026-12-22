@@ -272,6 +272,12 @@ export const es = {
     meals: { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' },
     generateWithChef: 'Generar con CHEF',
     generateRandom: 'Generar al azar',
+    clear: 'Vaciar menú',
+    clearTitle: '¿Vaciar el menú de esta semana?',
+    clearMessage:
+      'Se quitarán todos los platillos y las marcas de «Comemos fuera» de esta semana. Tus recetas no se borran.',
+    clearConfirm: 'Vaciar',
+    cancel: 'Cancelar',
     courses: {
       starter: 'Entrada',
       soup: 'Sopa',
@@ -337,7 +343,6 @@ export const es = {
   groceryList: {
     title: 'Lista de compras',
     empty: 'Tu lista se arma sola con los platillos del menú de la semana.',
-    goToMenu: 'Ir al menú',
     remaining: (count: number) =>
       count === 1 ? 'Te falta 1 artículo' : `Te faltan ${count} artículos`,
     allBought: 'Ya tienes todo lo de la semana.',
