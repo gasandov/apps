@@ -1,6 +1,7 @@
 import { type ComponentRef, useMemo, useRef, useState } from 'react';
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { ChefMenuSheet } from '@/components/chef/chef-menu-sheet';
 import { RandomMenuSheet } from '@/components/menu/random-menu-sheet';
 import { DayCard } from '@/components/menu/day-card';
@@ -17,7 +18,7 @@ import { planWeek, weekColumns } from '@/lib/menu';
 import { GRID_MAX_WIDTH } from '@/lib/recipe-grid';
 import { dayIndexOf } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
-import { setMealOut, weekDishesFromTables, weekMealsOutFromTables } from '@/store/menus';
+import { clearWeek, setMealOut, weekDishesFromTables, weekMealsOutFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
 
 const CONTENT_STYLE = { maxWidth: GRID_MAX_WIDTH };
@@ -55,6 +56,7 @@ export default function MenuScreen() {
   const store = useAppStore();
   const [chefOpen, setChefOpen] = useState(false);
   const [randomOpen, setRandomOpen] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
   const menuItems = useTable('menuItems');
   const mealsOut = useTable('mealsOut');
   const recipes = useTable('recipes');
@@ -111,6 +113,15 @@ export default function MenuScreen() {
           >
             <ButtonText>{es.menu.generateRandom}</ButtonText>
           </Button>
+          {dishes.length > 0 || mealsOutOfWeek.size > 0 ? (
+            <Button
+              variant="outline"
+              className="min-h-11 self-start"
+              onPress={() => setClearOpen(true)}
+            >
+              <ButtonText className="text-destructive">{es.menu.clear}</ButtonText>
+            </Button>
+          ) : null}
           <WeekStrip
             weekStart={weekStart}
             todayIndex={todayIndex}
@@ -149,6 +160,19 @@ export default function MenuScreen() {
           ))}
         </View>
       </ScrollView>
+      <ConfirmDialog
+        visible={clearOpen}
+        title={es.menu.clearTitle}
+        message={es.menu.clearMessage}
+        confirmLabel={es.menu.clearConfirm}
+        cancelLabel={es.menu.cancel}
+        destructive
+        onCancel={() => setClearOpen(false)}
+        onConfirm={() => {
+          setClearOpen(false);
+          clearWeek(store, weekStart);
+        }}
+      />
       <ChefMenuSheet
         visible={chefOpen}
         weekStart={weekStart}

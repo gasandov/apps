@@ -6,6 +6,7 @@ import {
   weekMealsOutFromTables,
   dishFromTables,
   menuIdForWeek,
+  clearWeek,
   removeDish,
   updateDish,
   weekDishesFromTables,
@@ -203,5 +204,22 @@ describe('eating out', () => {
     const { store } = setup();
     expect(() => setMealOut(store, '2026-12-22', 0, 'lunch', true)).toThrow('Monday');
     expect(() => setMealOut(store, week, 7, 'lunch', true)).toThrow('Day');
+  });
+});
+
+describe('clearWeek', () => {
+  it('removes the dishes and eating-out marks of that week only', () => {
+    const { store, deps, newDish } = setup();
+    addDish(store, newDish, deps);
+    addDish(store, { ...newDish, day: 3 }, deps);
+    addDish(store, { ...newDish, weekStart: '2026-12-28' }, deps);
+    setMealOut(store, '2026-12-21', 0, 'dinner', true);
+    setMealOut(store, '2026-12-28', 0, 'dinner', true);
+
+    expect(clearWeek(store, '2026-12-21')).toBe(2);
+
+    expect(weekDishesFromTables('2026-12-21', tables(store))).toHaveLength(0);
+    expect(store.getRowIds('mealsOut')).toEqual([mealOutRowId('2026-12-28', 0, 'dinner')]);
+    expect(weekDishesFromTables('2026-12-28', tables(store))).toHaveLength(1);
   });
 });
