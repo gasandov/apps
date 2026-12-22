@@ -5,7 +5,7 @@
 export const es = {
   appName: 'Recetas',
   navigation: {
-    back: 'Volver',
+    back: 'Regresar',
   },
   loading: 'Cargando…',
   tabs: {
