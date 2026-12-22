@@ -15,12 +15,12 @@
 
 ## Decision
 - **Order (owner):** caption first; if it has no recipe, the video's audio through Whisper; if still none, the first 5 comments. Each step runs only when the one before found nothing, to save cost and time.
-- **Provider (owner, 2026-12-22):** Apify, for its speed. Bright Data is the fallback if Apify changes or becomes too costly. The provider sits behind one small interface so it can be swapped.
+- **Provider (owner, 2026-12-22):** Apify first, for its speed. Bright Data joins later as a fallback once Apify's free usage runs out, giving about 1,000 free imports a month together. Both sit behind one small interface.
+- **Two steps (owner, 2026-12-22):** (1) now: Apify only, the user waits on the import screen (about 10 seconds); (2) later, when use nears about 250 imports a month: add Bright Data, whose comments take about 17 minutes, so that step also needs the background job and notifications. The owner's earlier choice of in-app and push notices applies to step 2: in-app first, then push (Expo push, development build, no web). For the background job, the proposal is that the provider calls a Worker address when done and the result is stored in D1.
 - **Scope:** public posts only. No logins, no accounts, no getting around blocks. If a step finds nothing, the existing manual fallback applies.
 - 0007 stays in force for everything else; this adds an automatic path next to text, screenshot and video.
 
 ## Still open (ask the owner before building)
-- **Waiting or background:** at Apify's speed (about 10 seconds) the app could simply wait on the import screen. The owner earlier chose a background job with in-app and push notices; whether to keep that or wait on screen is not settled. If a background job stays, the earlier proposal was for the provider to call a Worker address when done, with the result stored in D1.
 - **Limits (awaiting owner's OK):** share the guest guard's 3 imports per device per day, and pause automatic import for everyone once about $4 of Apify's $5 monthly usage is spent (about 200 imports), then offer manual entry. The old pause at 4,000 records was a Bright Data figure and no longer applies.
 - Instagram support, after testing it (one run on one reel only so far).
 

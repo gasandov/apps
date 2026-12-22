@@ -151,14 +151,17 @@ Each task is one PR, in order. Rules: the **Voice dictation** rule above and [00
 - [x] **V6. Dictar receta screen.** Entry from "Nueva receta" and the recipe list next to "Importar receta". Microphone permission request, plus a plain explanation and "Escribirla yo" when it is denied; big record button, timer, live text when on-device, progress while the draft is made. Errors: limit reached, CHEF unavailable, nothing found (goes to the manual fallback, task 6). On success it hands the draft to the review screen with `source_type` `voice` and the fields the user did not mention highlighted. *Manual check:* permission denied, 5-minute stop, silence, offline.
 
 ### Milestone 4, third part: automatic import from a link
-Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Public posts only; provider Apify; order caption, then audio, then 5 comments. Whether it waits on screen or runs as a background job with notifications is still open in 0023, so A3 to A5 may change.
+Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Public posts only; provider Apify first, Bright Data later as a fallback; order caption, then audio, then 5 comments. Step 1 (A1 to A4) waits on the import screen; step 2 (B1 to B4) adds the fallback with a background job and notifications. Open in 0023: the monthly pause (about $4 of Apify usage) and Instagram.
 
-- [ ] **A1. Fetch the post.** API module that gets caption and video link from a post URL through the provider, behind a small interface so the provider can change.
-- [ ] **A2. Pipeline.** Caption, then audio (download, Whisper), then 5 comments, stopping at the first that yields a recipe; reuses the draft step and reply of `/import/text`.
-- [ ] **A3. Background job.** Start, status and result endpoints; limits and cost cap.
-- [ ] **A4. In-app notice.** Working state, "listo" notice and a badge on the recipe list.
-- [ ] **A5. Push notifications.** Expo push when the job finishes (development build).
-- [ ] **A6. Instagram.** After testing it.
+- [ ] **A1. Provider interface and Apify.** API module with a small `PostSource` interface (post details, comments) and the Apify implementation; the key is a Worker secret. *Tests:* mapped fields, empty post, provider error.
+- [ ] **A2. Pipeline.** Caption, then audio (download the video link, Whisper), then 5 comments, stopping at the first step that yields a recipe; reuses the draft step and reply of `/import/text`. *Tests:* each stopping point, no recipe anywhere.
+- [ ] **A3. Endpoint and limits.** `POST /import/link`, guarded as `import` (3 per device per day) plus the monthly pause once the owner confirms it.
+- [ ] **A4. Import screen.** A "Pegar enlace" path that shows progress while it works, then opens the review; nothing found goes to the manual fallback. *Manual check:* public reel, private post, no recipe.
+- [ ] **A5. Instagram.** After testing it.
+- [ ] **B1. Bright Data fallback.** Second `PostSource`, used when Apify's free usage is out.
+- [ ] **B2. Background job.** Start, status and result endpoints; the provider calls back and the result is stored in D1.
+- [ ] **B3. In-app notice.** "Working" state, a "listo" notice and a badge on the recipe list.
+- [ ] **B4. Push notifications.** Expo push when the job finishes (development build).
 
 ### Milestone 7: Google Play (later)
 Publish the Android app: EAS build and submit, Google Play developer account (one-time US$25), closed test first. Planned when the owner decides to start.
