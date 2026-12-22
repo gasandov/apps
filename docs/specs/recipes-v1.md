@@ -151,7 +151,7 @@ Each task is one PR, in order. Rules: the **Voice dictation** rule above and [00
 - [x] **V6. Dictar receta screen.** Entry from "Nueva receta" and the recipe list next to "Importar receta". Microphone permission request, plus a plain explanation and "Escribirla yo" when it is denied; big record button, timer, live text when on-device, progress while the draft is made. Errors: limit reached, CHEF unavailable, nothing found (goes to the manual fallback, task 6). On success it hands the draft to the review screen with `source_type` `voice` and the fields the user did not mention highlighted. *Manual check:* permission denied, 5-minute stop, silence, offline.
 
 ### Milestone 4, third part: automatic import from a link
-Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Public posts only; order caption, then audio, then 5 comments; background job with a notification when ready. Tasks are planned once the owner settles the open points in 0023.
+Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Public posts only; provider Apify; order caption, then audio, then 5 comments. Whether it waits on screen or runs as a background job with notifications is still open in 0023, so A3 to A5 may change.
 
 - [ ] **A1. Fetch the post.** API module that gets caption and video link from a post URL through the provider, behind a small interface so the provider can change.
 - [ ] **A2. Pipeline.** Caption, then audio (download, Whisper), then 5 comments, stopping at the first that yields a recipe; reuses the draft step and reply of `/import/text`.
