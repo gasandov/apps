@@ -11,6 +11,13 @@ const recipe = JSON.stringify({
   steps: ['Mezcla.'],
 });
 const none = JSON.stringify({ found: false });
+const titleOnly = JSON.stringify({ found: true, title: 'Atole de calabaza' });
+const onlyIngredients = JSON.stringify({
+  found: true,
+  title: 'Atole',
+  servings: 4,
+  ingredients: [{ quantity: 1, unit: 'cup', name: 'masa', note: '' }],
+});
 const URL = 'https://www.facebook.com/reel/1';
 
 function setup({
@@ -87,6 +94,32 @@ describe('findRecipe', () => {
     const result = await run();
     expect(result.step).toBe('comments');
     expect(prompts[2]).toContain('Comentario 1: Aquí la receta');
+  });
+
+  it('does not stop on a title-only caption: it counts as nothing found and the comments are read', async () => {
+    const { run, calls } = setup({
+      caption: 'Atole de calabaza 🎃 (Pumpkin Spice Atole) 😋🇲🇽',
+      replies: [titleOnly, none, recipe],
+    });
+    const result = await run();
+    expect(result.step).toBe('comments');
+    expect(result.reply.status).toBe('complete');
+    expect(calls.comments).toBe(1);
+  });
+
+  it('keeps going after a partial draft and prefers a later complete one', async () => {
+    const { run } = setup({ replies: [onlyIngredients, recipe] });
+    const result = await run();
+    expect(result.step).toBe('audio');
+    expect(result.reply.status).toBe('complete');
+  });
+
+  it('returns the partial draft when no step finds a complete one', async () => {
+    const { run } = setup({ replies: [onlyIngredients, none, none] });
+    const result = await run();
+    expect(result.step).toBe('caption');
+    expect(result.reply.status).toBe('partial');
+    expect(result.reply.missing).toContain('steps');
   });
 
   it('reports none when no step finds a recipe', async () => {

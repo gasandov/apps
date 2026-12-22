@@ -27,9 +27,10 @@ export interface PipelineDeps {
 
 const NONE: ImportReply = { status: 'none', draft: null, missing: [] };
 
-/** A complete or partial draft ends the search; the review screen asks for what is missing. */
-function foundRecipe(reply: ImportReply): boolean {
-  return reply.status !== 'none';
+/** How much a partial draft holds, to keep the fuller one when several steps find only part of a recipe. */
+function size(result: PipelineResult): number {
+  const { draft } = result.reply;
+  return draft ? draft.ingredients.length + draft.steps.length : 0;
 }
 
 /** The video file, or null when it is missing, too large or cannot be downloaded (the step is then skipped). */
@@ -70,34 +71,39 @@ async function readComments(source: PostSource, url: string): Promise<string> {
 
 /**
  * Looks for a recipe in a public post: the caption first, then the video's audio, then up to 5 comments.
- * Each step runs only when the one before found nothing. Throws SourceError when the post itself cannot be read.
+ * Only a complete draft ends the search early; a partial one (say, ingredients without steps) is kept
+ * while the next steps look for a better one, and the fullest partial is returned if none is complete.
+ * Throws SourceError when the post itself cannot be read.
  */
 export async function findRecipe(url: string, deps: PipelineDeps): Promise<PipelineResult> {
   const { source, provider } = deps;
   const post = await source.getPost(url);
   const caption = post.caption.trim();
+  let best: PipelineResult = { reply: NONE, step: null };
 
-  if (caption) {
-    const reply = await draftFromText(provider, { url, text: caption.slice(0, MAX_IMPORT_TEXT) });
-    if (foundRecipe(reply)) return { reply, step: 'caption' };
+  /** Runs the draft step on `text`; true when the draft is complete and the search can stop. */
+  async function attempt(step: PipelineStep, text: string): Promise<boolean> {
+    const reply = await draftFromText(provider, { url, text: text.slice(0, MAX_IMPORT_TEXT) });
+    const result: PipelineResult = { reply, step };
+    if (reply.status === 'complete') {
+      best = result;
+      return true;
+    }
+    if (reply.status === 'partial' && size(result) > size(best)) best = result;
+    return false;
   }
 
+  if (caption && (await attempt('caption', caption))) return best;
+
   const transcript = await transcribeVideo(post.videoUrl, deps);
-  if (transcript) {
-    const text = joinCaptionAndTranscript(caption, transcript);
-    const reply = await draftFromText(provider, { url, text });
-    if (foundRecipe(reply)) return { reply, step: 'audio' };
+  if (transcript && (await attempt('audio', joinCaptionAndTranscript(caption, transcript)))) {
+    return best;
   }
 
   const comments = await readComments(source, url);
   if (comments) {
-    const text = [caption && `Pie de foto: ${caption}`, comments]
-      .filter(Boolean)
-      .join('\n\n')
-      .slice(0, MAX_IMPORT_TEXT);
-    const reply = await draftFromText(provider, { url, text });
-    if (foundRecipe(reply)) return { reply, step: 'comments' };
+    const text = [caption && `Pie de foto: ${caption}`, comments].filter(Boolean).join('\n\n');
+    await attempt('comments', text);
   }
-
-  return { reply: NONE, step: null };
+  return best;
 }
