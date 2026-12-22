@@ -14,13 +14,13 @@ import { es } from '@/i18n/es';
 
 type Source = ImportRequest['kind'];
 
-const SOURCES: readonly Source[] = ['text', 'image', 'video'];
+const SOURCES: readonly Source[] = ['link', 'text', 'image', 'video'];
 
 /** «Importar receta»: a pasted link plus text, a screenshot or a saved video, turned into a draft. */
 export default function ImportRecipeScreen() {
   const router = useRouter();
   const { pending, error, start, reset } = useRecipeImport();
-  const [source, setSource] = useState<Source>('text');
+  const [source, setSource] = useState<Source>('link');
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
   const [file, setFile] = useState<ImportFile | null>(null);
@@ -54,11 +54,14 @@ export default function ImportRecipeScreen() {
     }
   }
 
-  const ready = source === 'text' ? text.trim() !== '' : file !== null;
+  let ready = file !== null;
+  if (source === 'link') ready = url.trim() !== '';
+  else if (source === 'text') ready = text.trim() !== '';
 
   function submit() {
     let request: ImportRequest | undefined;
-    if (source === 'text') request = { kind: 'text', url, text };
+    if (source === 'link') request = { kind: 'link', url };
+    else if (source === 'text') request = { kind: 'text', url, text };
     else if (file && source === 'image') request = { kind: 'image', url, file };
     else if (file) request = { kind: 'video', url, file, caption: text };
     if (request) start(request, () => router.replace('/recipes/new'));
@@ -70,10 +73,14 @@ export default function ImportRecipeScreen() {
       contentContainerClassName="w-full max-w-2xl self-center gap-5 p-6"
       keyboardShouldPersistTaps="handled"
     >
-      <Text className="text-muted-foreground">{strings.intro}</Text>
+      <Text className="text-muted-foreground">
+        {source === 'link' ? strings.linkHint : strings.intro}
+      </Text>
 
       <VStack space="sm">
-        <Text className="font-semibold">{strings.linkLabel}</Text>
+        <Text className="font-semibold">
+          {source === 'link' ? strings.linkRequiredLabel : strings.linkLabel}
+        </Text>
         <Input className="min-h-12 rounded-[10px] bg-secondary px-4">
           <InputField
             value={url}
@@ -130,7 +137,7 @@ export default function ImportRecipeScreen() {
         </Text>
       ) : null}
 
-      {error === 'nothing_found' ? (
+      {error === 'nothing_found' || error === 'paused' ? (
         <Button
           variant="outline"
           onPress={() =>
@@ -143,7 +150,9 @@ export default function ImportRecipeScreen() {
 
       <Button className="min-h-12" isDisabled={pending || !ready} onPress={submit}>
         {pending ? <ButtonSpinner /> : null}
-        <ButtonText>{pending ? strings.working : strings.submit}</ButtonText>
+        <ButtonText>
+          {pending ? (source === 'link' ? strings.linkWorking : strings.working) : strings.submit}
+        </ButtonText>
       </Button>
     </ScrollView>
   );

@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
-import { ChefApiError } from '@/lib/chef/client';
+import { ChefApiError, LinkImportError, type LinkImportErrorKind } from '@/lib/chef/client';
 import type { ChefErrorKind } from '@/lib/chef/types';
 import { recipeDraftFromImport } from '@/lib/import/draft-from-import';
 import { setImportedDraft } from '@/lib/import/import-handoff';
@@ -13,12 +13,14 @@ import { cleanPostUrl } from '@apps/shared';
 export type ImportFile = Readonly<{ uri: string; name: string; mimeType: string }>;
 
 export type ImportRequest =
+  | Readonly<{ kind: 'link'; url: string }>
   | Readonly<{ kind: 'text'; url: string; text: string }>
   | Readonly<{ kind: 'image'; url: string; file: ImportFile }>
   | Readonly<{ kind: 'video'; url: string; file: ImportFile; caption: string }>;
 
 /** Why an import did not produce a draft; each has a Spanish message in `es.importRecipe.errors`. */
-export type ImportError = ChefErrorKind | FileProblem | 'bad_link' | 'nothing_found';
+export type ImportError =
+  ChefErrorKind | FileProblem | LinkImportErrorKind | 'bad_link' | 'nothing_found';
 
 export type RecipeImport = Readonly<{
   pending: boolean;
@@ -44,6 +46,7 @@ class FileRejected extends Error {
 }
 
 async function send(request: ImportRequest, url: string) {
+  if (request.kind === 'link') return chefClient.importLink(url);
   if (request.kind === 'text') return chefClient.importText(url, request.text);
   const { file } = request;
   const blob = await loadFile(file);
@@ -54,7 +57,7 @@ async function send(request: ImportRequest, url: string) {
     : chefClient.importVideo(url, blob, file.name, request.caption.trim());
 }
 
-/** Runs one import (text, screenshot or video). One of the guest's daily imports per call. */
+/** Runs one import (link, text, screenshot or video). One of the guest's daily imports per call. */
 export function useRecipeImport(): RecipeImport {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ImportError | null>(null);
@@ -63,7 +66,9 @@ export function useRecipeImport(): RecipeImport {
     (request: ImportRequest, onDraft: () => void) => {
       if (pending) return;
       // The link is optional: blank means "no link", anything else must be a real http(s) link.
-      const url = request.url.trim() === '' ? '' : cleanPostUrl(request.url);
+      // The link-only path has nothing else to read, so there the link is required.
+      const blank = request.url.trim() === '';
+      const url = blank && request.kind !== 'link' ? '' : cleanPostUrl(request.url);
       if (url === null) {
         setError('bad_link');
         return;
@@ -86,6 +91,7 @@ export function useRecipeImport(): RecipeImport {
           },
           (failure: unknown) => {
             if (failure instanceof FileRejected) setError(failure.problem);
+            else if (failure instanceof LinkImportError) setError(failure.kind);
             else setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
           },
         )
