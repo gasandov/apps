@@ -26,7 +26,7 @@ export interface ImportLinkRouteDeps {
   readonly transcribe?: Transcriber;
 }
 
-/** POST /import/link: `{ url }` of a public Facebook post. Nothing is stored. */
+/** POST /import/link: `{ url }` of a public Facebook or Instagram post. Nothing is stored. */
 export function createImportLinkRoutes({
   fetcher,
   getProvider = selectProvider,
