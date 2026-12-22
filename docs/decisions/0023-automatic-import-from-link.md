@@ -11,7 +11,8 @@
 - Bright Data's comments scraper returns comment text. With `limit_per_input: 5` it returned exactly 5 comments, but the job took about 17 minutes.
 - Apify, same reel and 5-comment cap (single run): post details in about 3 seconds, 5 comments in about 8 seconds, full recipe in the first comment. About $0.02 per import, so about 250 imports on its $5 of free usage a month (Bright Data: about 800 on 5,000 free records, but 17 minutes).
 - The test reel had no speech (Whisper answered only its made-up "Gracias por ver el video"); its recipe was in the creator's first comment.
-- Instagram and a reel with spoken audio are not tested yet.
+- Instagram, tested with Apify on one public reel (reported by the Apify test thread): the post call took about 6 seconds (about $0.0027) and returned the full caption, the video link and the first and latest comments. The separate 5-comment call took about 6 seconds (about $0.013) and may not be needed for Instagram. Private posts, non-reel posts and a caption that holds a real recipe were not tested.
+- A reel with spoken audio is not tested yet.
 
 ## Decision
 - **Order (owner):** caption first; if it has no recipe, the video's audio through Whisper; if still none, the first 5 comments. Each step runs only when the one before found nothing, to save cost and time.
@@ -22,7 +23,7 @@
 
 ## Still open (ask the owner before building)
 - **Limits (awaiting owner's OK):** share the guest guard's 3 imports per device per day, and pause automatic import for everyone once about $4 of Apify's $5 monthly usage is spent (about 200 imports), then offer manual entry. The old pause at 4,000 records was a Bright Data figure and no longer applies.
-- Instagram support, after testing it (one run on one reel only so far).
+- Instagram support: one public reel works with Apify (see Context); confirm it is in scope for step 1, and test private posts, non-reel posts and a caption with a recipe.
 
 ## Consequences
 - Apify sees the links users import, and its API key lives only as a Worker secret.

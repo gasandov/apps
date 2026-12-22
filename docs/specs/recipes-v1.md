@@ -157,7 +157,7 @@ Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Publi
 - [ ] **A2. Pipeline.** Caption, then audio (download the video link, Whisper), then 5 comments, stopping at the first step that yields a recipe; reuses the draft step and reply of `/import/text`. *Tests:* each stopping point, no recipe anywhere.
 - [ ] **A3. Endpoint and limits.** `POST /import/link`, guarded as `import` (3 per device per day) plus the monthly pause once the owner confirms it.
 - [ ] **A4. Import screen.** A "Pegar enlace" path that shows progress while it works, then opens the review; nothing found goes to the manual fallback. *Manual check:* public reel, private post, no recipe.
-- [ ] **A5. Instagram.** After testing it.
+- [ ] **A5. Instagram.** One public reel works with Apify (caption, video link, first comments in one call). Before building: test private posts, non-reel posts and a caption with a real recipe; the separate comments call may be skipped for Instagram.
 - [ ] **B1. Bright Data fallback.** Second `PostSource`, used when Apify's free usage is out.
 - [ ] **B2. Background job.** Start, status and result endpoints; the provider calls back and the result is stored in D1.
 - [ ] **B3. In-app notice.** "Working" state, a "listo" notice and a badge on the recipe list.
