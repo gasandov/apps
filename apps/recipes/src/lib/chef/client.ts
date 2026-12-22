@@ -19,6 +19,34 @@ import type {
   Usage,
 } from './types';
 
+/** Why a link import failed in a way worth its own message (the API's error codes). */
+export type LinkImportErrorKind = 'paused' | 'post_not_found' | 'unsupported_link';
+
+const LINK_ERROR_CODES: Readonly<Record<string, LinkImportErrorKind>> = {
+  auto_import_paused: 'paused',
+  post_not_found: 'post_not_found',
+  unsupported_link: 'unsupported_link',
+};
+
+/** A link import the API refused for a reason the screen can explain. */
+export class LinkImportError extends Error {
+  readonly kind: LinkImportErrorKind;
+
+  constructor(kind: LinkImportErrorKind) {
+    super(kind);
+    this.name = 'LinkImportError';
+    this.kind = kind;
+  }
+}
+
+/** Reads the API's `{ error }` code from a failed reply and throws its link error, if it has one. */
+async function throwLinkError(res: Response): Promise<void> {
+  const body: unknown = await res.json().catch(() => null);
+  if (typeof body !== 'object' || body === null || !('error' in body)) return;
+  const kind = typeof body.error === 'string' ? LINK_ERROR_CODES[body.error] : undefined;
+  if (kind) throw new LinkImportError(kind);
+}
+
 /** A CHEF API call that failed; `kind` says why, so the screen picks the Spanish message. */
 export class ChefApiError extends Error {
   readonly kind: ChefErrorKind;
@@ -46,6 +74,8 @@ export type ChefClient = Readonly<{
   recipeChat: (recipe: ChatRecipe, messages: readonly ChefMessage[]) => Promise<ChatReply>;
   /** Turns pasted post text into a recipe draft. */
   importText: (url: string, text: string) => Promise<ImportResult>;
+  /** Finds the recipe of a public Facebook post from its link alone (caption, audio, comments). */
+  importLink: (url: string) => Promise<ImportResult>;
   /** Turns a screenshot of a post into a recipe draft. */
   importImage: (url: string, image: Blob, name: string) => Promise<ImportResult>;
   /** Turns a saved video (and its optional caption) into a recipe draft. */
@@ -81,7 +111,11 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
   const { baseUrl, getDeviceId, getTurnstileToken } = deps;
   const fetcher = deps.fetcher ?? fetch;
 
-  async function send(path: string, init: RequestInit): Promise<Response> {
+  async function send(
+    path: string,
+    init: RequestInit,
+    onFailure?: (res: Response) => Promise<void>,
+  ): Promise<Response> {
     let res: Response;
     try {
       res = await fetcher(`${baseUrl}${path}`, init);
@@ -89,7 +123,10 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
       // fetch only throws when no answer came back at all: no network, or the server is unreachable.
       throw new ChefApiError('offline');
     }
-    if (!res.ok) throw new ChefApiError(errorKindForStatus(res.status));
+    if (!res.ok) {
+      await onFailure?.(res);
+      throw new ChefApiError(errorKindForStatus(res.status));
+    }
     return res;
   }
 
@@ -102,8 +139,12 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
   }
 
   /** A POST that counts against the daily limit, so it carries the bot-check token. */
-  async function post(path: string, body: unknown): Promise<Response> {
-    return postBody(path, JSON.stringify(body), { 'Content-Type': 'application/json' });
+  async function post(
+    path: string,
+    body: unknown,
+    onFailure?: (res: Response) => Promise<void>,
+  ): Promise<Response> {
+    return postBody(path, JSON.stringify(body), { 'Content-Type': 'application/json' }, onFailure);
   }
 
   /** Same as `post`, with a ready body; a FormData body sets its own multipart Content-Type. */
@@ -111,6 +152,7 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     path: string,
     body: string | FormData,
     headers: Readonly<Record<string, string>> = {},
+    onFailure?: (res: Response) => Promise<void>,
   ): Promise<Response> {
     let token: string;
     try {
@@ -118,15 +160,19 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     } catch {
       throw new ChefApiError('bot_check');
     }
-    return send(path, {
-      method: 'POST',
-      headers: {
-        ...headers,
-        'X-Device-Id': getDeviceId(),
-        'X-Turnstile-Token': token,
+    return send(
+      path,
+      {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'X-Device-Id': getDeviceId(),
+          'X-Turnstile-Token': token,
+        },
+        body,
       },
-      body,
-    });
+      onFailure,
+    );
   }
 
   async function readImport(res: Response): Promise<ImportResult> {
@@ -162,6 +208,9 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     },
     async importText(url, text) {
       return readImport(await post('/import/text', { url, text }));
+    },
+    async importLink(url) {
+      return readImport(await post('/import/link', { url }, throwLinkError));
     },
     async importImage(url, image, name) {
       const form = new FormData();

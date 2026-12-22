@@ -1,4 +1,4 @@
-import { ChefApiError, createChefClient, errorKindForStatus } from '../client';
+import { ChefApiError, createChefClient, errorKindForStatus, LinkImportError } from '../client';
 import type { ChefErrorKind, MenuRequest } from '../types';
 
 const DEVICE = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
@@ -193,6 +193,33 @@ describe('import', () => {
       url: 'https://x.test/p',
       text: 'receta',
     });
+  });
+
+  it('posts the link as JSON to /import/link', async () => {
+    const { client, calls } = buildClient(() => Response.json(none));
+    await client.importLink('https://www.facebook.com/reel/1');
+    expect(calls[0]?.url).toBe('https://api.test/import/link');
+    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+      url: 'https://www.facebook.com/reel/1',
+    });
+  });
+
+  it.each([
+    [503, 'auto_import_paused', 'paused'],
+    [404, 'post_not_found', 'post_not_found'],
+    [400, 'unsupported_link', 'unsupported_link'],
+  ] as const)('maps the %i %s reply to the %s link error', async (status, code, kind) => {
+    const { client } = buildClient(() => Response.json({ error: code }, { status }));
+    const failure = await client.importLink('https://x.test/p').catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(LinkImportError);
+    expect(failure instanceof LinkImportError && failure.kind).toBe(kind);
+  });
+
+  it('falls back to the status mapping for other link failures', async () => {
+    const { client } = buildClient(() =>
+      Response.json({ error: 'source_unavailable' }, { status: 502 }),
+    );
+    expect(await kindOf(client.importLink('https://x.test/p'))).toBe('unavailable');
   });
 
   it('uploads a screenshot as multipart with the device and bot-check headers', async () => {
