@@ -1,7 +1,7 @@
 # 0007. Assisted recipe import from Instagram and Facebook
 
 - **Date:** 2026-12-18
-- **Status:** Accepted
+- **Status:** Accepted (an automatic path was added later, see [0023](0023-automatic-import-from-link.md))
 - **Decided by:** owner
 
 ## Context
