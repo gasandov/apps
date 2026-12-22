@@ -7,6 +7,7 @@ import { createRecipeChatRoutes } from './chef/recipe-chat';
 import { createUsageRoutes } from './chef/usage';
 import { createImportAudioRoutes } from './import/audio';
 import { createImportImageRoutes } from './import/image';
+import { createImportLinkRoutes } from './import/link';
 import { createImportTextRoutes } from './import/text';
 import { createImportVideoRoutes } from './import/video';
 
@@ -35,3 +36,4 @@ app.route('/import', createImportTextRoutes());
 app.route('/import', createImportImageRoutes());
 app.route('/import', createImportVideoRoutes());
 app.route('/import', createImportAudioRoutes());
+app.route('/import', createImportLinkRoutes());
