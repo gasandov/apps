@@ -4,16 +4,17 @@ import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } f
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { CollapsibleRow } from '@/components/recipes/collapsible-row';
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { IngredientRow } from '@/components/recipes/ingredient-row';
 import { PhotoPicker } from '@/components/recipes/photo-picker';
-import { RemoveRowButton } from '@/components/recipes/remove-row-button';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { useFormRows } from '@/hooks/use-form-rows';
 import { es } from '@/i18n/es';
 import { removeAt, replaceAt } from '@/lib/list-edit';
 import { parseServingsParam } from '@/lib/servings';
@@ -21,6 +22,7 @@ import { keepPhoto, releasePickedPhoto, removePhoto } from '@/lib/photo-storage'
 import {
   draftChanged,
   emptyIngredient,
+  isBlankIngredient,
   parseDraft,
   type DraftErrors,
   type RecipeDraft,
@@ -40,20 +42,6 @@ type RecipeFormProps = Readonly<{
 const NO_ERRORS: DraftErrors = { fields: {}, ingredients: {} };
 
 /**
- * Stable React keys for a list of form rows, so removing a row doesn't hand
- * its focus or scroll state to the row after it.
- */
-function useRowKeys(initialCount: number) {
-  const next = useRef(initialCount);
-  const [keys, setKeys] = useState(() => Array.from({ length: initialCount }, (_, i) => i));
-  return {
-    keys,
-    add: () => setKeys((current) => [...current, next.current++]),
-    remove: (index: number) => setKeys((current) => removeAt(current, index, next.current++)),
-  };
-}
-
-/**
  * The Nueva receta / Editar receta form. Errors appear after the first try
  * to save, then update as the user types.
  */
@@ -64,8 +52,11 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
   const result = useMemo(() => parseDraft(draft), [draft]);
   const showErrors = triedToSave && !result.ok;
   const errors = showErrors ? result.errors : NO_ERRORS;
-  const ingredientKeys = useRowKeys(initialDraft.ingredients.length);
-  const stepKeys = useRowKeys(initialDraft.steps.length);
+  // Filled rows start closed, so a long recipe is quick to scroll.
+  const ingredientRows = useFormRows(
+    initialDraft.ingredients.map((row) => !isBlankIngredient(row)),
+  );
+  const stepRows = useFormRows(initialDraft.steps.map((step) => step.trim() !== ''));
   const form = es.recipeForm;
   const toReview = review ? fieldsToReview(draft, initialDraft, review) : [];
   const flag = (...fields: MissingField[]) =>
@@ -115,6 +106,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
     }
     setTriedToSave(true);
     if (!result.ok) {
+      ingredientRows.open(Object.keys(result.errors.ingredients).map(Number));
       if (Object.keys(result.errors.fields).length > 0) {
         // Recipe field errors sit at the top of the form, out of view from the Save button.
         scrollView.current?.scrollTo({ y: 0, animated: true });
@@ -256,15 +248,17 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
           <Heading size="lg">{form.ingredients}</Heading>
           {draft.ingredients.map((row, index) => (
             <IngredientRow
-              key={ingredientKeys.keys[index]}
+              key={ingredientRows.keys[index]}
               row={row}
               position={index + 1}
               error={errors.ingredients[index]}
+              open={ingredientRows.isOpen(index)}
+              onToggle={() => ingredientRows.toggle(index)}
               onChange={(next) =>
                 update({ ingredients: replaceAt(draft.ingredients, index, next) })
               }
               onRemove={() => {
-                ingredientKeys.remove(index);
+                ingredientRows.remove(index);
                 update({ ingredients: removeAt(draft.ingredients, index, emptyIngredient) });
               }}
             />
@@ -273,7 +267,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
             variant="outline"
             className="min-h-11 self-end"
             onPress={() => {
-              ingredientKeys.add();
+              ingredientRows.add();
               update({ ingredients: [...draft.ingredients, emptyIngredient] });
             }}
           >
@@ -284,28 +278,32 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
         <VStack space="md" className={`gap-4 rounded-xl border bg-card p-4 ${flag('steps')}`}>
           <Heading size="lg">{form.steps}</Heading>
           {draft.steps.map((step, index) => (
-            <HStack key={stepKeys.keys[index]} space="sm" className="items-end">
+            <CollapsibleRow
+              key={stepRows.keys[index]}
+              title={form.stepLabel(index + 1)}
+              summary={step.trim()}
+              open={stepRows.isOpen(index)}
+              onToggle={() => stepRows.toggle(index)}
+              removeLabel={form.removeStep(index + 1)}
+              onRemove={() => {
+                stepRows.remove(index);
+                update({ steps: removeAt(draft.steps, index, '') });
+              }}
+            >
               <FormField
-                className="flex-1"
-                label={form.stepLabel(index + 1)}
+                label={form.stepText}
+                accessibleLabel={form.stepTextOf(index + 1)}
                 value={step}
                 multiline
                 onChangeText={(text) => update({ steps: replaceAt(draft.steps, index, text) })}
               />
-              <RemoveRowButton
-                label={form.removeStep(index + 1)}
-                onPress={() => {
-                  stepKeys.remove(index);
-                  update({ steps: removeAt(draft.steps, index, '') });
-                }}
-              />
-            </HStack>
+            </CollapsibleRow>
           ))}
           <Button
             variant="outline"
             className="min-h-11 self-end"
             onPress={() => {
-              stepKeys.add();
+              stepRows.add();
               update({ steps: [...draft.steps, ''] });
             }}
           >

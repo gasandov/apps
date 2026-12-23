@@ -6,6 +6,7 @@ import {
   draftFromRecipe,
   emptyDraft,
   emptyIngredient,
+  ingredientSummary,
   keepSavedFields,
   parseDraft,
   type RecipeDraft,
@@ -269,5 +270,19 @@ describe('draftChanged', () => {
     const initial = emptyDraft();
     expect(draftChanged({ ...initial }, initial)).toBe(false);
     expect(draftChanged({ ...initial, steps: ['Hervir'] }, initial)).toBe(true);
+  });
+});
+
+describe('ingredientSummary', () => {
+  it.each([
+    [{ quantity: '2', unit: 'cup', name: ' harina ' }, '2 tazas de harina'],
+    [{ quantity: '2', name: 'huevos' }, '2 huevos'],
+    [{ quantity: '2', unit: 'piece' }, '2 piezas'],
+    [{ name: 'sal', toTaste: true }, 'sal (al gusto)'],
+    [{ quantity: 'dos', name: 'huevos' }, 'huevos'],
+    [{}, ''],
+    [{ toTaste: true }, ''],
+  ] as const)('%o reads "%s"', (fields, expected) => {
+    expect(ingredientSummary({ ...emptyIngredient, ...fields })).toBe(expected);
   });
 });
