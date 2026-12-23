@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Input, InputField } from '@/components/ui/input';
@@ -96,7 +97,7 @@ export default function CookWithScreen() {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName="w-full max-w-2xl self-center gap-5 p-6"
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-5 p-6`}
       keyboardShouldPersistTaps="handled"
     >
       <Text className="text-muted-foreground">{strings.intro}</Text>

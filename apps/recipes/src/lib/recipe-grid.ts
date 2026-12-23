@@ -1,8 +1,5 @@
-/** Widest the recipe grid grows; past this, the grid is centered with margins. */
-export const GRID_MAX_WIDTH = 1200;
-
 /**
- * How many recipe cards fit in a row for a window `width` points wide: two on
+ * How many recipe cards fit in a row for a page `width` points wide: two on
  * phones (the owner's choice), three on tablets and narrow desktop windows,
  * four on wide screens, so cards stay about phone-card size on the web.
  */

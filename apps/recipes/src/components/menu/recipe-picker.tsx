@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { FlatList } from 'react-native';
 
 import { RecipeRow } from '@/components/menu/recipe-row';
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Input, InputField } from '@/components/ui/input';
@@ -74,7 +75,7 @@ export function RecipePicker({ subtitle, onPick }: RecipePickerProps) {
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={header}
       className="flex-1 bg-background"
-      contentContainerClassName="w-full max-w-2xl self-center p-6"
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center p-6`}
       renderItem={({ item }) => {
         const row = recipes[item.id];
         const details = row === undefined ? '' : recipeDetails(row);

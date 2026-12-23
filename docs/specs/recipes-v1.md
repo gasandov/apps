@@ -21,6 +21,8 @@ Let one person (later, many) keep their recipes in one place, plan the week's me
 - As a user, I can dictate a recipe aloud instead of typing it, and get a draft recipe to review and correct before it is saved (owner, 2026-12-19).
 
 ## Screens and flows
+The navigation bar (Recetas, Menú, Compras, Ajustes) shows on every screen, and page content takes two thirds of the window from 768 px up, the full width on phones (owner, 2026-12-22). Leaving a recipe form with unsaved changes asks first.
+
 Spanish titles as they will appear (final wording reviewed by `spanish-ui-checker`).
 
 | Screen | Main actions |

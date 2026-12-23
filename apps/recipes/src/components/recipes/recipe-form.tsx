@@ -1,7 +1,8 @@
+import { usePreventRemove } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { IngredientRow } from '@/components/recipes/ingredient-row';
@@ -18,6 +19,7 @@ import { removeAt, replaceAt } from '@/lib/list-edit';
 import { parseServingsParam } from '@/lib/servings';
 import { keepPhoto, releasePickedPhoto, removePhoto } from '@/lib/photo-storage';
 import {
+  draftChanged,
   emptyIngredient,
   parseDraft,
   type DraftErrors,
@@ -69,7 +71,6 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
   const flag = (...fields: MissingField[]) =>
     fields.some((field) => toReview.includes(field)) ? 'border-highlight' : 'border-border';
   const scrollView = useRef<ScrollViewInstance>(null);
-  const insets = useSafeAreaInsets();
 
   function update(changes: Partial<RecipeDraft>) {
     setDraft((current) => ({ ...current, ...changes }));
@@ -93,6 +94,20 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
     },
     [],
   );
+
+  // Leaving any other way than Guardar or Cancelar (the navigation bar, back)
+  // asks first. An imported draft exists nowhere else, so it always counts.
+  const [leaving, setLeaving] = useState(false);
+  const [leave, setLeave] = useState<() => void>();
+  const unsaved = review !== undefined || draftChanged(draft, initialDraft);
+  const allowLeaving = usePreventRemove(unsaved && !leaving, ({ repeat }) =>
+    setLeave(() => repeat),
+  );
+
+  function stopGuarding() {
+    setLeaving(true);
+    allowLeaving();
+  }
 
   async function save() {
     if (savingRef.current) {
@@ -122,6 +137,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
       return;
     }
     if (open.current) {
+      stopGuarding();
       onSave({ ...result.input, photoUri });
     } else if (photoUri !== result.input.photoUri) {
       removePhoto(photoUri); // Kept for a recipe that was never saved.
@@ -130,6 +146,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
 
   function cancel() {
     open.current = false;
+    stopGuarding();
     onCancel();
   }
 
@@ -306,21 +323,33 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
         </VStack>
       </ScrollView>
       {/* Fixed, so saving is always one tap away however long the recipe is. */}
-      <VStack
-        space="sm"
-        className="border-t border-border bg-card px-4 pt-3"
-        style={{ paddingBottom: Math.max(insets.bottom, 12) }}
-      >
-        <FieldError message={showErrors ? form.fixErrors : photoError} />
-        <HStack space="md">
-          <Button variant="outline" className="min-h-12" isDisabled={saving} onPress={cancel}>
-            <ButtonText>{review ? es.importReview.discard : form.cancel}</ButtonText>
-          </Button>
-          <Button className="min-h-12 flex-1" isDisabled={saving} onPress={() => void save()}>
-            <ButtonText>{saving ? form.saving : form.save}</ButtonText>
-          </Button>
-        </HStack>
+      <VStack className="border-t border-border bg-card">
+        <VStack space="sm" className={`w-full self-center px-4 py-3 ${PAGE_WIDTH_CLASS}`}>
+          <FieldError message={showErrors ? form.fixErrors : photoError} />
+          <HStack space="md">
+            <Button variant="outline" className="min-h-12" isDisabled={saving} onPress={cancel}>
+              <ButtonText>{review ? es.importReview.discard : form.cancel}</ButtonText>
+            </Button>
+            <Button className="min-h-12 flex-1" isDisabled={saving} onPress={() => void save()}>
+              <ButtonText>{saving ? form.saving : form.save}</ButtonText>
+            </Button>
+          </HStack>
+        </VStack>
       </VStack>
+      <ConfirmDialog
+        visible={leave !== undefined}
+        title={form.leaveTitle}
+        message={form.leaveMessage}
+        confirmLabel={form.leaveConfirm}
+        cancelLabel={form.leaveCancel}
+        destructive
+        onCancel={() => setLeave(undefined)}
+        onConfirm={() => {
+          setLeave(undefined);
+          setLeaving(true);
+          leave?.();
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }

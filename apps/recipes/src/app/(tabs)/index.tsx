@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { Icon } from '@/components/icon';
+import { PAGE_WIDTH_CLASS, pageWidth } from '@/components/page-width';
 import { RecipeCard } from '@/components/recipes/recipe-card';
 import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
 import { SafeAreaView } from '@/components/safe-area-view';
@@ -23,13 +24,10 @@ import {
   type RecipeFilters,
   withAvailableChoices,
 } from '@/lib/recipe-filters';
-import { GRID_MAX_WIDTH, gridColumns } from '@/lib/recipe-grid';
+import { gridColumns } from '@/lib/recipe-grid';
 import { searchRecipes } from '@/lib/recipe-search';
 import { useTable } from '@/store/hooks';
 import { filterableRecipesFromTables } from '@/store/recipes';
-
-// Built once, so the list doesn't see new style objects on every render.
-const GRID_CONTENT_STYLE = { maxWidth: GRID_MAX_WIDTH };
 
 /** The message shown when the list is empty, by why it is empty. */
 function emptyMessage(reason: EmptyReason, query: string) {
@@ -55,7 +53,7 @@ export default function RecipesScreen() {
   const [chosenFilters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const { width } = useWindowDimensions();
-  const columns = gridColumns(Math.min(width, GRID_MAX_WIDTH));
+  const columns = gridColumns(pageWidth(width));
   const cellStyle = useMemo((): ViewStyle => ({ width: `${100 / columns}%` }), [columns]);
 
   const all = useMemo(
@@ -172,9 +170,7 @@ export default function RecipesScreen() {
         keyExtractor={(recipe) => recipe.id}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={header}
-        // On wide web windows the grid stops growing and sits in the middle.
-        contentContainerClassName="w-full self-center px-4 pb-28"
-        contentContainerStyle={GRID_CONTENT_STYLE}
+        contentContainerClassName={`w-full self-center px-4 pb-28 ${PAGE_WIDTH_CLASS}`}
         renderItem={({ item }) => {
           const row = recipes[item.id];
           return (
@@ -198,8 +194,7 @@ export default function RecipesScreen() {
       <View pointerEvents="box-none" className="absolute inset-x-0 bottom-4 items-center">
         <View
           pointerEvents="box-none"
-          className="w-full flex-row items-center justify-end gap-3"
-          style={GRID_CONTENT_STYLE}
+          className={`w-full flex-row items-center justify-end gap-3 px-[22px] ${PAGE_WIDTH_CLASS}`}
         >
           <Link href="/recipes/new" asChild>
             <Button

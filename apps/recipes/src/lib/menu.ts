@@ -213,7 +213,7 @@ export function planWeek(
 }
 
 /**
- * How many days sit side by side on the menu screen for a window `width`
+ * How many days sit side by side on the menu screen for a page `width`
  * points wide: one on phones, two on tablets, three on wide screens.
  */
 export function weekColumns(width: number): number {

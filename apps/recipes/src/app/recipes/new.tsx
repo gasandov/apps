@@ -4,6 +4,7 @@ import { View } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { HeaderIconButton } from '@/components/navigation/header-icon-button';
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { RecipeForm } from '@/components/recipes/recipe-form';
 import { useGoBack } from '@/hooks/use-go-back';
 import { es } from '@/i18n/es';
@@ -26,7 +27,9 @@ export default function NewRecipeScreen() {
   return (
     <View className="flex-1 bg-background">
       {imported || url ? null : (
-        <View className="w-full max-w-2xl flex-row justify-end gap-3 self-center px-4 pt-3">
+        <View
+          className={`w-full ${PAGE_WIDTH_CLASS} flex-row justify-end gap-3 self-center px-4 pt-3`}
+        >
           <Link href="/recipes/import" replace asChild>
             <HeaderIconButton label={es.importRecipe.open}>
               <Icon name="file-import" size={20} colorClassName="accent-foreground" />
