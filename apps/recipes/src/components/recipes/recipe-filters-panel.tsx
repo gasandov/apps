@@ -1,4 +1,6 @@
-import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
+import { View } from 'react-native';
+
+import { SelectField, type SelectOption } from '@/components/select-field';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
@@ -20,16 +22,27 @@ type RecipeFiltersPanelProps = Readonly<{
   onClear: () => void;
 }>;
 
-const TIME_OPTIONS: readonly ChipOption<TimeLimit>[] = TIME_LIMITS.map((minutes) => ({
-  value: minutes,
-  label: es.recipeFilters.upToMinutes(minutes),
-}));
+/** Fields share the row evenly and wrap when they would get too narrow to read. */
+const FIELD_CLASS = 'min-w-32 flex-1 basis-32';
 
-function choiceOptions(choices: readonly FilterChoice[]): readonly ChipOption<string>[] {
-  return choices.map(({ key, label }) => ({ value: key, label }));
+const ANY = { value: null, label: es.recipeFilters.any } as const;
+
+const TIME_OPTIONS: readonly SelectOption<TimeLimit | null>[] = [
+  ANY,
+  ...TIME_LIMITS.map((minutes) => ({
+    value: minutes,
+    label: es.recipeFilters.upToMinutes(minutes),
+  })),
+];
+
+function choiceOptions(choices: readonly FilterChoice[]): readonly SelectOption<string | null>[] {
+  return [ANY, ...choices.map(({ key, label }) => ({ value: key, label }))];
 }
 
-/** The Tipo de cocina, Tipo de platillo, Tiempo and Ingrediente filters of the Recetas list. */
+/**
+ * The Tipo de platillo, Tipo de cocina, Tiempo and Ingrediente filters of the
+ * Recetas list: one row on wide windows; on phones the dropdowns wrap, two per row.
+ */
 export function RecipeFiltersPanel({
   filters,
   cuisines,
@@ -39,32 +52,37 @@ export function RecipeFiltersPanel({
 }: RecipeFiltersPanelProps) {
   const strings = es.recipeFilters;
   return (
-    <VStack space="md">
-      {cuisines.length > 0 ? (
-        <ChoiceChips
-          label={strings.cuisine}
-          options={choiceOptions(cuisines)}
-          value={filters.cuisine}
-          onChange={(cuisine) => onChange({ cuisine })}
-        />
-      ) : null}
+    <View className="flex-row flex-wrap items-end gap-3">
       {courses.length > 0 ? (
-        <ChoiceChips
+        <SelectField
+          className={FIELD_CLASS}
           label={strings.course}
           options={choiceOptions(courses)}
           value={filters.course}
           onChange={(course) => onChange({ course })}
         />
       ) : null}
-      <ChoiceChips
+      {cuisines.length > 0 ? (
+        <SelectField
+          className={FIELD_CLASS}
+          label={strings.cuisine}
+          options={choiceOptions(cuisines)}
+          value={filters.cuisine}
+          onChange={(cuisine) => onChange({ cuisine })}
+        />
+      ) : null}
+      <SelectField
+        className={FIELD_CLASS}
         label={strings.time}
         options={TIME_OPTIONS}
         value={filters.maxMinutes}
         onChange={(maxMinutes) => onChange({ maxMinutes })}
       />
-      <VStack space="xs">
-        <Text bold>{strings.ingredient}</Text>
-        <Input>
+      <VStack space="xs" className={FIELD_CLASS}>
+        <Text size="sm" bold>
+          {strings.ingredient}
+        </Text>
+        <Input className="min-h-11">
           <InputField
             value={filters.ingredient}
             onChangeText={(ingredient) => onChange({ ingredient })}
@@ -75,9 +93,9 @@ export function RecipeFiltersPanel({
           />
         </Input>
       </VStack>
-      <Button variant="outline" className="min-h-11 self-end" onPress={onClear}>
+      <Button variant="outline" className="ml-auto min-h-11" onPress={onClear}>
         <ButtonText>{strings.clear}</ButtonText>
       </Button>
-    </VStack>
+    </View>
   );
 }
