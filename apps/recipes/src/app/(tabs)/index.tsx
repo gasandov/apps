@@ -146,7 +146,10 @@ export default function RecipesScreen() {
               cuisines={cuisines}
               courses={courses}
               onChange={changeFilters}
-              onClear={() => setFilters(NO_FILTERS)}
+              onClear={() => {
+                setFilters(NO_FILTERS);
+                setShowFilters(false);
+              }}
             />
           ) : null}
         </>

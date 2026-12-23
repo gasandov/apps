@@ -4,6 +4,7 @@ import type { IngredientLine, Recipe, RecipeInput } from '@/store/recipes';
 import { formatQuantity } from './format-amount';
 import { parseQuantity } from './parse-quantity';
 import { MAX_SERVINGS, MIN_SERVINGS } from './servings';
+import { isWebUrl } from './web-url';
 import type { UnitCode } from '@apps/shared';
 
 /** One ingredient row as typed in the form. */
@@ -185,7 +186,7 @@ export function parseDraft(draft: RecipeDraft): ParseResult {
     fields.cookMinutes = es.recipeForm.errors.minutes;
   }
   const sourceUrl = draft.sourceUrl.trim();
-  if (sourceUrl !== '' && !/^https?:\/\/\S+$/i.test(sourceUrl)) {
+  if (sourceUrl !== '' && !isWebUrl(sourceUrl)) {
     fields.sourceUrl = es.recipeForm.errors.sourceUrl;
   }
 

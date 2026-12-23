@@ -21,6 +21,7 @@ import { removePhoto } from '@/lib/photo-storage';
 import { recipeTimeLabel } from '@/lib/recipe-details';
 import { scaleIngredients } from '@/lib/scaling';
 import { parseServingsParam } from '@/lib/servings';
+import { isWebUrl } from '@/lib/web-url';
 import { useTable } from '@/store/hooks';
 import { deleteRecipe, recipeFromTables, type Recipe } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
@@ -186,6 +187,21 @@ function RecipeDetail({
             <Text className="leading-6">{recipe.notes}</Text>
           </VStack>
         )}
+
+        {isWebUrl(recipe.sourceUrl) ? (
+          <VStack space="xs">
+            <Heading size="lg">{es.recipeDetail.sourceUrl}</Heading>
+            {/* Not asChild, which drops `target`: the page opens beside the app on web. */}
+            <Link
+              href={recipe.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="py-2 font-body text-primary underline"
+            >
+              {recipe.sourceUrl}
+            </Link>
+          </VStack>
+        ) : null}
       </VStack>
       <RecipeChatSheet
         visible={askingChef}
