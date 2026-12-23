@@ -14,6 +14,7 @@ function extensionFor(type: string): string {
 export function createExpoRecorderEngine(): RecorderEngine {
   let stream: MediaStream | undefined;
   let recorder: MediaRecorder | undefined;
+  let stopped: Promise<void> | undefined;
   let chunks: Blob[] = [];
 
   function releaseMicrophone() {
@@ -34,21 +35,35 @@ export function createExpoRecorderEngine(): RecorderEngine {
       if (stream === undefined) throw new Error('The microphone is not available');
       const mimeType = PREFERRED_TYPES.find((type) => MediaRecorder.isTypeSupported(type));
       chunks = [];
-      recorder = new MediaRecorder(stream, mimeType === undefined ? undefined : { mimeType });
-      recorder.addEventListener('dataavailable', (event) => chunks.push(event.data));
-      recorder.start();
+      try {
+        const next = new MediaRecorder(stream, mimeType === undefined ? undefined : { mimeType });
+        next.addEventListener('dataavailable', (event) => chunks.push(event.data));
+        // Watched from the start: it also stops by itself when the microphone is unplugged.
+        stopped = new Promise<void>((resolve) =>
+          next.addEventListener('stop', () => resolve(), { once: true }),
+        );
+        next.start();
+        recorder = next;
+      } catch (error) {
+        releaseMicrophone();
+        throw error;
+      }
     },
     async stop() {
       const active = recorder;
       if (active === undefined) throw new Error('The recording has not started');
-      const stopped = new Promise<void>((resolve) =>
-        active.addEventListener('stop', () => resolve(), { once: true }),
-      );
       if (active.state !== 'inactive') active.stop();
       await stopped;
       releaseMicrophone();
       const type = active.mimeType === '' ? 'audio/webm' : active.mimeType.split(';')[0];
-      return { blob: new Blob(chunks, { type }), name: `dictation.${extensionFor(type)}` };
+      const blob = new Blob(chunks, { type });
+      const uri = URL.createObjectURL(blob);
+      return {
+        blob,
+        name: `dictation.${extensionFor(type)}`,
+        uri,
+        release: () => URL.revokeObjectURL(uri),
+      };
     },
   };
 }

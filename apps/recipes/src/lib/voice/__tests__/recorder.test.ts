@@ -5,6 +5,8 @@ import { TranscriptionError } from '../transcription';
 const audio: RecordedAudio = {
   blob: new Blob(['x'], { type: 'audio/mp4' }),
   name: 'dictation.m4a',
+  uri: 'file:///dictation.m4a',
+  release: () => undefined,
 };
 
 function setup({ granted = true, startFails = false } = {}) {
@@ -93,5 +95,14 @@ describe('createVoiceRecorder', () => {
   it('rejects finish when it was never started', async () => {
     const { recorder } = setup();
     await expect(recorder.finish()).rejects.toThrow();
+  });
+
+  it('announces the limit before it stops, so the recognizer ends first', async () => {
+    const { recorder, calls, limitHits, fire } = setup();
+    await recorder.start();
+    fire();
+    expect(limitHits).toEqual(['limit']);
+    expect(await recorder.finish()).toBe(audio);
+    expect(calls).toEqual(['start', 'stop']);
   });
 });

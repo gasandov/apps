@@ -13,110 +13,145 @@ import {
 import { createExpoRecorderEngine } from '@/lib/voice/expo-recorder';
 import { createExpoSpeechEngine, probeExpoRecognizerSupport } from '@/lib/voice/expo-engine';
 import { createOnDeviceTranscriber } from '@/lib/voice/on-device';
-import { createVoiceRecorder } from '@/lib/voice/recorder';
+import { createVoiceRecorder, type RecordedAudio } from '@/lib/voice/recorder';
 
 /** Why a dictation did not produce a draft; each has a Spanish message in `es.dictate.errors`. */
 export type DictationError =
   ChefErrorKind | 'permission-denied' | 'transcription-failed' | 'nothing_found';
 
 export type VoiceDictation = Readonly<{
-  phase: 'idle' | 'recording' | 'working';
+  phase: 'idle' | 'recording' | 'review' | 'working';
   /** Whole seconds recorded so far. */
   seconds: number;
   /** Live text while recording on-device; empty on the Whisper path. */
   liveText: string;
+  /** What to play during `review`. */
+  recordingUri: string | null;
   error: DictationError | null;
-  /** Starts recording, or stops and makes the draft. */
-  toggle: (onDraft: () => void) => void;
+  start: () => void;
+  /** Ends the recording and moves to `review`. */
+  stop: () => void;
+  /** Turns the reviewed recording into a draft; uses one import. */
+  submit: (onDraft: () => void) => void;
+  /** Deletes the reviewed recording. */
+  discard: () => void;
 }>;
 
-/** Records one dictation and turns it into a draft: one dictation is one import. */
+/** Records one dictation and, once the user accepts it, turns it into a draft: one dictation is one import. */
 export function useVoiceDictation(): VoiceDictation {
   const [phase, setPhase] = useState<VoiceDictation['phase']>('idle');
   const [seconds, setSeconds] = useState(0);
   const [liveText, setLiveText] = useState('');
+  const [audio, setAudio] = useState<RecordedAudio | null>(null);
   const [error, setError] = useState<DictationError | null>(null);
   const session = useRef<DictationSession | null>(null);
-  const onDraft = useRef<() => void>(() => {});
-  const ticker = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
+  const starting = useRef(false);
+  const mounted = useRef(false);
 
-  const stopTicker = useCallback(() => clearInterval(ticker.current), []);
-  useEffect(
-    () => () => {
-      stopTicker();
-      session.current?.stop();
-    },
-    [stopTicker],
-  );
+  // Leaving the screen deletes the recording and frees the microphone.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      session.current?.discard();
+      session.current = null;
+    };
+  }, []);
 
-  const finish = useCallback(
-    async (current: DictationSession) => {
-      stopTicker();
-      setPhase('working');
-      try {
-        const text = (await current.result()).trim();
-        // Silence: nothing to draft, so no import is used.
-        if (text === '') {
-          setError('nothing_found');
-          return;
-        }
-        const result = await chefClient.importText('', text);
-        if (result.status === 'none') {
-          setError('nothing_found');
-          return;
-        }
-        setImportedDraft({
-          draft: recipeDraftFromImport(result.draft, ''),
-          missing: result.missing,
-          sourceType: 'voice',
-        });
-        onDraft.current();
-      } catch (failure) {
-        setError(failure instanceof ChefApiError ? failure.kind : dictationFailure(failure));
-      } finally {
-        session.current = null;
-        setPhase('idle');
-      }
-    },
-    [stopTicker],
-  );
+  useEffect(() => {
+    if (phase !== 'recording') return undefined;
+    const ticker = setInterval(() => setSeconds((value) => value + 1), 1000);
+    return () => clearInterval(ticker);
+  }, [phase]);
 
-  const begin = useCallback(async () => {
+  const reset = useCallback((failure: DictationError | null) => {
+    session.current = null;
+    setAudio(null);
+    setError(failure);
+    setPhase('idle');
+  }, []);
+
+  const start = useCallback(async () => {
+    if (starting.current || session.current !== null) return;
+    starting.current = true;
     setError(null);
     setLiveText('');
     setSeconds(0);
-    const next = createDictationSession(
-      {
-        recorder: createVoiceRecorder(createExpoRecorderEngine(), {
-          onLimit: () => session.current?.stop(),
-        }),
-        onDevice: createOnDeviceTranscriber(createExpoSpeechEngine()),
-        upload: chefClient.transcribeAudio,
-        support: await probeExpoRecognizerSupport(),
-      },
-      { onPartial: setLiveText },
-    );
     try {
+      const next = createDictationSession(
+        {
+          recorder: createVoiceRecorder(createExpoRecorderEngine(), {
+            onLimit: () => session.current?.stop(),
+          }),
+          onDevice: createOnDeviceTranscriber(createExpoSpeechEngine()),
+          upload: chefClient.transcribeAudio,
+          support: await probeExpoRecognizerSupport(),
+        },
+        { onPartial: setLiveText },
+      );
       await next.start();
+      if (!mounted.current) {
+        next.discard(); // The user left while the permission question was open.
+        return;
+      }
+      session.current = next;
+      setPhase('recording');
+      const recorded = await next.recording();
+      if (session.current === next) {
+        setAudio(recorded);
+        setPhase('review');
+      }
     } catch (failure) {
-      setError(dictationFailure(failure));
-      return;
+      if (mounted.current) reset(dictationFailure(failure));
+    } finally {
+      starting.current = false;
     }
-    session.current = next;
-    setPhase('recording');
-    ticker.current = setInterval(() => setSeconds((value) => value + 1), 1000);
-    // The text arrives after "stop" or the limit.
-    void finish(next);
-  }, [finish]);
+  }, [reset]);
 
-  const toggle = useCallback(
-    (onReady: () => void) => {
-      onDraft.current = onReady;
-      if (phase === 'recording') session.current?.stop();
-      else if (phase === 'idle') void begin();
+  const submit = useCallback(
+    async (onDraft: () => void) => {
+      const current = session.current;
+      if (current === null || phase !== 'review') return;
+      setPhase('working');
+      let failure: DictationError | null = null;
+      try {
+        const text = (await current.submit()).trim();
+        // The user left, or said nothing: no import is used.
+        if (!mounted.current) return;
+        const result = text === '' ? undefined : await chefClient.importText('', text);
+        if (!mounted.current) return;
+        if (result === undefined || result.status === 'none') {
+          failure = 'nothing_found';
+        } else {
+          setImportedDraft({
+            draft: recipeDraftFromImport(result.draft, ''),
+            missing: result.missing,
+            sourceType: 'voice',
+          });
+          onDraft();
+        }
+      } catch (caught) {
+        failure = caught instanceof ChefApiError ? caught.kind : dictationFailure(caught);
+      } finally {
+        audio?.release();
+        if (mounted.current) reset(failure);
+      }
     },
-    [phase, begin],
+    [phase, audio, reset],
   );
 
-  return { phase, seconds, liveText, error, toggle };
+  return {
+    phase,
+    seconds,
+    liveText,
+    recordingUri: audio?.uri ?? null,
+    error,
+    start: () => void start(),
+    stop: () => session.current?.stop(),
+    submit: (onDraft) => void submit(onDraft),
+    discard: () => {
+      session.current?.discard();
+      reset(null);
+    },
+  };
 }

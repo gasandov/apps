@@ -35,7 +35,7 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 | **Lista de compras** | Ingredients for the week, grouped by store section, with totals; tick off; add extra items |
 | **CHEF** | Chat with CHEF; generate a week with preferences (cuisines, days, servings, restrictions) |
 | **Importar receta** | Share or paste a link, then add the caption text, a screenshot or the saved video; draft for review or "Captura la receta manualmente" |
-| **Dictar receta** | Opened from "Dictar receta" on Nueva receta. Record button with timer (up to 5 minutes) and "Detener"; live text while speaking when the device recognizes speech; then "Creando tu receta…"; then the same draft review as Importar receta ("Revisa tu receta"), with "Guardar" and "Descartar". If nothing usable comes out: "No entendimos la receta. Intenta de nuevo o captúrala manualmente" |
+| **Dictar receta** | Opened from "Dictar receta" on Nueva receta. Record button with timer (up to 5 minutes) and "Terminar" at any time; live text while speaking when the device recognizes speech; then a dialog to listen to the recording and "Enviar" or "Eliminar" it, with nothing uploaded and no import used before "Enviar" (owner, 2026-12-22); then "Armando tu receta…"; then the same draft review as Importar receta ("Revisa tu receta"), with "Guardar" and "Descartar". If nothing usable comes out: "No entendimos la receta. Intenta de nuevo o captúrala manualmente" |
 | **Ajustes** | Preferences, CHEF model switch, and an optional "Sincronizar entre dispositivos" section to sign in with Google (Apple later) or sign out |
 
 ## Data

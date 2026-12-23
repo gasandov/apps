@@ -2,7 +2,14 @@ import { createDictationSession, dictationFailure } from '../dictation';
 import type { RecordedAudio, VoiceRecorder } from '../recorder';
 import { TranscriptionError, type Transcriber } from '../transcription';
 
-const audio: RecordedAudio = { blob: new Blob(['x'], { type: 'audio/mp4' }), name: 'd.m4a' };
+const release = jest.fn();
+const audio: RecordedAudio = {
+  blob: new Blob(['x'], { type: 'audio/mp4' }),
+  name: 'd.m4a',
+  uri: 'file:///d.m4a',
+  release,
+};
+beforeEach(() => release.mockClear());
 const es = { available: true, locales: ['es-MX'] };
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -32,11 +39,13 @@ function setup({
 }
 
 describe('createDictationSession', () => {
-  it('uses the on-device text and releases the recorder', async () => {
+  it('uses the on-device text and never uploads', async () => {
     const { session, recorder, upload } = setup();
     await session.start();
-    expect(await session.result()).toBe('hola');
+    // The recognizer ended by itself (silence): the recording ends too.
+    expect(await session.recording()).toBe(audio);
     expect(recorder.finish).toHaveBeenCalled();
+    expect(await session.submit()).toBe('hola');
     expect(upload).not.toHaveBeenCalled();
   });
 
@@ -48,21 +57,27 @@ describe('createDictationSession', () => {
     });
     await session.start();
     await flush();
-    // Still recording: Whisper waits for the user to stop.
+    // Still recording: Whisper waits for the user to stop and send.
     expect(recorder.finish).not.toHaveBeenCalled();
     session.stop();
-    expect(await session.result()).toBe('de whisper');
+    expect(await session.recording()).toBe(audio);
+    await flush();
+    expect(upload).not.toHaveBeenCalled();
+    expect(await session.submit()).toBe('de whisper');
     expect(upload).toHaveBeenCalledWith(audio.blob, audio.name);
   });
 
-  it('goes straight to Whisper when the device cannot dictate in es-MX, after stop', async () => {
+  it('goes straight to Whisper when the device cannot dictate in es-MX, once sent', async () => {
     const { session, upload } = setup({ support: { available: false, locales: [] } });
     await session.start();
     await flush();
     expect(upload).not.toHaveBeenCalled();
     session.stop();
     session.stop();
-    expect(await session.result()).toBe('de whisper');
+    expect(await session.recording()).toBe(audio);
+    await flush();
+    expect(upload).not.toHaveBeenCalled();
+    expect(await session.submit()).toBe('de whisper');
   });
 
   it('rejects start when the microphone is denied', async () => {
@@ -77,12 +92,37 @@ describe('createDictationSession', () => {
       },
     });
     await session.start();
-    await expect(session.result()).rejects.toMatchObject({ reason: 'permission-denied' });
+    await expect(session.recording()).rejects.toMatchObject({ reason: 'permission-denied' });
+    expect(upload).not.toHaveBeenCalled();
+    await flush();
+    expect(release).toHaveBeenCalled();
+  });
+
+  it('deletes a discarded recording without uploading it', async () => {
+    const { session, recorder, upload } = setup({ support: { available: false, locales: [] } });
+    await session.start();
+    session.stop();
+    await session.recording();
+    session.discard();
+    await flush();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(upload).not.toHaveBeenCalled();
+    expect(recorder.finish).toHaveBeenCalled();
+  });
+
+  it('stops the microphone when discarded while recording', async () => {
+    const { session, recorder, upload } = setup({ support: { available: false, locales: [] } });
+    await session.start();
+    session.discard();
+    await flush();
+    expect(recorder.finish).toHaveBeenCalled();
+    expect(release).toHaveBeenCalled();
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('refuses a result before start', async () => {
-    await expect(setup().session.result()).rejects.toThrow('never started');
+  it('refuses a recording or a transcript before start', async () => {
+    await expect(setup().session.recording()).rejects.toThrow('never started');
+    await expect(setup().session.submit()).rejects.toThrow('never started');
   });
 });
 

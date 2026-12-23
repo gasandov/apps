@@ -225,12 +225,21 @@ export const es = {
       'Cuéntanos la receta en voz alta: el nombre, los ingredientes y los pasos. Armamos un borrador que podrás revisar antes de guardar.',
     start: 'Empezar a dictar',
     stop: 'Terminar',
-    recording: 'Escuchando…',
+    stopHint: 'Escuchando… Toca para terminar',
     limit: 'Puedes dictar hasta 5 minutos.',
     working: 'Armando tu receta…',
     liveLabel: 'Lo que llevamos escuchado',
     timer: (seconds: number) =>
       `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+    review: {
+      title: '¿Enviar esta grabación?',
+      message: 'Escúchala antes de enviarla. Con ella armamos el borrador de tu receta.',
+      play: 'Escuchar la grabación',
+      pause: 'Pausar',
+      length: (time: string) => `Duración: ${time}`,
+      submit: 'Enviar',
+      delete: 'Eliminar',
+    },
     typeIt: 'Escribirla yo',
     deniedTitle: 'Necesitamos el micrófono',
     deniedBody:

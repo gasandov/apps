@@ -2,9 +2,12 @@ import { fileProblem } from '@/lib/import/import-file';
 import { TranscriptionError, type Transcriber } from './transcription';
 import type { RecordedAudio } from './recorder';
 
+/** The part of a recording that is uploaded. */
+type WhisperRecording = Pick<RecordedAudio, 'blob' | 'name'>;
+
 export type WhisperTranscriberDeps = Readonly<{
   /** Stops the recorder (if needed) and returns the audio; see `VoiceRecorder.finish`. */
-  getRecording: () => Promise<RecordedAudio>;
+  getRecording: () => Promise<WhisperRecording>;
   /** Uploads the audio to POST /import/transcribe and returns the text. */
   upload: (audio: Blob, name: string) => Promise<string>;
 }>;
@@ -16,7 +19,7 @@ function baseType(type: string): string {
 
 /**
  * The Whisper path of the `Transcriber` interface: the recording is uploaded when
- * `transcribe` is called, whether the user stopped it or on-device dictation failed.
+ * `getRecording` resolves, whether the user stopped it or on-device dictation failed.
  */
 export function createWhisperTranscriber({
   getRecording,
@@ -25,7 +28,7 @@ export function createWhisperTranscriber({
   return {
     path: 'whisper',
     async transcribe() {
-      let recording: RecordedAudio;
+      let recording: WhisperRecording;
       try {
         recording = await getRecording();
       } catch (error) {
