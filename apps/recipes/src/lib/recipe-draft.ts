@@ -2,6 +2,7 @@ import { es } from '@/i18n/es';
 import type { IngredientLine, Recipe, RecipeInput } from '@/store/recipes';
 
 import { formatQuantity } from './format-amount';
+import { ingredientParts, ingredientText } from './ingredient-text';
 import { parseQuantity } from './parse-quantity';
 import { MAX_SERVINGS, MIN_SERVINGS } from './servings';
 import { isWebUrl } from './web-url';
@@ -124,8 +125,24 @@ export function draftFromRecipe(recipe: Recipe): RecipeDraft {
   };
 }
 
-function isBlankIngredient(row: IngredientDraft): boolean {
+export function isBlankIngredient(row: IngredientDraft): boolean {
   return row.name.trim() === '' && row.quantity.trim() === '' && row.note.trim() === '';
+}
+
+/** One line for a closed ingredient row, e.g. "2 tazas de harina" or "sal (al gusto)"; '' when blank. */
+export function ingredientSummary(row: IngredientDraft): string {
+  const name = row.name.trim();
+  if (row.toTaste) {
+    return name === '' ? '' : es.recipeForm.toTasteSummary(name);
+  }
+  const line: IngredientLine = {
+    quantity: parseQuantity(row.quantity),
+    unit: row.unit,
+    ingredientName: name,
+    note: '',
+    scalable: true,
+  };
+  return name === '' ? ingredientParts(line).amount : ingredientText(line);
 }
 
 function parseMinutes(text: string): number | null | 'invalid' {
