@@ -5,6 +5,7 @@ import { ScrollView } from 'react-native';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DishForm } from '@/components/menu/dish-form';
 import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -96,7 +97,7 @@ function DishEditor({ dish, weekStart, onSave, onRemove }: DishEditorProps) {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName="w-full max-w-2xl self-center gap-6 p-6"
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-6 p-6`}
     >
       <Stack.Screen options={{ title: strings.editTitle }} />
       <HStack space="md" className="items-center">

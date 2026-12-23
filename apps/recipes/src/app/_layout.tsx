@@ -10,7 +10,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ColorValue } from 'react-native';
+import { type ColorValue, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaListener } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable, useUniwind } from 'uniwind';
@@ -19,6 +19,7 @@ import { ICON_FONTS } from '@/components/icon';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { LoadingScreen } from '@/components/loading-screen';
 import { ScreenHeader } from '@/components/navigation/screen-header';
+import { TabBar } from '@/components/navigation/tab-bar';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
@@ -69,22 +70,27 @@ function AppNavigator() {
   const navigationTheme = useNavigationTheme();
   return (
     <ThemeProvider value={navigationTheme}>
-      <Stack
-        screenOptions={{
-          // One header for every screen outside the tabs, as wide as the page content.
-          header: (props) => <ScreenHeader {...props} />,
-        }}
-      >
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="recipes/[id]" options={{ title: '' }} />
-        <Stack.Screen name="recipes/cook" options={{ title: es.cookWith.title }} />
-        <Stack.Screen name="recipes/dictate" options={{ title: es.dictate.title }} />
-        <Stack.Screen name="recipes/import" options={{ title: es.importRecipe.title }} />
-        <Stack.Screen name="recipes/new" options={{ title: es.recipeForm.newTitle }} />
-        <Stack.Screen name="recipes/edit/[id]" options={{ title: es.recipeForm.editTitle }} />
-        <Stack.Screen name="menu/add" options={{ title: es.dishForm.addTitle }} />
-        <Stack.Screen name="menu/dish/[id]" options={{ title: es.dishForm.editTitle }} />
-      </Stack>
+      <View className="flex-1 bg-background">
+        <View className="flex-1">
+          <Stack
+            screenOptions={{
+              // One header for every screen outside the tabs, as wide as the page content.
+              header: (props) => <ScreenHeader {...props} />,
+            }}
+          >
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="recipes/[id]" options={{ title: '' }} />
+            <Stack.Screen name="recipes/cook" options={{ title: es.cookWith.title }} />
+            <Stack.Screen name="recipes/dictate" options={{ title: es.dictate.title }} />
+            <Stack.Screen name="recipes/import" options={{ title: es.importRecipe.title }} />
+            <Stack.Screen name="recipes/new" options={{ title: es.recipeForm.newTitle }} />
+            <Stack.Screen name="recipes/edit/[id]" options={{ title: es.recipeForm.editTitle }} />
+            <Stack.Screen name="menu/add" options={{ title: es.dishForm.addTitle }} />
+            <Stack.Screen name="menu/dish/[id]" options={{ title: es.dishForm.editTitle }} />
+          </Stack>
+        </View>
+        <TabBar />
+      </View>
     </ThemeProvider>
   );
 }

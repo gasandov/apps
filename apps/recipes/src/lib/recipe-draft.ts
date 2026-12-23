@@ -74,6 +74,11 @@ export function emptyDraft(): RecipeDraft {
   };
 }
 
+/** Whether the user changed anything in the form. */
+export function draftChanged(draft: RecipeDraft, initial: RecipeDraft): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(initial);
+}
+
 /** Shows a saved quantity without losing precision (⅓ stays 0.333…, not 0.33). */
 export function quantityText(quantity: number): string {
   const formatted = formatQuantity(quantity);

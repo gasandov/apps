@@ -11,6 +11,7 @@ import { ChatBubble } from '@/components/chef/chat-bubble';
 import { MessageBox } from '@/components/chef/message-box';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { SafeAreaView } from '@/components/safe-area-view';
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -46,7 +47,9 @@ export default function ChefScreen() {
         className="flex-1"
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <HStack className="items-center justify-between px-6 pb-2 pt-6">
+        <HStack
+          className={`w-full items-center justify-between self-center px-6 pb-2 pt-6 ${PAGE_WIDTH_CLASS}`}
+        >
           <Heading size="2xl">{strings.title}</Heading>
           {chat.length > 0 && (
             <Button variant="outline" className="min-h-11" onPress={() => setConfirmClear(true)}>
@@ -54,7 +57,10 @@ export default function ChefScreen() {
             </Button>
           )}
         </HStack>
-        <ScrollView ref={scroll} contentContainerClassName="w-full max-w-2xl self-center gap-3 p-6">
+        <ScrollView
+          ref={scroll}
+          contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-3 p-6`}
+        >
           {chat.length === 0 ? (
             <VStack space="md">
               <Text className="text-muted-foreground">{strings.intro}</Text>

@@ -2,6 +2,7 @@ import { es } from '@/i18n/es';
 import type { IngredientLine, Recipe } from '@/store/recipes';
 
 import {
+  draftChanged,
   draftFromRecipe,
   emptyDraft,
   emptyIngredient,
@@ -260,5 +261,13 @@ describe('draftFromRecipe', () => {
       ...result.input,
       sourceType: 'instagram',
     });
+  });
+});
+
+describe('draftChanged', () => {
+  it('is false for an equal copy and true after an edit', () => {
+    const initial = emptyDraft();
+    expect(draftChanged({ ...initial }, initial)).toBe(false);
+    expect(draftChanged({ ...initial, steps: ['Hervir'] }, initial)).toBe(true);
   });
 });

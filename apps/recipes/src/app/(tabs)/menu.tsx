@@ -7,6 +7,7 @@ import { RandomMenuSheet } from '@/components/menu/random-menu-sheet';
 import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
+import { PAGE_WIDTH_CLASS, pageWidth } from '@/components/page-width';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -15,13 +16,10 @@ import { VStack } from '@/components/ui/vstack';
 import { useShownWeek } from '@/hooks/use-shown-week';
 import { es } from '@/i18n/es';
 import { planWeek, weekColumns } from '@/lib/menu';
-import { GRID_MAX_WIDTH } from '@/lib/recipe-grid';
 import { dayIndexOf } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
 import { clearWeek, setMealOut, weekDishesFromTables, weekMealsOutFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
-
-const CONTENT_STYLE = { maxWidth: GRID_MAX_WIDTH };
 
 export default function MenuScreen() {
   const { today, weekStart, setWeekStart } = useShownWeek();
@@ -63,7 +61,7 @@ export default function MenuScreen() {
   const showBreakfast = useValue('showBreakfast');
   const showDinner = useValue('showDinner');
   const { width } = useWindowDimensions();
-  const columns = weekColumns(Math.min(width, GRID_MAX_WIDTH));
+  const columns = weekColumns(pageWidth(width));
   const cellStyle = useMemo((): ViewStyle => ({ width: `${100 / columns}%` }), [columns]);
 
   const dishes = useMemo(
@@ -93,8 +91,7 @@ export default function MenuScreen() {
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView
         ref={scrollView}
-        contentContainerClassName="w-full self-center px-4 pb-6 pt-6"
-        contentContainerStyle={CONTENT_STYLE}
+        contentContainerClassName={`w-full self-center px-4 pb-6 pt-6 ${PAGE_WIDTH_CLASS}`}
       >
         <VStack space="md" className="px-1.5 pb-4">
           <Heading size="2xl">{es.menu.title}</Heading>

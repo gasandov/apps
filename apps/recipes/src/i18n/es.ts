@@ -121,6 +121,10 @@ export const es = {
     saving: 'Guardando…',
     photoSaveFailed: 'No se pudo guardar la foto. Intenta de nuevo o quítala.',
     fixErrors: 'Revisa los campos marcados.',
+    leaveTitle: '¿Salir sin guardar?',
+    leaveMessage: 'Se perderá lo que escribiste en esta receta.',
+    leaveConfirm: 'Salir sin guardar',
+    leaveCancel: 'Seguir editando',
     errors: {
       title: 'Escribe el nombre de la receta.',
       baseServings: 'Escribe un número entero de porciones, de 1 a 99.',
