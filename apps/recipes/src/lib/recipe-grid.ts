@@ -1,13 +1,14 @@
 /**
- * How many recipe cards fit in a row for a page `width` points wide: two on
- * phones (the owner's choice), three on tablets and narrow desktop windows,
- * four on wide screens, so cards stay about phone-card size on the web.
+ * How many recipe cards fit in a row of a page `width` points wide (the page,
+ * not the window: see `pageWidth`): two on phones (the owner's choice), three
+ * on laptops, four on wide screens, so cards stay about phone-card size on the
+ * web.
  */
 export function gridColumns(width: number): number {
-  if (width >= 1024) {
+  if (width >= 900) {
     return 4;
   }
-  return width >= 700 ? 3 : 2;
+  return width >= 600 ? 3 : 2;
 }
 
 /**
