@@ -58,6 +58,7 @@ export function createOnDeviceTranscriber(
         const finished: string[] = [];
         let current = '';
         let finishing = false;
+        let heard = false;
         let emptySegments = 0;
         let unsubscribe: () => void = () => {};
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -70,9 +71,7 @@ export function createOnDeviceTranscriber(
         const commitCurrent = () => {
           if (current.trim().length > 0) {
             finished.push(current);
-            emptySegments = 0;
-          } else {
-            emptySegments += 1;
+            heard = true;
           }
           current = '';
         };
@@ -95,6 +94,9 @@ export function createOnDeviceTranscriber(
           },
           onEnd: () => {
             commitCurrent();
+            // Counted once per segment: a final result has already committed its text.
+            emptySegments = heard ? 0 : emptySegments + 1;
+            heard = false;
             if (finishing || emptySegments >= MAX_EMPTY_SEGMENTS) {
               cleanup();
               resolve(joinSegments(finished, ''));

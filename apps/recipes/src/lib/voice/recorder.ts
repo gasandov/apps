@@ -24,7 +24,7 @@ type Timer = ReturnType<typeof setTimeout>;
 
 export type VoiceRecorderOptions = Readonly<{
   maxSeconds?: number;
-  /** Called when the recording stopped by itself at the limit. */
+  /** Called when the recording stops by itself at the limit, just before it does. */
   onLimit?: () => void;
   setTimer?: (callback: () => void, ms: number) => Timer;
   clearTimer?: (timer: Timer) => void;
@@ -75,7 +75,9 @@ export function createVoiceRecorder(
       started = true;
       timer = setTimer(() => {
         timer = undefined;
-        void finish().then(() => onLimit?.());
+        // First, as when the user stops: the recognizer must end before the audio mode changes.
+        onLimit?.();
+        finish().catch(() => undefined); // Read by whoever calls `finish` next.
       }, maxSeconds * 1000);
     },
     finish,

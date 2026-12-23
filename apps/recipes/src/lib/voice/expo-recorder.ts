@@ -42,7 +42,10 @@ export function createExpoRecorderEngine(): RecorderEngine {
     async stop() {
       await recorder.stop();
       // Back to playback, so the recording is heard on the speaker, not the earpiece.
-      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true });
+      // Failing here (e.g. during a call) must not lose the recording.
+      await setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
+        () => undefined,
+      );
       const { uri } = recorder;
       if (uri === null) throw new Error('The recording has no file');
       const file = await (await fetch(uri)).blob();

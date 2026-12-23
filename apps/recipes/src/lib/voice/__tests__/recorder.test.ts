@@ -96,4 +96,13 @@ describe('createVoiceRecorder', () => {
     const { recorder } = setup();
     await expect(recorder.finish()).rejects.toThrow();
   });
+
+  it('announces the limit before it stops, so the recognizer ends first', async () => {
+    const { recorder, calls, limitHits, fire } = setup();
+    await recorder.start();
+    fire();
+    expect(limitHits).toEqual(['limit']);
+    expect(await recorder.finish()).toBe(audio);
+    expect(calls).toEqual(['start', 'stop']);
+  });
 });
