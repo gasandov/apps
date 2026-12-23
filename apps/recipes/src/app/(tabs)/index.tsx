@@ -2,10 +2,10 @@ import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
-import { RecipeCard } from '@/components/recipes/recipe-card';
-import { SafeAreaView } from '@/components/safe-area-view';
 import { Icon } from '@/components/icon';
+import { RecipeCard } from '@/components/recipes/recipe-card';
+import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
+import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Input, InputField } from '@/components/ui/input';
@@ -198,27 +198,9 @@ export default function RecipesScreen() {
       <View pointerEvents="box-none" className="absolute inset-x-0 bottom-4 items-center">
         <View
           pointerEvents="box-none"
-          className="w-full flex-row items-center justify-end gap-3 px-[22px]"
+          className="w-full flex-row items-center justify-end gap-3"
           style={GRID_CONTENT_STYLE}
         >
-          <Link href="/recipes/import" asChild>
-            <Button
-              variant="outline"
-              className="min-h-14 w-14 rounded-xl bg-background px-0 shadow-lg"
-              aria-label={es.importRecipe.open}
-            >
-              <Icon name="file-import" size={22} colorClassName="accent-foreground" />
-            </Button>
-          </Link>
-          <Link href="/recipes/dictate" asChild>
-            <Button
-              variant="outline"
-              className="min-h-14 w-14 rounded-xl bg-background px-0 shadow-lg"
-              aria-label={es.dictate.open}
-            >
-              <Icon name="microphone" size={22} colorClassName="accent-foreground" />
-            </Button>
-          </Link>
           <Link href="/recipes/new" asChild>
             <Button
               className="min-h-14 w-14 rounded-xl px-0 shadow-lg"

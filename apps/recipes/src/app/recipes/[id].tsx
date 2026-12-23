@@ -4,12 +4,12 @@ import { ScrollView, View } from 'react-native';
 
 import { RecipeChatSheet } from '@/components/chef/recipe-chat-sheet';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { Icon } from '@/components/icon';
+import { HeaderIconButton } from '@/components/navigation/header-icon-button';
+import { PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
-import { Icon } from '@/components/icon';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
-import { HeaderIconButton } from '@/components/navigation/header-icon-button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
@@ -160,7 +160,7 @@ function RecipeDetail({
         <VStack space="md">
           <Heading size="xl">{es.recipeDetail.steps}</Heading>
           {recipe.steps.map((step, index) => (
-            <HStack key={`${index}-${step}`} space="md" className="items-start">
+            <HStack key={`${index}-${step}`} space="md" className="items-center">
               <View
                 className="size-8 items-center justify-center rounded-full bg-accent"
                 accessibilityElementsHidden
