@@ -1,9 +1,13 @@
 import { MAX_VOICE_SECONDS } from '@apps/shared';
 import { TranscriptionError } from './transcription';
 
-/** A finished recording, held in memory only. */
+/** A finished recording, kept only until it is sent or deleted. */
 export type RecordedAudio = Readonly<{
   blob: Blob;
+  /** Where a player can read it. */
+  uri: string;
+  /** Deletes what `uri` points to; call it when the recording is no longer needed. */
+  release: () => void;
   /** File name sent with the upload; its extension matches the format. */
   name: string;
 }>;

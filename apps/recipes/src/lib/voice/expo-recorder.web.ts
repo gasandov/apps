@@ -48,7 +48,14 @@ export function createExpoRecorderEngine(): RecorderEngine {
       await stopped;
       releaseMicrophone();
       const type = active.mimeType === '' ? 'audio/webm' : active.mimeType.split(';')[0];
-      return { blob: new Blob(chunks, { type }), name: `dictation.${extensionFor(type)}` };
+      const blob = new Blob(chunks, { type });
+      const uri = URL.createObjectURL(blob);
+      return {
+        blob,
+        name: `dictation.${extensionFor(type)}`,
+        uri,
+        release: () => URL.revokeObjectURL(uri),
+      };
     },
   };
 }

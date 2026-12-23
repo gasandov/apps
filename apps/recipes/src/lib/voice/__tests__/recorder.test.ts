@@ -5,6 +5,8 @@ import { TranscriptionError } from '../transcription';
 const audio: RecordedAudio = {
   blob: new Blob(['x'], { type: 'audio/mp4' }),
   name: 'dictation.m4a',
+  uri: 'file:///dictation.m4a',
+  release: () => undefined,
 };
 
 function setup({ granted = true, startFails = false } = {}) {

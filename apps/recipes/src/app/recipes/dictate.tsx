@@ -3,6 +3,7 @@ import { ScrollView } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { RecordingReviewDialog } from '@/components/recipes/recording-review-dialog';
 import { Button, ButtonSpinner, ButtonText } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
@@ -12,7 +13,8 @@ import { es } from '@/i18n/es';
 /** «Dictar receta»: the user says the recipe aloud and gets a draft to review. */
 export default function DictateRecipeScreen() {
   const router = useRouter();
-  const { phase, seconds, liveText, error, toggle } = useVoiceDictation();
+  const { phase, seconds, liveText, recordingUri, error, start, stop, submit, discard } =
+    useVoiceDictation();
   const strings = es.dictate;
   const recording = phase === 'recording';
   const working = phase === 'working';
@@ -38,7 +40,7 @@ export default function DictateRecipeScreen() {
           variant={recording ? 'destructive' : 'default'}
           isDisabled={working}
           aria-label={recording ? strings.stop : strings.start}
-          onPress={() => toggle(() => router.replace('/recipes/new'))}
+          onPress={recording ? stop : start}
         >
           {working ? (
             <ButtonSpinner />
@@ -53,7 +55,7 @@ export default function DictateRecipeScreen() {
           )}
         </Button>
         <Text className="font-semibold">
-          {working ? strings.working : recording ? strings.recording : strings.start}
+          {working ? strings.working : recording ? strings.stopHint : strings.start}
         </Text>
         {recording ? <Text className="text-2xl">{strings.timer(seconds)}</Text> : null}
         <Text className="text-sm text-muted-foreground">{strings.limit}</Text>
@@ -75,6 +77,15 @@ export default function DictateRecipeScreen() {
         <Button variant="outline" onPress={() => router.replace('/recipes/new')}>
           <ButtonText>{strings.typeIt}</ButtonText>
         </Button>
+      ) : null}
+
+      {phase === 'review' && recordingUri !== null ? (
+        <RecordingReviewDialog
+          uri={recordingUri}
+          seconds={seconds}
+          onSubmit={() => submit(() => router.replace('/recipes/new'))}
+          onDelete={discard}
+        />
       ) : null}
     </ScrollView>
   );
