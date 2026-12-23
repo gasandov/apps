@@ -43,9 +43,8 @@ export function DishForm({ weekStart, value, meals, hideCourse = false, onChange
           label={es.dishForm.course}
           options={courseOptions(value.course)}
           value={value.course}
-          allowAny={false}
           wrap
-          onChange={(course) => onChange({ ...value, course: course ?? value.course })}
+          onChange={(course) => onChange({ ...value, course })}
         />
       )}
       <VStack space="xs">
@@ -83,9 +82,8 @@ export function DishForm({ weekStart, value, meals, hideCourse = false, onChange
           label={es.dishForm.meal}
           options={mealOptions}
           value={value.meal}
-          allowAny={false}
           wrap
-          onChange={(meal) => onChange({ ...value, meal: meal ?? value.meal })}
+          onChange={(meal) => onChange({ ...value, meal })}
         />
       ) : null}
     </VStack>

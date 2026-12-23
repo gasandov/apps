@@ -74,7 +74,8 @@ export function SelectField<T>({
           />
           <Icon name="chevron-down" size={14} colorClassName="accent-muted-foreground" />
         </SelectTrigger>
-        <SelectPortal>
+        {/* A real modal on phones, so screen readers stay in the open list. */}
+        <SelectPortal useRNModal>
           <SelectBackdrop />
           <SelectContent className="max-h-[70%]">
             <SelectDragIndicatorWrapper>
@@ -86,6 +87,9 @@ export function SelectField<T>({
                   key={`${index}-${option.label}`}
                   label={option.label}
                   value={String(index)}
+                  // Select marks the choice only by color.
+                  role="radio"
+                  aria-checked={index === selected}
                 />
               ))}
             </SelectScrollView>
