@@ -11,7 +11,6 @@ export const es = {
   tabs: {
     recipes: 'Recetas',
     menu: 'Menú',
-    chef: 'CHEF',
     groceryList: 'Compras',
     settings: 'Ajustes',
   },
@@ -49,11 +48,12 @@ export const es = {
     noResults: 'No hay recetas con estos filtros.',
     noResultsWithSearch: 'No hay recetas con estos filtros y esta búsqueda.',
     noFavorites: (addLabel: string) =>
-      `Aún no tienes recetas favoritas. Abre una receta y toca «${addLabel}».`,
+      `Aún no tienes recetas favoritas. Toca el corazón de una receta («${addLabel}»).`,
   },
   favorites: {
     add: 'Agregar a favoritas',
     remove: 'Quitar de favoritas',
+    ofRecipe: (action: string, title: string) => `${action}: «${title}»`,
   },
   recipeDetail: {
     notFound: 'No encontramos esta receta. Es posible que se haya eliminado.',
@@ -65,6 +65,7 @@ export const es = {
     ingredients: 'Ingredientes',
     steps: 'Preparación',
     notes: 'Notas y consejos',
+    sourceUrl: 'Enlace de origen',
     ingredientWithUnit: (amount: string, name: string) => `${amount} de ${name}`,
     ingredientCount: (amount: string, name: string) => `${amount} ${name}`,
     stepNumber: (position: number) => `Paso ${position}`,

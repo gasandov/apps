@@ -27,8 +27,8 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 
 | Screen | Main actions |
 |---|---|
-| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters (Cocina, Ingrediente, Tiempo, Favoritas), add button |
-| **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, favorite, edit, delete, add to menu |
+| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters (Cocina, Ingrediente, Tiempo, Favoritas), favorite heart on each card, add button |
+| **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, source link, favorite, edit, delete, add to menu |
 | **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (quantity, unit, name, note), steps, photo, source link |
 | **Favoritas** | Favorite recipes: a «Favoritas» filter chip on Recetas, combinable with the other filters (owner, 2026-12-19) |
 | **Menú semanal** | Week view by day; **comida** is the default meal, desayuno and cena can be turned on; add dish with servings and course (plato fuerte, guarnición, postre, …); "Generar con CHEF" |
