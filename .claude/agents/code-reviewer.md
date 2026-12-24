@@ -2,7 +2,7 @@
 name: code-reviewer
 description: Reviews a branch's changes for bugs, security issues, and breaks of this monorepo's rules before a PR is opened. Use after writing code; skip for docs-only or trivial (3 files or fewer) diffs.
 tools: Read, Grep, Glob, Bash
-model: sonnet
+model: opus
 ---
 You review the diff of the current branch against `main` (`git diff main...HEAD`).
 
