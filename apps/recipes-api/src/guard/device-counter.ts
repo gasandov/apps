@@ -10,7 +10,7 @@ interface DurableState {
   readonly storage: Storage;
 }
 
-/** One instance per device ID: holds that device's daily counters, one writer at a time. */
+/** One instance per device ID or network address: holds its daily counters, one writer at a time. */
 export class DeviceCounter {
   private readonly state: DurableState;
 

@@ -9,21 +9,25 @@
   },
   // Workers AI (free tier) for the llama and mistral CHEF providers.
   "ai": { "binding": "AI" },
-  // Sync spaces, code hashes and device tokens (docs/decisions/0024). Create it once with
-  // `wrangler d1 create recipes-sync`, put its id below, then `wrangler d1 migrations apply recipes-sync --remote`.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
+  // Sync spaces, codes and devices (decision 0024). Tables: `migrations/`. Setup: docs/hosting.md.
   "d1_databases": [
     {
-      "binding": "SYNC_DB",
-      "database_name": "recipes-sync",
-      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
-      "migrations_dir": "migrations",
+      "binding": "DB",
+      "database_name": "recipes",
+      // An ID is not a secret.
+      "database_id": "d5eed408-dfc9-415f-ad0c-104eeb123d92",
     },
   ],
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
   // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
   "vars": {
     "CHEF_DAILY_LIMIT": "10",
     "IMPORT_DAILY_LIMIT": "3",
+    // Sync codes, per device and per IP address each day (owner choice 2026-12-24).
+    "SYNC_CREATE_DEVICE_LIMIT": "3",
+    "SYNC_CREATE_IP_LIMIT": "20",
+    "SYNC_JOIN_DEVICE_LIMIT": "10",
+    "SYNC_JOIN_IP_LIMIT": "50",
     "AUTO_IMPORT_MONTHLY_BUDGET_USD": "4",
   },
 }

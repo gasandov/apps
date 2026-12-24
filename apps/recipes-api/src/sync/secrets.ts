@@ -1,67 +1,58 @@
-// Pure helpers for sync codes and device tokens. Both are random, so a fast hash is enough (0024).
+/** Crockford base32: no I, L, O or U, so a code is hard to misread. 32 symbols = 5 bits each. */
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** 28 symbols × 5 bits = 140 random bits (decision 0024 asks for at least 128). */
+const CODE_LENGTH = 28;
+const GROUP_LENGTH = 4;
+const TOKEN_BYTES = 32;
 
-const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32: no I, L, O, U
-const CODE_BYTES = 16; // 128 bits
-const GROUP = 5;
+const CODE = new RegExp(`^[${ALPHABET}]{${CODE_LENGTH}}$`);
+const TOKEN = new RegExp(`^[0-9a-f]{${TOKEN_BYTES * 2}}$`);
 
-/** Encodes bytes as base32 text, 5 bits per character. */
-export function encodeBase32(bytes: Uint8Array): string {
-  let bits = 0;
-  let value = 0;
-  let out = '';
-  for (const byte of bytes) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += ALPHABET[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-    value &= (1 << bits) - 1;
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** A new sync code without separators. 256 is a multiple of 32, so every symbol is equally likely. */
+export function newCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH));
+  return Array.from(bytes, (byte) => ALPHABET.charAt(byte % ALPHABET.length)).join('');
+}
+
+/** The code as people see it: "7K2M-9QXR-…". */
+export function formatCode(code: string): string {
+  const groups: string[] = [];
+  for (let start = 0; start < code.length; start += GROUP_LENGTH) {
+    groups.push(code.slice(start, start + GROUP_LENGTH));
   }
-  if (bits > 0) out += ALPHABET[(value << (5 - bits)) & 31];
-  return out;
+  return groups.join('-');
 }
-
-/** A new sync code with 128 random bits as plain text: the form that is hashed and stored. */
-export function generatePlainSyncCode(
-  random: (length: number) => Uint8Array = randomBytes,
-): string {
-  return encodeBase32(random(CODE_BYTES));
-}
-
-/** The plain code in groups for people, e.g. "7K2QF-9XM3D-…". */
-export function formatSyncCode(plain: string): string {
-  return (plain.match(new RegExp(`.{1,${GROUP}}`, 'g')) ?? []).join('-');
-}
-
-const CODE_LENGTH = Math.ceil((CODE_BYTES * 8) / 5);
 
 /**
- * Turns what a person typed into the plain code: upper case, no spaces or dashes, and the
- * look-alike letters Crockford treats as the same (O as 0, I and L as 1).
- * Returns null when it cannot be a code, so no hash or lookup is wasted on it.
+ * Reads a code typed by a person: ignores case, spaces and dashes, and accepts the
+ * look-alikes O for 0 and I or L for 1. Undefined if it can't be a code.
  */
-export function normalizeSyncCode(input: string): string | null {
-  const text = input.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
-  return text.length === CODE_LENGTH && [...text].every((ch) => ALPHABET.includes(ch))
-    ? text
-    : null;
+export function parseCode(text: string): string | undefined {
+  const code = text
+    .toUpperCase()
+    .replace(/[\s\-–—]/g, '')
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1');
+  return CODE.test(code) ? code : undefined;
 }
 
-/** A new device token: 256 random bits as URL-safe text. */
-export function generateDeviceToken(random: (length: number) => Uint8Array = randomBytes): string {
-  return btoa(String.fromCharCode(...random(32)))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '');
+/** A new device token: 256 random bits as hex. */
+export function newToken(): string {
+  return toHex(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES)));
 }
 
-/** SHA-256 as hex. The server stores this, never the code or the token itself. */
-export async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+/** The device token in an `Authorization: Bearer <token>` header, if it is well formed. */
+export function tokenFromHeader(header: string | undefined): string | undefined {
+  const token = header?.match(/^Bearer (\S+)$/i)?.[1];
+  return token !== undefined && TOKEN.test(token) ? token : undefined;
 }
 
-function randomBytes(length: number): Uint8Array {
-  return crypto.getRandomValues(new Uint8Array(length));
+/** SHA-256 as hex. A fast hash is enough: codes and tokens are random, not chosen by people. */
+export async function hashSecret(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return toHex(new Uint8Array(digest));
 }

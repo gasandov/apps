@@ -29,6 +29,19 @@ One-time setup (owner): create a second Workers Builds project from the same rep
 
 Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
 
+### Database (D1)
+The API keeps sync spaces, codes and devices ([ADR 0024](decisions/0024-sync-code-and-google.md)) in one D1 database, `recipes` (free plan). Its tables are the SQL files in `apps/recipes-api/migrations/`.
+
+One-time setup (owner), from `apps/recipes-api`, **before** merging the PR that adds the database:
+
+1. `npx wrangler login`, with the account that holds the `recipes-api` Worker.
+2. `npx wrangler d1 create recipes`, then copy the `database_id` it prints into `wrangler.jsonc` (an ID is not a secret).
+3. `npx wrangler d1 migrations apply recipes --remote`.
+
+Deploys do not apply migrations. When a PR adds one, run step 3 from its branch before merging.
+
+Local: `npx wrangler d1 migrations apply recipes --local`, once per new migration, before `pnpm --filter @apps/recipes-api dev`.
+
 ## Tokens and secrets
 Two separate things, never mixed:
 
@@ -37,14 +50,3 @@ Two separate things, never mixed:
 **CHEF at runtime (no Cloudflare token).**
 - Workers AI (chat model and Whisper): the Worker uses the built-in `env.AI` binding declared in `wrangler.jsonc`. No token needed. A Workers AI Read token would only be needed if something outside Cloudflare called the AI directly, which our plan does not do.
 - Claude Haiku: needs an Anthropic API key stored as a Worker secret (`wrangler secret put ANTHROPIC_API_KEY`). Set a monthly spend limit in the Anthropic console.
-
-## Sync database (D1)
-The sync routes (`/sync/*`, [0024](decisions/0024-sync-code-and-google.md)) store spaces, code hashes and device tokens in the D1 database `recipes-sync`. Create it once, then apply the migrations in `apps/recipes-api/migrations/`:
-
-```
-cd apps/recipes-api
-pnpm exec wrangler d1 create recipes-sync      # prints the database_id
-# put that id in wrangler.jsonc (d1_databases[0].database_id; an id is not a secret)
-pnpm exec wrangler d1 migrations apply recipes-sync --remote
-```
-The Worker also needs the existing `TURNSTILE_SECRET`. Do this before the Worker is deployed with the sync routes: `wrangler deploy` fails while `database_id` is still the placeholder.
