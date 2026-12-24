@@ -136,14 +136,19 @@ function osvScanner(root) {
   });
 }
 
-function gitleaks(root, base) {
-  const folder = mkdtempSync(path.join(tmpdir(), 'review-scan-'));
-  const report = path.join(folder, 'gitleaks.json');
+function gitleaks(root, base, head) {
+  let folder;
   try {
+    folder = mkdtempSync(path.join(tmpdir(), 'review-scan-'));
+    const report = path.join(folder, 'gitleaks.json');
+    // Pointed at the Git data and run from an empty folder: in the checkout, a PR could hide a
+    // secret with its own .gitleaks.toml or .gitleaksignore.
+    const gitData = git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir')?.trim();
+    if (!gitData) return failed('no Git data');
     // By default leaks and errors both exit with 1, so leaks get their own code.
     const args = ['git', '--redact', '--no-banner', '--exit-code', '3', '--ignore-gitleaks-allow'];
-    args.push('--log-opts', `${base}..HEAD`, '--report-format', 'json', '--report-path', report);
-    const result = run('gitleaks', [...args, '.'], root);
+    args.push('--log-opts', `${base}..${head}`, '--report-format', 'json', '--report-path', report);
+    const result = run('gitleaks', [...args, gitData], folder);
     if (result.missing) return skipped('not installed');
     if (result.status !== 0 && result.status !== 3) return failed(`exit code ${result.status}`);
     // Only where the secret is, never the match itself.
@@ -155,7 +160,7 @@ function gitleaks(root, base) {
   } catch {
     return failed('unexpected output');
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    if (folder) rmSync(folder, { recursive: true, force: true });
   }
 }
 
@@ -229,7 +234,8 @@ function main() {
   const base = baseCommit && git(root, 'merge-base', baseCommit.trim(), 'HEAD')?.trim();
   if (!base) usageError(`No common commit with ${baseRef}; fetch it or pass --base`);
 
-  const diff = git(root, 'diff', '--name-only', '-z', `${base}..HEAD`);
+  const head = git(root, 'rev-parse', 'HEAD')?.trim();
+  const diff = git(root, 'diff', '--name-only', '-z', `${base}..${head}`);
   if (diff === undefined) usageError('git diff failed');
   const changed = diff.split('\0').filter(Boolean);
   // Deleted files count for the dependency checks, but there is nothing left in them to scan.
@@ -238,11 +244,13 @@ function main() {
   );
   const dependenciesChanged = changed.some((file) => DEPENDENCIES.test(file));
 
-  console.log(`Range: ${base}..${git(root, 'rev-parse', 'HEAD')?.trim()}`);
+  console.log(`Range: ${base}..${head}`);
   console.log(`Changed files: ${changed.length}, to review: ${files.length}`);
   for (const file of files) console.log(`  ${clean(file)}`);
-  if (git(root, 'status', '--porcelain', '--untracked-files=no')) {
-    console.log('Warning: uncommitted changes in this checkout; tools that read files see them.');
+  if (git(root, 'status', '--porcelain')) {
+    console.log(
+      'Warning: uncommitted or untracked files in this checkout; tools that read files see them.',
+    );
   }
 
   const untrusted = () => skipped('runs code from the checkout; needs --trusted');
@@ -252,11 +260,15 @@ function main() {
     eslint: trusted ? eslint(root, files) : untrusted(),
     'pnpm audit': dependenciesChanged ? audit(root) : noDependencies(),
     'osv-scanner': dependenciesChanged ? osvScanner(root) : noDependencies(),
-    gitleaks: gitleaks(root, base),
+    gitleaks: gitleaks(root, base, head),
     semgrep: semgrep(root, files),
     actionlint: actionlint(root, files),
   };
   for (const [name, result] of Object.entries(results)) print(name, result);
+  if (git(root, 'rev-parse', 'HEAD')?.trim() !== head) {
+    console.log('FAILED: HEAD changed during the scan; run it again.');
+    process.exitCode = 1;
+  }
   if (Object.values(results).some(({ status }) => status === 'FAILED')) process.exitCode = 1;
 }
 
