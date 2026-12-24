@@ -63,11 +63,9 @@ function ColorSchemeChoice() {
       label={es.settings.colorSchemeLabel}
       options={COLOR_SCHEME_OPTIONS}
       value={scheme}
-      allowAny={false}
       // Wraps instead of scrolling sideways, so all three show with large text.
       wrap
-      onChange={(next) => {
-        const chosen = next ?? 'system';
+      onChange={(chosen) => {
         store.setValue('colorScheme', chosen);
         // Only on a real choice: a store that failed to load must not overwrite the web copy.
         rememberColorScheme(chosen);

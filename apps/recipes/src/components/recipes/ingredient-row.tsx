@@ -2,7 +2,6 @@ import { CollapsibleRow } from '@/components/recipes/collapsible-row';
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { UnitPicker } from '@/components/recipes/unit-picker';
 import { Button, ButtonText } from '@/components/ui/button';
-import { Text } from '@/components/ui/text';
 import { es } from '@/i18n/es';
 import { parseQuantity } from '@/lib/parse-quantity';
 import { type IngredientDraft, ingredientSummary } from '@/lib/recipe-draft';
@@ -66,9 +65,6 @@ export function IngredientRow({
             onChangeText={(quantity) => onChange({ ...row, quantity })}
             keyboardType="decimal-pad"
           />
-          <Text size="sm" bold>
-            {form.unit}
-          </Text>
           <UnitPicker
             value={row.unit}
             quantity={parseQuantity(row.quantity)}
