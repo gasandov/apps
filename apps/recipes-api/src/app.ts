@@ -10,6 +10,7 @@ import { createImportImageRoutes } from './import/image';
 import { createImportLinkRoutes } from './import/link';
 import { createImportTextRoutes } from './import/text';
 import { createImportVideoRoutes } from './import/video';
+import { createSyncRoutes } from './sync/routes';
 
 export const app = new Hono();
 
@@ -22,7 +23,7 @@ app.use(
   '*',
   cors({
     origin: ['https://recipes.apps-recipes-api.workers.dev', 'http://localhost:8081'],
-    allowHeaders: ['Content-Type', 'X-Device-Id', 'X-Turnstile-Token'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Device-Id', 'X-Turnstile-Token'],
     exposeHeaders: ['X-Remaining'],
   }),
 );
@@ -37,3 +38,4 @@ app.route('/import', createImportImageRoutes());
 app.route('/import', createImportVideoRoutes());
 app.route('/import', createImportAudioRoutes());
 app.route('/import', createImportLinkRoutes());
+app.route('/sync', createSyncRoutes());

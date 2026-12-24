@@ -10,10 +10,24 @@
   // Workers AI (free tier) for the llama and mistral CHEF providers.
   "ai": { "binding": "AI" },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
+  // Sync spaces, codes and devices (decision 0024). Tables: `migrations/`. Setup: docs/hosting.md.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "recipes",
+      // Replace with the ID that `wrangler d1 create recipes` prints. An ID is not a secret.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
   // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
   "vars": {
     "CHEF_DAILY_LIMIT": "10",
     "IMPORT_DAILY_LIMIT": "3",
+    // Sync codes, per device and per IP address each day (owner choice 2026-12-24).
+    "SYNC_CREATE_DEVICE_LIMIT": "3",
+    "SYNC_CREATE_IP_LIMIT": "20",
+    "SYNC_JOIN_DEVICE_LIMIT": "10",
+    "SYNC_JOIN_IP_LIMIT": "50",
     "AUTO_IMPORT_MONTHLY_BUDGET_USD": "4",
   },
 }

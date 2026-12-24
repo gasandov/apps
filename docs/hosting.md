@@ -29,6 +29,19 @@ One-time setup (owner): create a second Workers Builds project from the same rep
 
 Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
 
+### Database (D1)
+The API keeps sync spaces, codes and devices ([ADR 0024](decisions/0024-sync-code-and-google.md)) in one D1 database, `recipes` (free plan). Its tables are the SQL files in `apps/recipes-api/migrations/`.
+
+One-time setup (owner), from `apps/recipes-api`, **before** merging the PR that adds the database:
+
+1. `npx wrangler login`, with the account that holds the `recipes-api` Worker.
+2. `npx wrangler d1 create recipes`, then copy the `database_id` it prints into `wrangler.jsonc` (an ID is not a secret).
+3. `npx wrangler d1 migrations apply recipes --remote`.
+
+Deploys do not apply migrations. When a PR adds one, run step 3 from its branch before merging.
+
+Local: `npx wrangler d1 migrations apply recipes --local`, once per new migration, before `pnpm --filter @apps/recipes-api dev`.
+
 ## Tokens and secrets
 Two separate things, never mixed:
 

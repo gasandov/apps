@@ -21,12 +21,14 @@ describe('CORS', () => {
       headers: {
         Origin: 'https://recipes.apps-recipes-api.workers.dev',
         'Access-Control-Request-Method': 'POST',
-        'Access-Control-Request-Headers': 'x-device-id,x-turnstile-token,content-type',
+        'Access-Control-Request-Headers':
+          'authorization,x-device-id,x-turnstile-token,content-type',
       },
     });
     expect(res.headers.get('Access-Control-Allow-Origin')).toBe(
       'https://recipes.apps-recipes-api.workers.dev',
     );
     expect(res.headers.get('Access-Control-Allow-Headers')).toContain('X-Device-Id');
+    expect(res.headers.get('Access-Control-Allow-Headers')).toContain('Authorization');
   });
 });

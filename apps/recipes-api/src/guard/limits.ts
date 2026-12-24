@@ -1,5 +1,8 @@
 export type AiFeature = 'chef' | 'import';
 
+/** Everything a daily counter can count. */
+export type CountedFeature = AiFeature | 'sync_create' | 'sync_join';
+
 export interface DayCount {
   readonly day: string;
   readonly count: number;
@@ -18,12 +21,15 @@ export function dayKey(now: Date): string {
   return now.toISOString().slice(0, 10);
 }
 
-/** Reads a limit from configuration; falls back to the default when missing or invalid. */
-export function parseLimit(raw: string | undefined, feature: AiFeature): number {
+/** Reads a limit from configuration; uses the fallback when it is missing or invalid. */
+export function limitFromText(raw: string | undefined, fallback: number): number {
   const value = Number(raw);
-  return raw !== undefined && Number.isInteger(value) && value >= 0
-    ? value
-    : DEFAULT_LIMITS[feature];
+  return raw !== undefined && Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+/** The configured limit of an AI feature, or its default. */
+export function parseLimit(raw: string | undefined, feature: AiFeature): number {
+  return limitFromText(raw, DEFAULT_LIMITS[feature]);
 }
 
 /** Pure counting rule: a new day starts from zero; a request over the limit is not counted. */
