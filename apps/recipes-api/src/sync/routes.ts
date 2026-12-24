@@ -32,12 +32,12 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
   const routes = new Hono<{ Bindings: SyncBindings }>();
 
   routes.post('/spaces', syncGuard('create', fetcher), async (c) => {
-    const { code, token } = await createSpace(c.env.DB);
+    const { code, token } = await createSpace(c.env.DB, c.var.deviceId);
     return c.json({ code: formatCode(code), token }, 201);
   });
 
   routes.post('/devices', readCode, syncGuard('join', fetcher), async (c) => {
-    const token = await joinSpace(c.env.DB, c.var.code);
+    const token = await joinSpace(c.env.DB, c.var.code, c.var.deviceId);
     return token ? c.json({ token }, 201) : c.json({ error: 'code_not_found' }, 404);
   });
 

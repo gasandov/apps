@@ -102,7 +102,7 @@ describe('sync spaces', () => {
     const created = await api.create();
     expect(created.status).toBe(201);
     const { code } = await secrets(created);
-    const joined = await api.join(code.toLowerCase());
+    const joined = await api.join(code.toLowerCase(), deviceId(2));
     expect(joined.status).toBe(201);
     expect(api.rows('SELECT DISTINCT space_id FROM sync_devices')).toHaveLength(1);
     expect(api.rows('SELECT id FROM sync_devices')).toHaveLength(2);
@@ -135,7 +135,7 @@ describe('sync spaces', () => {
   it('replaces the code: the old one stops working and other devices are disconnected', async () => {
     const api = setup();
     const first = await secrets(await api.create());
-    const second = await secrets(await api.join(first.code));
+    const second = await secrets(await api.join(first.code, deviceId(2)));
     const other = await secrets(await api.create());
 
     const replaced = await api.replace(first.token);
@@ -144,20 +144,34 @@ describe('sync spaces', () => {
 
     expect((await api.join(first.code)).status).toBe(404);
     expect((await api.disconnect(second.token)).status).toBe(401);
-    expect((await api.join(code)).status).toBe(201);
+    expect((await api.join(code, deviceId(2))).status).toBe(201);
     expect((await api.replace(first.token)).status).toBe(200);
     // Another space is not touched.
-    expect((await api.join(other.code)).status).toBe(201);
+    expect((await api.join(other.code, deviceId(2))).status).toBe(201);
     expect((await api.disconnect(other.token)).status).toBe(204);
+  });
+
+  it('cancels the old access of a device that joins the same space again', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    const again = await secrets(await api.join(first.code, deviceId(2).toUpperCase()));
+    expect((await api.disconnect(second.token)).status).toBe(401);
+    expect(api.rows('SELECT id FROM sync_devices')).toHaveLength(2);
+    // An unknown code changes nothing, and the same device can be in another space.
+    expect((await api.join(newCode(), deviceId(2))).status).toBe(404);
+    expect((await api.create(deviceId(2))).status).toBe(201);
+    expect((await api.disconnect(again.token)).status).toBe(204);
+    expect((await api.disconnect(first.token)).status).toBe(204);
   });
 
   it('changes nothing when a revoked device tries to replace the code', async () => {
     const api = setup();
     const first = await secrets(await api.create());
-    const second = await secrets(await api.join(first.code));
+    const second = await secrets(await api.join(first.code, deviceId(2)));
     expect((await api.disconnect(second.token)).status).toBe(204);
     expect((await api.replace(second.token)).status).toBe(401);
-    expect((await api.join(first.code)).status).toBe(201);
+    expect((await api.join(first.code, deviceId(3))).status).toBe(201);
     expect((await api.disconnect(first.token)).status).toBe(204);
   });
 

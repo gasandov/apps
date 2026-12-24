@@ -6,7 +6,10 @@ function hasRow(result: QueryResult | undefined): boolean {
 }
 
 /** Creates a space with its first code and device. The secrets are returned once and never stored. */
-export async function createSpace(db: Database): Promise<{ code: string; token: string }> {
+export async function createSpace(
+  db: Database,
+  deviceId: string,
+): Promise<{ code: string; token: string }> {
   const spaceId = crypto.randomUUID();
   const code = newCode();
   const token = newToken();
@@ -18,28 +21,41 @@ export async function createSpace(db: Database): Promise<{ code: string; token: 
       .bind(await hashSecret(code), spaceId, now),
     db
       .prepare(
-        'INSERT INTO sync_devices (id, space_id, token_hash, created_at) VALUES (?, ?, ?, ?)',
+        'INSERT INTO sync_devices (id, space_id, device_id, token_hash, created_at) VALUES (?, ?, ?, ?, ?)',
       )
-      .bind(crypto.randomUUID(), spaceId, await hashSecret(token), now),
+      .bind(crypto.randomUUID(), spaceId, deviceId, await hashSecret(token), now),
   ]);
   return { code, token };
 }
 
 /**
  * Adds a device to the code's space and returns its token, or undefined for an unknown code.
- * One statement, so a code replaced at the same moment can't let a device in.
+ * A device that joins the same space again gets a new token and its old one stops working.
+ * The code is looked up inside the transaction, so one replaced at the same moment lets nobody in.
  */
-export async function joinSpace(db: Database, code: string): Promise<string | undefined> {
+export async function joinSpace(
+  db: Database,
+  code: string,
+  deviceId: string,
+): Promise<string | undefined> {
   const token = newToken();
-  const added = await db
-    .prepare(
-      `INSERT INTO sync_devices (id, space_id, token_hash, created_at)
-       SELECT ?, space_id, ?, ? FROM sync_codes WHERE code_hash = ?
-       RETURNING id`,
-    )
-    .bind(crypto.randomUUID(), await hashSecret(token), Date.now(), await hashSecret(code))
-    .all();
-  return hasRow(added) ? token : undefined;
+  const codeHash = await hashSecret(code);
+  const results = await db.batch([
+    db
+      .prepare(
+        `DELETE FROM sync_devices
+         WHERE space_id = (SELECT space_id FROM sync_codes WHERE code_hash = ?) AND device_id = ?`,
+      )
+      .bind(codeHash, deviceId),
+    db
+      .prepare(
+        `INSERT INTO sync_devices (id, space_id, device_id, token_hash, created_at)
+         SELECT ?, space_id, ?, ?, ? FROM sync_codes WHERE code_hash = ?
+         RETURNING id`,
+      )
+      .bind(crypto.randomUUID(), deviceId, await hashSecret(token), Date.now(), codeHash),
+  ]);
+  return hasRow(results[1]) ? token : undefined;
 }
 
 /**

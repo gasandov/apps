@@ -42,10 +42,13 @@ export function ipCounterName(ip: string | undefined): string {
 
 /**
  * Guard for the routes open to anyone: device ID, Turnstile, then the daily limits per device and
- * per IP. A request refused by one limit does not use up the other.
+ * per IP. A request refused by one limit does not use up the other. Hands the route `deviceId`.
  */
 export function syncGuard(action: SyncAction, fetcher: typeof fetch = fetch) {
-  return createMiddleware<{ Bindings: GuardBindings & SyncLimitBindings }>(async (c, next) => {
+  return createMiddleware<{
+    Bindings: GuardBindings & SyncLimitBindings;
+    Variables: { deviceId: string };
+  }>(async (c, next) => {
     const caller = await checkCaller(c.req, c.env.TURNSTILE_SECRET, fetcher);
     if ('error' in caller) return c.json({ error: caller.error }, caller.status);
 
@@ -64,6 +67,8 @@ export function syncGuard(action: SyncAction, fetcher: typeof fetch = fetch) {
         return c.json({ error: 'daily_limit', remaining: 0 }, 429);
       }
     }
+    // UUIDs ignore case; one form keeps a device from counting as two in a space.
+    c.set('deviceId', caller.deviceId.toLowerCase());
     return next();
   });
 }
