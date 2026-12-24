@@ -280,6 +280,13 @@ export function deleteRecipe(store: AppStore, id: string): boolean {
   return true;
 }
 
+/** Whether any recipe shows this photo. */
+export function isPhotoUsed(store: AppStore, photoUri: string): boolean {
+  return store
+    .getRowIds('recipes')
+    .some((id) => store.getCell('recipes', id, 'photoUri') === photoUri);
+}
+
 export function isFavorite(store: AppStore, recipeId: string): boolean {
   return store.hasRow('favorites', recipeId);
 }

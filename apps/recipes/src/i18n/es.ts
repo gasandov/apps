@@ -8,6 +8,23 @@ export const es = {
     back: 'Regresar',
   },
   loading: 'Cargando…',
+  /** The notice under every screen when changes aren't being saved on the device. */
+  storage: {
+    saveFailed: {
+      title: 'No se guardaron tus últimos cambios',
+      message:
+        'Aún puedes verlos, pero se perderán si cierras o recargas la app. Mantenla abierta e inténtalo de nuevo.',
+      retryFailed:
+        'Lo intentamos otra vez y no se pudo. Mantén la app abierta y prueba más tarde: si la cierras o la recargas, esos cambios se perderán.',
+      retry: 'Reintentar',
+      retrying: 'Guardando…',
+    },
+    memoryOnly: {
+      title: 'No pudimos leer tus datos guardados',
+      message:
+        'No los modificamos, pero lo que hagas ahora se perderá al cerrar o recargar la app. Ciérrala y vuelve a abrirla para intentar leerlos de nuevo.',
+    },
+  },
   tabs: {
     recipes: 'Recetas',
     menu: 'Menú',
