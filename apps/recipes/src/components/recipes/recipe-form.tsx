@@ -1,12 +1,6 @@
 import { usePreventRemove } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  type ScrollViewInstance,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { PAGE_WIDTH_CLASS } from '@/components/page-width';
@@ -252,27 +246,23 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
 
         <VStack space="md" className={`gap-4 rounded-xl border bg-card p-4 ${flag('ingredients')}`}>
           <Heading size="lg">{form.ingredients}</Heading>
-          {/* Two per row on wide windows; each card keeps its own height. */}
-          <View className="-m-1.5 flex-row flex-wrap items-start">
-            {draft.ingredients.map((row, index) => (
-              <View key={ingredientRows.keys[index]} className="w-full p-1.5 md:w-1/2">
-                <IngredientRow
-                  row={row}
-                  position={index + 1}
-                  error={errors.ingredients[index]}
-                  open={ingredientRows.isOpen(index)}
-                  onToggle={() => ingredientRows.toggle(index)}
-                  onChange={(next) =>
-                    update({ ingredients: replaceAt(draft.ingredients, index, next) })
-                  }
-                  onRemove={() => {
-                    ingredientRows.remove(index);
-                    update({ ingredients: removeAt(draft.ingredients, index, emptyIngredient) });
-                  }}
-                />
-              </View>
-            ))}
-          </View>
+          {draft.ingredients.map((row, index) => (
+            <IngredientRow
+              key={ingredientRows.keys[index]}
+              row={row}
+              position={index + 1}
+              error={errors.ingredients[index]}
+              open={ingredientRows.isOpen(index)}
+              onToggle={() => ingredientRows.toggle(index)}
+              onChange={(next) =>
+                update({ ingredients: replaceAt(draft.ingredients, index, next) })
+              }
+              onRemove={() => {
+                ingredientRows.remove(index);
+                update({ ingredients: removeAt(draft.ingredients, index, emptyIngredient) });
+              }}
+            />
+          ))}
           <Button
             variant="outline"
             className="min-h-11 self-end"

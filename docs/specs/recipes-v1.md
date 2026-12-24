@@ -29,7 +29,7 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 |---|---|
 | **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters, always shown (Tipo de platillo, Tipo de cocina and Tiempo dropdowns, Ingrediente, Favoritas, «Quitar filtros»), favorite heart on each card, add button |
 | **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, source link under the description, whole photo (never cropped), favorite, edit, delete, add to menu |
-| **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (name; unit or «Al gusto» from a dropdown; quantity once a unit is chosen; note), steps, photo, source link below the description. Ingredients sit two per row on wide screens. Each ingredient and step closes to one line; filled ones start closed |
+| **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (name; unit or «Al gusto» from a dropdown; quantity once a unit is chosen; note), steps, photo, source link below the description. On wide screens each ingredient's fields sit in two columns. Each ingredient and step closes to one line; filled ones start closed |
 | **Favoritas** | Favorite recipes: a «Favoritas» toggle among the Recetas filters, combinable with the other filters (owner, 2026-12-19) |
 | **Menú semanal** | Week view by day; **comida** is the default meal, desayuno and cena can be turned on; add dish with servings and course (plato fuerte, guarnición, postre, …); "Generar con CHEF" |
 | **Lista de compras** | Ingredients for the week, grouped by store section, with totals; tick off; add extra items |

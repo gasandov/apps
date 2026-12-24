@@ -7,7 +7,7 @@ import {
   removeExtraItem,
   setItemChecked,
 } from '../grocery';
-import { addDish, removeDish, setMealOut, updateDish } from '../menus';
+import { addDish, menuIdForWeek, removeDish, setMealOut, updateDish } from '../menus';
 import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
 import { pastaInput, testDeps } from './helpers';
 
@@ -185,6 +185,62 @@ describe('ticking items', () => {
     addDish(store, { ...dish, recipeId: pastaId, weekStart: NEXT_WEEK }, deps);
     setItemChecked(store, WEEK, item(store, 'pasta'), true);
     expect(item(store, 'pasta', NEXT_WEEK).checked).toBe(false);
+  });
+});
+
+describe('ticks saved before amounts with no unit counted as pieces', () => {
+  function setupEggs() {
+    const base = setup();
+    const eggs = (quantity: number, unit: 'piece' | null) =>
+      ({ quantity, unit, ingredientName: 'huevos', note: '', scalable: true }) as const;
+    const recipeId = addRecipe(
+      base.store,
+      pastaInput({ title: 'Huevos', ingredients: [eggs(2, null)] }),
+      base.deps,
+    );
+    addDish(base.store, { ...base.dish, recipeId }, base.deps);
+    /** A tick as the previous version stored it, under the `count` key. */
+    const oldTick = (totalQuantity: number) =>
+      base.store.setRow('groceryItems', groceryItemId(WEEK, 'huevo|count'), {
+        menuId: menuIdForWeek(WEEK),
+        ingredientName: 'huevos',
+        totalQuantity,
+        unit: null,
+        checked: true,
+        extra: false,
+        cleared: false,
+      });
+    return { ...base, oldTick };
+  }
+
+  it('stay ticked, also after «Limpiar marcados»', () => {
+    const { store, oldTick } = setupEggs();
+    oldTick(2);
+    expect(item(store, 'huevos').checked).toBe(true);
+    clearTicked(store, WEEK);
+    expect(item(store, 'huevos')).toMatchObject({ checked: true, cleared: true });
+  });
+
+  it('can be unticked', () => {
+    const { store, oldTick } = setupEggs();
+    oldTick(2);
+    setItemChecked(store, WEEK, item(store, 'huevos'), false);
+    expect(item(store, 'huevos').checked).toBe(false);
+  });
+
+  it('add to a tick of pieces of the same ingredient', () => {
+    const { store, oldTick } = setupEggs();
+    store.setRow('groceryItems', groceryItemId(WEEK, 'huevo|piece'), {
+      menuId: menuIdForWeek(WEEK),
+      ingredientName: 'huevos',
+      totalQuantity: 1,
+      unit: 'piece',
+      checked: true,
+      extra: false,
+      cleared: false,
+    });
+    oldTick(1);
+    expect(item(store, 'huevos')).toMatchObject({ quantity: 2, checked: true });
   });
 });
 
