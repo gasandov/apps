@@ -14,7 +14,12 @@ import {
 } from './mergeable-content';
 import { type OtherTabs, watchOtherTabs } from './other-tabs.web';
 import type { StorageBackend } from './storage-backend';
-import { addUnsavedCopy, listUnsavedCopies, type LocalCopy } from './unsaved-copies.web';
+import {
+  addUnsavedCopy,
+  isUnsavedCopy,
+  listUnsavedCopies,
+  type LocalCopy,
+} from './unsaved-copies.web';
 
 const DB_NAME = 'recipes-store';
 const OBJECT_STORE = 'store';
@@ -46,6 +51,27 @@ function letPageGoFirst(): Promise<void> {
     };
     port2.postMessage(undefined);
   });
+}
+
+/**
+ * Runs `action` once more, on a new connection, if it fails: browsers sometimes
+ * drop the old one.
+ */
+async function withOneRetry(
+  signal: AbortSignal,
+  action: () => Promise<void>,
+  canRetry: (error: unknown) => boolean = () => true,
+): Promise<void> {
+  try {
+    await action();
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!canRetry(error)) {
+      throw error;
+    }
+    console.warn('Device storage error; trying again', error);
+    await action();
+  }
 }
 
 /** The old entry, if there is one. Throws if the browser doesn't let us read it. */
@@ -235,11 +261,18 @@ export function createStorageBackend(store: AppStore): StorageBackend {
       return;
     }
     try {
-      const key = addUnsavedCopy(exportUnsaved(store, seenHashes));
-      if (ownCopy !== undefined) {
-        localStorage.removeItem(ownCopy.key);
+      const text = exportUnsaved(store, seenHashes);
+      const previousCopy = ownCopy;
+      ownCopy = { key: addUnsavedCopy(text), hash };
+      if (previousCopy !== undefined) {
+        localStorage.removeItem(previousCopy.key);
       }
-      ownCopy = { key, hash };
+      // Without this, copies would pile up for as long as saving keeps failing.
+      const covered = moving.filter(
+        (copy) => isUnsavedCopy(copy.key) && contentCovers(text, copy.text),
+      );
+      covered.forEach((copy) => localStorage.removeItem(copy.key));
+      moving = moving.filter((copy) => !covered.includes(copy));
     } catch (error) {
       // Full or blocked: the save already on its way is all there is.
       console.error('Unsaved changes could not be kept', error);
@@ -253,7 +286,11 @@ export function createStorageBackend(store: AppStore): StorageBackend {
         const local = readLocalCopies();
         const { oldEntry } = local;
         try {
-          await mergeSaved(signal);
+          await withOneRetry(
+            signal,
+            () => mergeSaved(signal),
+            (error) => !(error instanceof StorageRefusedError),
+          );
         } catch (error) {
           if (error instanceof StorageRefusedError && oldEntry !== undefined) {
             await mergeContent(store, oldEntry.text); // The old recipes can still be shown.
@@ -269,15 +306,7 @@ export function createStorageBackend(store: AppStore): StorageBackend {
         }
         await takeUnsavedCopies(local.unsaved);
       }),
-    save: () =>
-      withTimeLimit(SAVE_LIMIT_MS, (signal) =>
-        // One more try, on a new connection: browsers sometimes drop the old one.
-        save(signal).catch((error: unknown) => {
-          signal.throwIfAborted();
-          console.warn('Device storage error; trying again', error);
-          return save(signal);
-        }),
-      ),
+    save: () => withTimeLimit(SAVE_LIMIT_MS, (signal) => withOneRetry(signal, () => save(signal))),
     hasUnsavedChanges: () => moving.length > 0 || seenHashes?.all !== contentHash(store),
     watch(onChange) {
       const tabs = watchOtherTabs(DB_NAME, { onChange, onLeave: keepUnsavedCopy });

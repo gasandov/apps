@@ -303,6 +303,37 @@ describe('one failure that passes', () => {
     await expect(savedRecipeIds()).resolves.toEqual([id]);
   });
 
+  it('is retried at launch, with the saved recipes in the end', async () => {
+    const before = await startTab();
+    const id = addRecipe(before.store, pastaInput(), testDeps());
+    await settle();
+    before.storage.close();
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    browser.indexedDb.failingStarts = 1;
+    const tab = await startTab();
+    expect(tab.statuses).toEqual(['ok']);
+    expect(listRecipeIds(tab.store)).toEqual([id]);
+  });
+
+  it('is not what a browser that refuses storage has, so that is not retried', async () => {
+    browser.indexedDb.openError = 'SecurityError';
+    const open = jest.spyOn(browser.indexedDb, 'open');
+    expect((await startTab()).statuses).toEqual(['refused']);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not what unreadable content is: it ends in memory only and is not overwritten', async () => {
+    const records = browser.indexedDb.records(DB_NAME);
+    records.set('version', 'v').set('content', '[[{"recipes":');
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const tab = await startTab();
+    addRecipe(tab.store, pastaInput(), testDeps());
+    await settle();
+    expect(tab.statuses).toEqual(['memoryOnly']);
+    expect(browser.indexedDb.writes).toBe(0);
+    expect(browser.indexedDb.records(DB_NAME).get('content')).toBe('[[{"recipes":');
+  });
+
   it('gives no notice in a tab with nothing unsaved, even if the retry fails too', async () => {
     const [idle, other] = [await startTab(), await startTab()];
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -432,6 +463,51 @@ describe('changes a closing tab had no time to save', () => {
     expect(titleOf(next, id)).toBe('Después');
   });
 
+  it('do not pile up while saving keeps failing, and nothing is lost', async () => {
+    const old = createAppStore();
+    addRecipe(old, pastaInput(), depsOf('old'));
+    const oldEntry = JSON.stringify(old.getMergeableContent());
+    browser.oldStorage.set(OLD_KEY, oldEntry);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    browser.indexedDb.diskFull = true;
+    const ids = ['old-id-1'];
+    for (const session of ['a', 'b', 'c', 'd']) {
+      const tab = await startTab();
+      ids.push(addRecipe(tab.store, pastaInput(), depsOf(session)));
+      await settle();
+      await closeWhileSaving(tab);
+      // One copy with everything, and the old entry as it was.
+      expect(browser.oldStorage.size).toBe(2);
+      expect(browser.oldStorage.get(OLD_KEY)).toBe(oldEntry);
+    }
+    browser.indexedDb.diskFull = false;
+    expect((await savedRecipeIds()).sort()).toEqual(ids.sort());
+    expect(browser.oldStorage.size).toBe(0);
+  });
+
+  it('stay when the new copy does not fit, or if this tab has not merged them', async () => {
+    const [closing, open] = [await startTab(), await startTab()];
+    browser.indexedDb.diskFull = true;
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    addRecipe(closing.store, pastaInput(), depsOf('closing'));
+    await settle();
+    await closeWhileSaving(closing);
+    const [[merged] = ['']] = [...browser.oldStorage];
+    await open.storage.save(); // Merges that copy, but can't save it.
+    expect(listRecipeIds(open.store)).toEqual(['closing-id-1']);
+    const notMerged = 'recipes-unsaved:not-merged';
+    browser.oldStorage.set(notMerged, browser.oldStorage.get(merged) ?? '');
+
+    browser.setLocalStorageFull(true);
+    browser.leavePages();
+    expect([...browser.oldStorage.keys()]).toEqual([merged, notMerged]);
+    browser.setLocalStorageFull(false);
+    browser.leavePages();
+    expect(browser.oldStorage.has(merged)).toBe(false);
+    expect(browser.oldStorage.has(notMerged)).toBe(true);
+    expect(browser.oldStorage.size).toBe(2);
+  });
+
   it('are taken at once if they arrive when the next tab is already open', async () => {
     const closing = await startTab();
     browser.indexedDb.stuckWrites = true;
@@ -534,6 +610,21 @@ describe('a browser that stops answering', () => {
     await settle();
     expect(tab.statuses.at(-1)).toBe('ok');
     expect((await savedRecipeIds()).sort()).toEqual([first, second].sort());
+  });
+
+  it('gives up on a load whose retry gets stuck, within the same limit', async () => {
+    browser.indexedDb.failingStarts = 1;
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {
+      browser.indexedDb.stuckOpen = true;
+    });
+    const tab = openTab();
+    const starting = tab.storage.start(tab.prepare);
+    await settle();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(tab.statuses).toEqual([]);
+    jest.advanceTimersByTime(LOAD_LIMIT_MS);
+    await starting;
+    expect(tab.statuses).toEqual(['memoryOnly']);
   });
 
   it('gives up on a stuck load, and then neither writes nor takes in what comes late', async () => {
