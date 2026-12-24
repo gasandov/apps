@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "wrangler d1 migrations apply recipes --remote && wrangler deploy",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

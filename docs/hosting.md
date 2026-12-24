@@ -30,7 +30,7 @@ Workers & Pages → recipes → Deployments → pick a previous deployment → R
 
 A second Worker, `recipes-api`, serves the CHEF API (Hono, [ADR 0020](decisions/0020-chef-api-hono-and-folder.md)). `GET /health` answers `{"status":"ok","service":"recipes-api"}`.
 
-One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `npx wrangler deploy`, watch paths `apps/recipes-api/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
+One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `pnpm run deploy`, watch paths `apps/recipes-api/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
 
 Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
 
@@ -42,9 +42,14 @@ One-time setup (owner), from `apps/recipes-api`, **before** merging the PR that 
 
 1. `npx wrangler login`, with the account that holds the `recipes-api` Worker.
 2. `npx wrangler d1 create recipes`, then copy the `database_id` it prints into `wrangler.jsonc` (an ID is not a secret).
-3. `npx wrangler d1 migrations apply recipes --remote`.
+3. Add **Account → D1 → Edit** to the API token of the `recipes-api` build (Cloudflare → the Worker → Settings → Build → API token shows its name; edit it in My Profile → API Tokens). The one Cloudflare creates by itself lacks it.
 
-Deploys do not apply migrations. When a PR adds one, run step 3 from its branch before merging.
+**Merging applies new migrations** ([ADR 0027](decisions/0027-migrations-on-deploy.md)): `pnpm run deploy` applies the pending ones to the live database, then deploys. If one fails, the deploy stops and the old version stays live. Migrations before the failed one stay applied. So:
+
+- A PR with a migration says so at the top.
+- Migrations only add. The old version must keep working with the new tables, as it serves requests until the deploy ends. Deleting or rewriting data needs the owner's explicit approval first.
+- Never edit a migration that was applied: it won't run again. Add a new file.
+- To undo, D1 can go back to any minute of the last 7 days (free plan): `npx wrangler d1 time-travel restore recipes --timestamp=<time>`. It also undoes everything people saved since then.
 
 Local: `npx wrangler d1 migrations apply recipes --local`, once per new migration, before `pnpm --filter @apps/recipes-api dev`.
 
