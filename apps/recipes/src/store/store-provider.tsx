@@ -10,7 +10,7 @@ import {
 import { createAppStore, type AppStore } from './create-store';
 import { createDeviceStorage, type DeviceStorage, type StorageStatus } from './device-storage';
 import { TinyBaseProvider } from './hooks';
-import { createAppPersister, hasSavedData } from './persister';
+import { createStorageBackend } from './persister';
 import { addSampleRecipes } from './sample-recipes';
 
 const StoreContext = createContext<AppStore | null>(null);
@@ -39,7 +39,7 @@ export function StoreProvider({
 
   useEffect(() => {
     let active = true;
-    const opening = createDeviceStorage(store, { hasSavedData, createAppPersister }, setStatus);
+    const opening = createDeviceStorage(store, createStorageBackend, setStatus);
 
     async function prepare() {
       addSampleRecipes(store);

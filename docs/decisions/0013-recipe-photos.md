@@ -12,8 +12,9 @@ every device "with a resolution that looks great but loads fast".
 
 The picker only hands back a temporary photo: a full-size file in the phone's
 cache, which the system may clear, or a blob URL on web, which is gone after a
-reload. The web store lives in localStorage (about 5 MB, rewritten on every
-change), so photos can't go inside it.
+reload. At the time, the web store lived in localStorage (about 5 MB), and it is
+rewritten on every change, so photos can't go inside it. It has since moved to
+IndexedDB ([0025](0025-web-storage-indexeddb.md)), in a database of its own.
 
 ## Options considered
 1. **Copy on phone, keep in the browser on web.** The phone moves the photo

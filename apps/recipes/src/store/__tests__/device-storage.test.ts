@@ -1,58 +1,29 @@
 import { removePhotoOnceSaved } from '@/lib/photo-cleanup';
+import { settle } from '@/test-utils/fake-indexed-db';
 
-import { createAppStore } from '../create-store';
-import { createDeviceStorage, type StorageBackend, type StorageStatus } from '../device-storage';
-// The web persister by name: a real TinyBase one, over the fake localStorage below.
-import * as webBackend from '../persister.web';
-import { addRecipe, deleteRecipe, listRecipeIds, updateRecipe } from '../recipes';
+import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
+import type { CreateStorageBackend } from '../storage-backend';
 import { pastaInput, testDeps } from './helpers';
+import { createFakeBrowser, DB_NAME, openTab, savedRecipeIds } from './web-storage-helpers';
 
-const KEY = 'recipes';
-const saved = new Map<string, string>();
-let diskFull = false;
-const setItem = jest.fn((key: string, value: string) => {
-  if (diskFull) {
-    throw new Error('QuotaExceededError');
-  }
-  saved.set(key, value);
-});
+jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
 
-const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
-
-function open(backend: StorageBackend = webBackend) {
-  const store = createAppStore();
-  const statuses: StorageStatus[] = [];
-  const storage = createDeviceStorage(store, backend, (status) => statuses.push(status));
-  return { store, storage, statuses, prepare: jest.fn() };
-}
-
-/** Opens the app again and lists what was saved. */
-async function savedRecipeIds(): Promise<string[]> {
-  const { store, storage, prepare } = open();
-  await storage.start(prepare);
-  storage.close();
-  return listRecipeIds(store);
-}
+// These tests use the real web backend, over a fake IndexedDB.
+let browser: ReturnType<typeof createFakeBrowser>;
 
 beforeEach(() => {
-  saved.clear();
-  diskFull = false;
-  setItem.mockClear();
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: { getItem: (key: string) => saved.get(key) ?? null, setItem },
-  });
+  browser = createFakeBrowser();
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
+  browser.restore();
   jest.restoreAllMocks();
-  Reflect.deleteProperty(globalThis, 'localStorage');
 });
 
 describe('saving', () => {
   it('starts empty on a first launch and saves every change', async () => {
-    const { store, storage, statuses, prepare } = open();
+    const { store, storage, statuses, prepare } = openTab();
     await storage.start(prepare);
     expect(prepare).toHaveBeenCalledTimes(1);
     const id = addRecipe(store, pastaInput(), testDeps());
@@ -66,53 +37,38 @@ describe('saving', () => {
   });
 
   it('does not write when a transaction changes nothing', async () => {
-    const { store, storage, prepare } = open();
+    const { store, storage, prepare } = openTab();
     await storage.start(prepare);
-    setItem.mockClear();
+    const { writes } = browser.indexedDb;
     store.transaction(() => undefined);
     await settle();
-    expect(setItem).not.toHaveBeenCalled();
+    expect(browser.indexedDb.writes).toBe(writes);
   });
 
-  it('reports a failed write, though TinyBase does not, then recovers', async () => {
-    const { store, storage, statuses, prepare } = open();
+  it('reports a failed write, then recovers', async () => {
+    const { store, storage, statuses, prepare } = openTab();
     await storage.start(prepare);
-    diskFull = true;
+    browser.indexedDb.diskFull = true;
     const id = addRecipe(store, pastaInput(), testDeps());
     await expect(storage.save()).resolves.toBe(false);
     expect(statuses.at(-1)).toBe('saveFailed');
     await expect(savedRecipeIds()).resolves.toEqual([]);
 
-    diskFull = false;
+    browser.indexedDb.diskFull = false;
     await expect(storage.save()).resolves.toBe(true);
     expect(statuses.at(-1)).toBe('ok');
     await expect(savedRecipeIds()).resolves.toEqual([id]);
   });
 
   it('reports a first save that fails', async () => {
-    diskFull = true;
-    const { storage, statuses, prepare } = open();
-    await storage.start(prepare);
-    expect(statuses).toEqual(['saveFailed']);
-  });
-
-  it('reports a save TinyBase skipped as not saved', async () => {
-    const skipping: StorageBackend = {
-      hasSavedData: () => false,
-      createAppPersister: () => ({
-        load: async () => undefined,
-        save: async () => undefined,
-        getStats: () => ({ saves: 0 }),
-        destroy: async () => undefined,
-      }),
-    };
-    const { storage, statuses, prepare } = open(skipping);
+    browser.indexedDb.diskFull = true;
+    const { storage, statuses, prepare } = openTab();
     await storage.start(prepare);
     expect(statuses).toEqual(['saveFailed']);
   });
 
   it('does not claim to have saved after closing', async () => {
-    const { storage, statuses, prepare } = open();
+    const { storage, statuses, prepare } = openTab();
     await storage.start(prepare);
     const pending = storage.save();
     storage.close();
@@ -124,7 +80,7 @@ describe('saving', () => {
 describe('photos no recipe uses any more', () => {
   /** An open app with one saved recipe per photo, and a way to delete recipe and photo. */
   async function openWithPhotos(...photos: string[]) {
-    const { store, storage, prepare } = open();
+    const { store, storage, prepare } = openTab();
     await storage.start(prepare);
     const deps = testDeps();
     const ids = photos.map((photoUri) => addRecipe(store, pastaInput({ photoUri }), deps));
@@ -149,7 +105,7 @@ describe('photos no recipe uses any more', () => {
       'photo:a',
       'photo:b',
     );
-    diskFull = true;
+    browser.indexedDb.diskFull = true;
     deleteRecipe(store, ids[0] ?? '');
     discard('photo:a');
     await expect(storage.save()).resolves.toBe(false);
@@ -158,7 +114,7 @@ describe('photos no recipe uses any more', () => {
     await expect(storage.save()).resolves.toBe(false);
     expect(removePhoto).not.toHaveBeenCalled();
 
-    diskFull = false;
+    browser.indexedDb.diskFull = false;
     await storage.save();
     await storage.save();
     expect(removePhoto.mock.calls).toEqual([['photo:a'], ['photo:b']]);
@@ -167,32 +123,24 @@ describe('photos no recipe uses any more', () => {
   it('are kept if a recipe uses them again by then', async () => {
     const { store, storage, ids, removePhoto, discard } = await openWithPhotos('photo:a');
     const id = ids[0] ?? '';
-    diskFull = true;
+    browser.indexedDb.diskFull = true;
     updateRecipe(store, id, pastaInput({ photoUri: '' }), testDeps());
     discard('photo:a');
     await storage.save();
     updateRecipe(store, id, pastaInput({ photoUri: 'photo:a' }), testDeps());
-    diskFull = false;
+    browser.indexedDb.diskFull = false;
     await expect(storage.save()).resolves.toBe(true);
     expect(removePhoto).not.toHaveBeenCalled();
   });
 
   it('are not deleted by a save that started before the change', async () => {
     const endings: (() => void)[] = [];
-    let saves = 0;
-    const slow: StorageBackend = {
-      hasSavedData: () => false,
-      createAppPersister: () => ({
-        load: async () => undefined,
-        save: () => {
-          saves++;
-          return new Promise<void>((resolve) => endings.push(resolve));
-        },
-        getStats: () => ({ saves }),
-        destroy: async () => undefined,
-      }),
-    };
-    const { store, storage, prepare } = open(slow);
+    const slow: CreateStorageBackend = () => ({
+      load: async () => undefined,
+      save: () => new Promise<void>((resolve) => endings.push(resolve)),
+      close: () => undefined,
+    });
+    const { store, storage, prepare } = openTab(slow);
     void storage.start(prepare);
     await settle(); // The first save is now running.
     const removePhoto = jest.fn();
@@ -209,8 +157,8 @@ describe('photos no recipe uses any more', () => {
 describe('data that cannot be read', () => {
   it('is left untouched, whatever changes later', async () => {
     const unreadable = '[[{"recipes":';
-    saved.set(KEY, unreadable);
-    const { store, storage, statuses, prepare } = open();
+    browser.indexedDb.records(DB_NAME).set('version', 'a').set('content', unreadable);
+    const { store, storage, statuses, prepare } = openTab();
     await storage.start(prepare);
     addRecipe(store, pastaInput(), testDeps());
     await settle();
@@ -221,20 +169,25 @@ describe('data that cannot be read', () => {
     storage.close();
     expect(statuses).toEqual(['memoryOnly']);
     expect(prepare).not.toHaveBeenCalled();
-    expect(setItem).not.toHaveBeenCalled();
-    expect(saved.get(KEY)).toBe(unreadable);
+    expect(browser.indexedDb.writes).toBe(0);
+    expect(browser.indexedDb.records(DB_NAME).get('content')).toBe(unreadable);
   });
 
-  it('covers a browser that blocks storage', async () => {
-    const blocked: StorageBackend = {
-      ...webBackend,
-      hasSavedData: () => {
-        throw new Error('SecurityError');
-      },
-    };
-    const { storage, statuses, prepare } = open(blocked);
+  it('covers half a saved copy', async () => {
+    browser.indexedDb.records(DB_NAME).set('content', '[[{},"",0],[{},"",0]]');
+    const { storage, statuses, prepare } = openTab();
+    await storage.start(prepare);
+    expect(statuses).toEqual(['memoryOnly']);
+  });
+});
+
+describe('a browser that refuses storage', () => {
+  it('starts as on a first launch, but says that nothing is saved', async () => {
+    browser.indexedDb.openError = 'SecurityError';
+    const { storage, statuses, prepare } = openTab();
     await storage.start(prepare);
     await expect(storage.save()).resolves.toBe(false);
-    expect(statuses).toEqual(['memoryOnly']);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(statuses).toEqual(['refused']);
   });
 });

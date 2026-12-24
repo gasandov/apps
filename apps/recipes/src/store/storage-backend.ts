@@ -1,0 +1,24 @@
+import type { AppStore } from './create-store';
+
+/**
+ * Where the store is kept: `persister.ts` on phones, `persister.web.ts` on web.
+ * `createDeviceStorage` never calls `load` or `save` while another is running.
+ */
+export type StorageBackend = Readonly<{
+  /**
+   * Reads what was saved into the store; does nothing on a first launch.
+   * Rejects if saved data can't be read, with a `StorageRefusedError` if the
+   * browser doesn't store anything.
+   */
+  load: () => Promise<void>;
+  /** Saves all of the store. Rejects unless everything is really saved. */
+  save: () => Promise<void>;
+  /**
+   * Calls `onChange` when something else, such as another tab, may have changed
+   * the saved data. The next `save` then merges it in. Returns a way to stop.
+   */
+  watch?: (onChange: () => void) => () => void;
+  close: () => void;
+}>;
+
+export type CreateStorageBackend = (store: AppStore) => StorageBackend;

@@ -24,6 +24,11 @@ export const es = {
       message:
         'No los modificamos, pero lo que hagas ahora se perderá al cerrar o recargar la app. Ciérrala y vuelve a abrirla para intentar leerlos de nuevo.',
     },
+    refused: {
+      title: 'No podemos guardar en este dispositivo.',
+      message:
+        'Puedes usar la app, pero lo que hagas se perderá al cerrarla o recargarla. Revisa si tu navegador bloquea el almacenamiento o si estás en modo privado.',
+    },
   },
   tabs: {
     recipes: 'Recetas',
