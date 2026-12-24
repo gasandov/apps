@@ -42,7 +42,7 @@ export function ipCounterName(ip: string | undefined): string {
 
 /**
  * Guard for the routes open to anyone: device ID, Turnstile, then the daily limits per device and
- * per IP. The device goes first, so one that is over its limit doesn't use up its network's.
+ * per IP. A request refused by one limit does not use up the other.
  */
 export function syncGuard(action: SyncAction, fetcher: typeof fetch = fetch) {
   return createMiddleware<{ Bindings: GuardBindings & SyncLimitBindings }>(async (c, next) => {
@@ -51,14 +51,18 @@ export function syncGuard(action: SyncAction, fetcher: typeof fetch = fetch) {
 
     const limits = dailyLimits(action, c.env);
     const feature = action === 'create' ? 'sync_create' : 'sync_join';
-    const counters = [
-      { name: caller.deviceId, limit: limits.device },
-      { name: ipCounterName(caller.ip), limit: limits.ip },
+    const network = ipCounterName(caller.ip);
+    const steps = [
+      { name: network, limit: limits.ip, peek: true },
+      { name: caller.deviceId, limit: limits.device, peek: false },
+      { name: network, limit: limits.ip, peek: false },
     ];
-    for (const { name, limit } of counters) {
-      const reply = await consumeDaily(c.env.DEVICE_COUNTER, name, feature, limit);
+    for (const { name, limit, peek } of steps) {
+      const reply = await consumeDaily(c.env.DEVICE_COUNTER, name, feature, limit, { peek });
       if (!reply) return c.json({ error: 'counter_unavailable' }, 503);
-      if (!reply.allowed) return c.json({ error: 'daily_limit', remaining: 0 }, 429);
+      if (!reply.allowed || (peek && reply.remaining === 0)) {
+        return c.json({ error: 'daily_limit', remaining: 0 }, 429);
+      }
     }
     return next();
   });

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { createMiddleware } from 'hono/factory';
 import type { GuardBindings } from '../guard/middleware';
 import { isRecord } from '../guard/parse';
 import type { Database } from './database';
@@ -9,6 +10,15 @@ import { createSpace, disconnectDevice, joinSpace, replaceCode } from './spaces'
 export interface SyncBindings extends GuardBindings, SyncLimitBindings {
   readonly DB: Database;
 }
+
+/** Reads the code from the body. It runs before the guard, so a typo doesn't use up an attempt. */
+const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, next) => {
+  const body: unknown = await c.req.json().catch(() => undefined);
+  const code = isRecord(body) && typeof body.code === 'string' ? parseCode(body.code) : undefined;
+  if (!code) return c.json({ error: 'invalid_code' }, 400);
+  c.set('code', code);
+  return next();
+});
 
 /**
  * Sync spaces and codes (decision 0024).
@@ -26,11 +36,8 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
     return c.json({ code: formatCode(code), token }, 201);
   });
 
-  routes.post('/devices', syncGuard('join', fetcher), async (c) => {
-    const body: unknown = await c.req.json().catch(() => undefined);
-    const code = isRecord(body) && typeof body.code === 'string' ? parseCode(body.code) : undefined;
-    if (!code) return c.json({ error: 'invalid_code' }, 400);
-    const token = await joinSpace(c.env.DB, code);
+  routes.post('/devices', readCode, syncGuard('join', fetcher), async (c) => {
+    const token = await joinSpace(c.env.DB, c.var.code);
     return token ? c.json({ token }, 201) : c.json({ error: 'code_not_found' }, 404);
   });
 

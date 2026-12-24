@@ -53,17 +53,21 @@ export async function checkCaller(
   return { deviceId, ip };
 }
 
-/** Counts one use of a feature on the named daily counter. Undefined if the counter fails. */
+/**
+ * Counts one use of a feature on the named daily counter. Undefined if the counter fails.
+ * With `peek: true` it only reads what is left: `allowed` is then always true, so check `remaining`.
+ */
 export async function consumeDaily(
   counters: GuardBindings['DEVICE_COUNTER'],
   name: string,
   feature: CountedFeature,
   limit: number,
+  { peek = false }: Readonly<{ peek?: boolean }> = {},
 ) {
   const res = await counters.get(counters.idFromName(name)).fetch(
     new Request('https://counter/consume', {
       method: 'POST',
-      body: JSON.stringify({ feature, limit }),
+      body: JSON.stringify({ feature, limit, peek }),
     }),
   );
   return parseConsumeReply(await res.json());

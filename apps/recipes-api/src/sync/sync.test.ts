@@ -212,6 +212,20 @@ describe('sync guard', () => {
     expect((await api.create(deviceId(1))).status).toBe(201);
   });
 
+  it('does not charge the device when its network is over the limit', async () => {
+    const api = setup({ SYNC_CREATE_DEVICE_LIMIT: '1', SYNC_CREATE_IP_LIMIT: '1' });
+    expect((await api.create(deviceId(1))).status).toBe(201);
+    expect((await api.create()).status).toBe(429);
+    expect((await api.create(DEVICE, '198.51.100.1')).status).toBe(201);
+  });
+
+  it('does not use up an attempt for a malformed code', async () => {
+    const api = setup({ SYNC_JOIN_DEVICE_LIMIT: '1' });
+    const { code } = await secrets(await api.create());
+    expect((await api.join(code.slice(1))).status).toBe(400);
+    expect((await api.join(code)).status).toBe(201);
+  });
+
   it('counts an IPv6 /64 network as one address', () => {
     expect(ipCounterName('203.0.113.7')).toBe('ip:203.0.113.7');
     const network = 'ip:2001:db8:0:1::/64';
