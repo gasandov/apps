@@ -78,6 +78,7 @@ function RecipeDetail({
       <Stack.Screen
         options={{
           title: recipe.title,
+          headerTitle: '',
           headerRight: () => (
             <HStack space="sm" className="items-center">
               <Link href={{ pathname: '/recipes/edit/[id]', params: { id: recipe.id } }} asChild>
@@ -99,13 +100,37 @@ function RecipeDetail({
           ),
         }}
       />
-      <RecipePhoto uri={recipe.photoUri} label={es.recipeDetail.photo(recipe.title)} />
+      {recipe.photoUri === '' ? null : (
+        <View className={`mx-auto w-full ${PAGE_WIDTH_CLASS} px-5`}>
+          <RecipePhoto
+            uri={recipe.photoUri}
+            label={es.recipeDetail.photo(recipe.title)}
+            className="h-80 rounded-xl md:h-[420px]"
+          />
+        </View>
+      )}
       <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} p-5`}>
         <VStack space="sm">
           <Heading size="2xl">{recipe.title}</Heading>
           {recipe.description === '' ? null : (
             <Text className="text-muted-foreground">{recipe.description}</Text>
           )}
+          {isWebUrl(recipe.sourceUrl) ? (
+            <VStack>
+              <Text size="sm" bold>
+                {es.recipeDetail.sourceUrl}
+              </Text>
+              {/* Not asChild, which drops `target`: the page opens beside the app on web. */}
+              <Link
+                href={recipe.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2 font-body text-primary underline"
+              >
+                {recipe.sourceUrl}
+              </Link>
+            </VStack>
+          ) : null}
           {tags.length === 0 && time === '' ? null : (
             <HStack space="sm" className="flex-wrap pt-1">
               {tags.map((tag) => (
@@ -187,21 +212,6 @@ function RecipeDetail({
             <Text className="leading-6">{recipe.notes}</Text>
           </VStack>
         )}
-
-        {isWebUrl(recipe.sourceUrl) ? (
-          <VStack space="xs">
-            <Heading size="lg">{es.recipeDetail.sourceUrl}</Heading>
-            {/* Not asChild, which drops `target`: the page opens beside the app on web. */}
-            <Link
-              href={recipe.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="py-2 font-body text-primary underline"
-            >
-              {recipe.sourceUrl}
-            </Link>
-          </VStack>
-        ) : null}
       </VStack>
       <RecipeChatSheet
         visible={askingChef}

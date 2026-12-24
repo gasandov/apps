@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { FlatList, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { Icon } from '@/components/icon';
 import { PAGE_WIDTH_CLASS, pageWidth } from '@/components/page-width';
@@ -15,7 +15,6 @@ import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
 import { recipeSubtitle, recipeTimeLabel } from '@/lib/recipe-details';
 import {
-  activeFilterCount,
   distinctChoices,
   emptyReason,
   type EmptyReason,
@@ -51,7 +50,6 @@ export default function RecipesScreen() {
   const favorites = useTable('favorites');
   const [query, setQuery] = useState('');
   const [chosenFilters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
-  const [showFilters, setShowFilters] = useState(false);
   const { width } = useWindowDimensions();
   const columns = gridColumns(pageWidth(width));
   const cellStyle = useMemo((): ViewStyle => ({ width: `${100 / columns}%` }), [columns]);
@@ -72,15 +70,12 @@ export default function RecipesScreen() {
     [all, filters, query],
   );
   const hasRecipes = all.length > 0;
-  // The favorites chip is separate, so the filters button counts only the others.
-  const panelFilterCount = activeFilterCount({ ...filters, favoritesOnly: false });
-  const strings = es.recipeFilters;
 
   function changeFilters(changes: Partial<RecipeFilters>) {
     setFilters({ ...filters, ...changes });
   }
 
-  // The header scrolls with the list, so an open filter panel never squeezes the results.
+  // The header scrolls with the list, so the filters never squeeze the results.
   const header = (
     <VStack space="md" className="px-1.5 pb-2 pt-6">
       <VStack>
@@ -104,54 +99,18 @@ export default function RecipesScreen() {
               returnKeyType="search"
             />
           </Input>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerClassName="gap-2"
-          >
-            <Button
-              size="sm"
-              variant={filters.favoritesOnly ? 'default' : 'outline'}
-              className="min-h-11"
-              // gluestack's Button reads `role`; it ignores accessibilityRole and forces "button".
-              role="checkbox"
-              aria-checked={filters.favoritesOnly}
-              onPress={() => changeFilters({ favoritesOnly: !filters.favoritesOnly })}
-            >
-              <ButtonText>{strings.favorites}</ButtonText>
+          <Link href="/recipes/cook" asChild>
+            <Button size="sm" variant="outline" className="min-h-11 self-start">
+              <ButtonText>{es.cookWith.open}</ButtonText>
             </Button>
-            <Link href="/recipes/cook" asChild>
-              <Button size="sm" variant="outline" className="min-h-11">
-                <ButtonText>{es.cookWith.open}</ButtonText>
-              </Button>
-            </Link>
-            <Button
-              size="sm"
-              variant={panelFilterCount > 0 ? 'default' : 'outline'}
-              className="min-h-11"
-              aria-expanded={showFilters}
-              accessibilityHint={showFilters ? strings.hideFilters : strings.showFilters}
-              onPress={() => setShowFilters((shown) => !shown)}
-            >
-              <ButtonText>
-                {panelFilterCount > 0
-                  ? strings.filtersWithCount(panelFilterCount)
-                  : strings.filters}
-              </ButtonText>
-            </Button>
-          </ScrollView>
-          {showFilters ? (
-            <RecipeFiltersPanel
-              filters={filters}
-              cuisines={cuisines}
-              courses={courses}
-              onChange={changeFilters}
-              onClear={() => {
-                setFilters(NO_FILTERS);
-                setShowFilters(false);
-              }}
-            />
-          ) : null}
+          </Link>
+          <RecipeFiltersPanel
+            filters={filters}
+            cuisines={cuisines}
+            courses={courses}
+            onChange={changeFilters}
+            onClear={() => setFilters(NO_FILTERS)}
+          />
         </>
       ) : null}
       {results.length === 0 ? (

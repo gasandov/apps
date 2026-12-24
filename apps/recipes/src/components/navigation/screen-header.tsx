@@ -12,13 +12,16 @@ import { es } from '@/i18n/es';
 
 /**
  * The header of every screen outside the tabs: a round back button (no label,
- * since it only goes back one screen), the title, and the screen's actions
+ * since it only goes back one screen), the title (unless hidden), and the screen's actions
  * (`headerRight`). It is as wide as the page content, so on a wide web window
  * the buttons sit over the content, not at the edges of the window.
  */
 export function ScreenHeader({ options }: Readonly<NativeStackHeaderProps>) {
   const { top } = useSafeAreaInsets();
   const goBack = useGoBack();
+  // A screen with its own heading passes `headerTitle: ''` and keeps `title` for the browser tab.
+  const title =
+    typeof options.headerTitle === 'string' ? options.headerTitle : (options.title ?? '');
   return (
     <View className="bg-background" style={{ paddingTop: top }}>
       <HStack
@@ -33,9 +36,13 @@ export function ScreenHeader({ options }: Readonly<NativeStackHeaderProps>) {
         >
           <Icon name="chevron-left" size={18} colorClassName="accent-foreground" />
         </Button>
-        <Heading size="lg" className="flex-1">
-          {options.title ?? ''}
-        </Heading>
+        {title === '' ? (
+          <View className="flex-1" />
+        ) : (
+          <Heading size="lg" className="flex-1">
+            {title}
+          </Heading>
+        )}
         {options.headerRight?.({ canGoBack: true })}
       </HStack>
     </View>

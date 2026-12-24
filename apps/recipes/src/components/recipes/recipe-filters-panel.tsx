@@ -40,8 +40,8 @@ function choiceOptions(choices: readonly FilterChoice[]): readonly SelectOption<
 }
 
 /**
- * The Tipo de platillo, Tipo de cocina, Tiempo and Ingrediente filters of the
- * Recetas list: one row on wide windows; on phones the dropdowns wrap, two per row.
+ * The Tipo de platillo, Tipo de cocina, Tiempo, Ingrediente and Favoritas filters
+ * of the Recetas list: one row on wide windows; on phones they wrap.
  */
 export function RecipeFiltersPanel({
   filters,
@@ -93,6 +93,16 @@ export function RecipeFiltersPanel({
           />
         </Input>
       </VStack>
+      <Button
+        variant={filters.favoritesOnly ? 'default' : 'outline'}
+        className="min-h-11"
+        // gluestack's Button reads `role`; it ignores accessibilityRole and forces "button".
+        role="checkbox"
+        aria-checked={filters.favoritesOnly}
+        onPress={() => onChange({ favoritesOnly: !filters.favoritesOnly })}
+      >
+        <ButtonText>{strings.favorites}</ButtonText>
+      </Button>
       <Button variant="outline" className="ml-auto min-h-11" onPress={onClear}>
         <ButtonText>{strings.clear}</ButtonText>
       </Button>

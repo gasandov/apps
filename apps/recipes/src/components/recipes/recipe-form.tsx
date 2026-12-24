@@ -191,6 +191,13 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
             multiline
             onChangeText={(description) => update({ description })}
           />
+          <FormField
+            label={form.sourceUrl}
+            value={draft.sourceUrl}
+            keyboardType="url"
+            error={errors.fields.sourceUrl}
+            onChangeText={(sourceUrl) => update({ sourceUrl })}
+          />
           <HStack space="md">
             <FormField
               className="flex-1"
@@ -235,13 +242,6 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
               onChangeText={(cookMinutes) => update({ cookMinutes })}
             />
           </HStack>
-          <FormField
-            label={form.sourceUrl}
-            value={draft.sourceUrl}
-            keyboardType="url"
-            error={errors.fields.sourceUrl}
-            onChangeText={(sourceUrl) => update({ sourceUrl })}
-          />
         </VStack>
 
         <VStack space="md" className={`gap-4 rounded-xl border bg-card p-4 ${flag('ingredients')}`}>

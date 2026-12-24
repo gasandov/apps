@@ -1,10 +1,13 @@
+import { View } from 'react-native';
+
 import { CollapsibleRow } from '@/components/recipes/collapsible-row';
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { UnitPicker } from '@/components/recipes/unit-picker';
-import { Button, ButtonText } from '@/components/ui/button';
 import { es } from '@/i18n/es';
 import { parseQuantity } from '@/lib/parse-quantity';
 import { type IngredientDraft, ingredientSummary } from '@/lib/recipe-draft';
+
+const FIELD_CLASS = 'w-full p-1.5 md:w-1/2';
 
 type IngredientRowProps = Readonly<{
   row: IngredientDraft;
@@ -17,7 +20,7 @@ type IngredientRowProps = Readonly<{
   onRemove: () => void;
 }>;
 
-/** One ingredient in the recipe form: quantity, unit, name, note and "Al gusto". */
+/** One ingredient in the recipe form: name, unit (or "Al gusto"), quantity and note. */
 export function IngredientRow({
   row,
   position,
@@ -38,48 +41,48 @@ export function IngredientRow({
       onRemove={onRemove}
       footer={<FieldError message={error} />}
     >
-      <FormField
-        label={form.ingredientName}
-        accessibleLabel={form.ingredientNameOf(position)}
-        value={row.name}
-        onChangeText={(name) => onChange({ ...row, name })}
-      />
-      <Button
-        size="sm"
-        variant={row.toTaste ? 'default' : 'outline'}
-        className="min-h-11 self-start"
-        // gluestack's Button reads `role`; it ignores accessibilityRole and forces "button".
-        role="checkbox"
-        aria-checked={row.toTaste}
-        accessibilityLabel={form.toTasteOf(position)}
-        onPress={() => onChange({ ...row, toTaste: !row.toTaste })}
-      >
-        <ButtonText>{form.toTaste}</ButtonText>
-      </Button>
-      {row.toTaste ? null : (
-        <>
+      {/* Two fields per row on wide windows, one on phones. */}
+      <View className="-m-1.5 flex-row flex-wrap items-start">
+        <FormField
+          className={FIELD_CLASS}
+          label={form.ingredientName}
+          accessibleLabel={form.ingredientNameOf(position)}
+          value={row.name}
+          onChangeText={(name) => onChange({ ...row, name })}
+        />
+        <View className={FIELD_CLASS}>
+          <UnitPicker
+            value={row.toTaste ? 'toTaste' : row.unit}
+            quantity={parseQuantity(row.quantity)}
+            label={form.unitOf(position)}
+            onChange={(choice) =>
+              onChange(
+                choice === 'toTaste'
+                  ? { ...row, unit: null, toTaste: true }
+                  : { ...row, unit: choice, toTaste: false },
+              )
+            }
+          />
+        </View>
+        {row.toTaste || row.unit === null ? null : (
           <FormField
+            className={FIELD_CLASS}
             label={form.quantity}
             accessibleLabel={form.quantityOf(position)}
             value={row.quantity}
             onChangeText={(quantity) => onChange({ ...row, quantity })}
             keyboardType="decimal-pad"
           />
-          <UnitPicker
-            value={row.unit}
-            quantity={parseQuantity(row.quantity)}
-            label={form.unitOf(position)}
-            onChange={(unit) => onChange({ ...row, unit })}
-          />
-        </>
-      )}
-      <FormField
-        label={form.note}
-        accessibleLabel={form.noteOf(position)}
-        value={row.note}
-        placeholder={form.notePlaceholder}
-        onChangeText={(note) => onChange({ ...row, note })}
-      />
+        )}
+        <FormField
+          className={FIELD_CLASS}
+          label={form.note}
+          accessibleLabel={form.noteOf(position)}
+          value={row.note}
+          placeholder={form.notePlaceholder}
+          onChangeText={(note) => onChange({ ...row, note })}
+        />
+      </View>
     </CollapsibleRow>
   );
 }

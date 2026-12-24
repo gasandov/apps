@@ -97,7 +97,7 @@ export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: Re
       </Link>
       {/* Beside the link, not inside it, so a tap on the heart never opens the recipe. */}
       <View className="absolute right-2 top-2">
-        <FavoriteButton recipeId={id} title={title} />
+        <FavoriteButton recipeId={id} title={title} plain />
       </View>
     </View>
   );
