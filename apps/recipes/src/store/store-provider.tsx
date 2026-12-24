@@ -14,7 +14,7 @@ import { createAppPersister, hasSavedData } from './persister';
 import { addSampleRecipes } from './sample-recipes';
 
 const StoreContext = createContext<AppStore | null>(null);
-const SaveContext = createContext<DeviceStorage['save'] | null>(null);
+const DeviceStorageContext = createContext<DeviceStorage | null>(null);
 const StorageStatusContext = createContext<StorageStatus>('ok');
 
 /**
@@ -76,11 +76,11 @@ export function StoreProvider({
   }
   return (
     <StoreContext value={store}>
-      <SaveContext value={storage.save}>
+      <DeviceStorageContext value={storage}>
         <StorageStatusContext value={status}>
           <TinyBaseProvider store={store}>{children}</TinyBaseProvider>
         </StorageStatusContext>
-      </SaveContext>
+      </DeviceStorageContext>
     </StoreContext>
   );
 }
@@ -95,15 +95,15 @@ export function useAppStore(): AppStore {
 }
 
 /**
- * Saves every change made so far and says whether it was really written. Changes
- * save on their own; use this only when something depends on the result.
+ * Saving on this device. Changes save on their own; use this only when something
+ * depends on the result.
  */
-export function useSaveNow(): DeviceStorage['save'] {
-  const save = useContext(SaveContext);
-  if (save === null) {
-    throw new Error('useSaveNow must be used inside StoreProvider');
+export function useDeviceStorage(): Pick<DeviceStorage, 'save' | 'whenSaved'> {
+  const storage = useContext(DeviceStorageContext);
+  if (storage === null) {
+    throw new Error('useDeviceStorage must be used inside StoreProvider');
   }
-  return save;
+  return storage;
 }
 
 /** Whether changes are being saved on this device. */

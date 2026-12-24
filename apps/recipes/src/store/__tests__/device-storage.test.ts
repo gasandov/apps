@@ -1,8 +1,10 @@
+import { removePhotoOnceSaved } from '@/lib/photo-cleanup';
+
 import { createAppStore } from '../create-store';
 import { createDeviceStorage, type StorageBackend, type StorageStatus } from '../device-storage';
 // The web persister by name: a real TinyBase one, over the fake localStorage below.
 import * as webBackend from '../persister.web';
-import { addRecipe, deleteRecipe, listRecipeIds } from '../recipes';
+import { addRecipe, deleteRecipe, listRecipeIds, updateRecipe } from '../recipes';
 import { pastaInput, testDeps } from './helpers';
 
 const KEY = 'recipes';
@@ -119,6 +121,91 @@ describe('saving', () => {
   });
 });
 
+describe('photos no recipe uses any more', () => {
+  /** An open app with one saved recipe per photo, and a way to delete recipe and photo. */
+  async function openWithPhotos(...photos: string[]) {
+    const { store, storage, prepare } = open();
+    await storage.start(prepare);
+    const deps = testDeps();
+    const ids = photos.map((photoUri) => addRecipe(store, pastaInput({ photoUri }), deps));
+    await storage.save();
+    const removePhoto = jest.fn();
+    const discard = (photo: string) =>
+      removePhotoOnceSaved(photo, store, storage.whenSaved, removePhoto);
+    return { store, storage, ids, removePhoto, discard };
+  }
+
+  it('are deleted only after the save', async () => {
+    const { store, storage, ids, removePhoto, discard } = await openWithPhotos('photo:a');
+    deleteRecipe(store, ids[0] ?? '');
+    discard('photo:a');
+    expect(removePhoto).not.toHaveBeenCalled();
+    await storage.save();
+    expect(removePhoto.mock.calls).toEqual([['photo:a']]);
+  });
+
+  it('are kept while saves fail, then all deleted once by a later save', async () => {
+    const { store, storage, ids, removePhoto, discard } = await openWithPhotos(
+      'photo:a',
+      'photo:b',
+    );
+    diskFull = true;
+    deleteRecipe(store, ids[0] ?? '');
+    discard('photo:a');
+    await expect(storage.save()).resolves.toBe(false);
+    updateRecipe(store, ids[1] ?? '', pastaInput({ photoUri: '' }), testDeps());
+    discard('photo:b');
+    await expect(storage.save()).resolves.toBe(false);
+    expect(removePhoto).not.toHaveBeenCalled();
+
+    diskFull = false;
+    await storage.save();
+    await storage.save();
+    expect(removePhoto.mock.calls).toEqual([['photo:a'], ['photo:b']]);
+  });
+
+  it('are kept if a recipe uses them again by then', async () => {
+    const { store, storage, ids, removePhoto, discard } = await openWithPhotos('photo:a');
+    const id = ids[0] ?? '';
+    diskFull = true;
+    updateRecipe(store, id, pastaInput({ photoUri: '' }), testDeps());
+    discard('photo:a');
+    await storage.save();
+    updateRecipe(store, id, pastaInput({ photoUri: 'photo:a' }), testDeps());
+    diskFull = false;
+    await expect(storage.save()).resolves.toBe(true);
+    expect(removePhoto).not.toHaveBeenCalled();
+  });
+
+  it('are not deleted by a save that started before the change', async () => {
+    const endings: (() => void)[] = [];
+    let saves = 0;
+    const slow: StorageBackend = {
+      hasSavedData: () => false,
+      createAppPersister: () => ({
+        load: async () => undefined,
+        save: () => {
+          saves++;
+          return new Promise<void>((resolve) => endings.push(resolve));
+        },
+        getStats: () => ({ saves }),
+        destroy: async () => undefined,
+      }),
+    };
+    const { store, storage, prepare } = open(slow);
+    void storage.start(prepare);
+    await settle(); // The first save is now running.
+    const removePhoto = jest.fn();
+    removePhotoOnceSaved('photo:a', store, storage.whenSaved, removePhoto);
+    endings[0]?.();
+    await settle();
+    expect(removePhoto).not.toHaveBeenCalled();
+    endings[1]?.();
+    await settle();
+    expect(removePhoto).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('data that cannot be read', () => {
   it('is left untouched, whatever changes later', async () => {
     const unreadable = '[[{"recipes":';
@@ -127,7 +214,10 @@ describe('data that cannot be read', () => {
     await storage.start(prepare);
     addRecipe(store, pastaInput(), testDeps());
     await settle();
+    const removePhoto = jest.fn();
+    removePhotoOnceSaved('photo:a', store, storage.whenSaved, removePhoto);
     await expect(storage.save()).resolves.toBe(false);
+    expect(removePhoto).not.toHaveBeenCalled();
     storage.close();
     expect(statuses).toEqual(['memoryOnly']);
     expect(prepare).not.toHaveBeenCalled();

@@ -31,6 +31,11 @@ export type DeviceStorage = Readonly<{
   start: (prepare: () => void | Promise<void>) => Promise<void>;
   /** Saves every change made so far. True only if it was really written. */
   save: () => Promise<boolean>;
+  /**
+   * Runs `action` once every change made so far is really written, however many
+   * saves that takes. Kept in memory only: closing the app first drops it.
+   */
+  whenSaved: (action: () => void) => void;
   close: () => void;
 }>;
 
@@ -53,6 +58,7 @@ export function createDeviceStorage(
   let persister: StorePersister | undefined;
   let listenerId: string | undefined;
   let closed = false;
+  let afterSave: (() => void)[] = [];
 
   function report(status: StorageStatus) {
     if (!closed) {
@@ -89,7 +95,22 @@ export function createDeviceStorage(
     return errors.length === 0 && persister.getStats().saves !== saves;
   }
 
-  const queueSave = createSaveQueue(write, (saved) => report(saved ? 'ok' : 'saveFailed'));
+  /** Writes, then runs the actions whose changes were made before the write started. */
+  async function writeAndFollowUp(): Promise<boolean> {
+    const covered = afterSave;
+    afterSave = [];
+    const saved = await write();
+    if (saved) {
+      covered.forEach((action) => action());
+    } else {
+      afterSave = [...covered, ...afterSave];
+    }
+    return saved;
+  }
+
+  const queueSave = createSaveQueue(writeAndFollowUp, (saved) =>
+    report(saved ? 'ok' : 'saveFailed'),
+  );
 
   return {
     async start(prepare) {
@@ -120,6 +141,12 @@ export function createDeviceStorage(
     },
     // Without the listener, saving never started: there is unreadable data to protect.
     save: () => (listenerId === undefined ? Promise.resolve(false) : queueSave()),
+    whenSaved(action) {
+      if (listenerId !== undefined) {
+        afterSave.push(action);
+        void queueSave();
+      }
+    },
     close() {
       closed = true;
       if (listenerId !== undefined) {

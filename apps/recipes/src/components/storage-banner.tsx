@@ -8,7 +8,10 @@ import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
 import { es } from '@/i18n/es';
-import { useSaveNow, useStorageStatus } from '@/store/store-provider';
+import { useDeviceStorage, useStorageStatus } from '@/store/store-provider';
+
+/** Shortest time «Guardando…» shows: a save can take a millisecond, too quick to see. */
+const MIN_RETRY_MS = 500;
 
 const FRAME_CLASS = `w-full self-center gap-3 py-3 md:flex-row md:items-center ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`;
 
@@ -35,21 +38,32 @@ export function StorageBanner() {
 }
 
 function SaveFailedNotice() {
-  const saveNow = useSaveNow();
+  const { save } = useDeviceStorage();
   const [retrying, setRetrying] = useState(false);
-  const [retryFailed, setRetryFailed] = useState(false);
+  const [failedRetries, setFailedRetries] = useState(0);
   const texts = es.storage.saveFailed;
 
   async function retry() {
     setRetrying(true);
-    const saved = await saveNow();
+    // A save that works closes the banner at once, without this wait.
+    const [saved] = await Promise.all([
+      save(),
+      new Promise<void>((resolve) => setTimeout(resolve, MIN_RETRY_MS)),
+    ]);
     setRetrying(false);
-    setRetryFailed(!saved);
+    if (!saved) {
+      setFailedRetries((count) => count + 1);
+    }
   }
 
   return (
     <>
-      <Notice title={texts.title} message={retryFailed ? texts.retryFailed : texts.message} />
+      <Notice
+        // A new one for each failed retry, so the same text is read aloud again.
+        key={failedRetries}
+        title={texts.title}
+        message={failedRetries > 0 ? texts.retryFailed : texts.message}
+      />
       <Button
         variant="outline"
         className="min-h-12 self-end md:self-auto"
@@ -62,17 +76,17 @@ function SaveFailedNotice() {
   );
 }
 
-/** The text of the banner, read aloud by screen readers when it appears or changes. */
+/** The text of the banner, read aloud by screen readers when it appears. */
 function Notice({ title, message }: Readonly<{ title: string; message: string }>) {
   useEffect(() => {
-    // iOS has no live regions, which announce it on Android and web.
-    if (Platform.OS === 'ios') {
+    // On web, the alert below does this. iOS has no live regions, and Android's
+    // only react to a change of text, not to the same text again.
+    if (Platform.OS !== 'web') {
       AccessibilityInfo.announceForAccessibility(`${title}. ${message}`);
     }
   }, [title, message]);
   return (
-    // The live region is a View: React Native's Text ignores aria-live on Android.
-    <HStack space="md" className="items-center md:flex-1" role="alert" aria-live="polite">
+    <HStack space="md" className="items-center md:flex-1" role="alert">
       <Icon name="triangle-exclamation" size={20} colorClassName="accent-highlight" />
       <View className="flex-1">
         <Text bold>{title}</Text>
