@@ -17,5 +17,5 @@ Option 1. The deploy command is `pnpm run deploy`, which applies the pending mig
 
 ## Consequences
 - Nobody runs commands for a migration, and the order is always right. If a migration fails, the new version is not deployed.
-- Merging changes the live database, so the PR review is the last check. Migrations only add things; deleting or rewriting data needs the owner's explicit approval. The rules are in [hosting.md](../hosting.md#database-d1).
-- The build's token can now change the database.
+- Merging changes the live database, so the PR review is the last check. The previous version must keep working with the new tables; deleting or rewriting data needs the owner's explicit approval. The rules are in [hosting.md](../hosting.md#database-d1).
+- The build's token can now change the database, so it isn't shared with other builds, and preview builds stay off. The script refuses to run outside the build of `main`, so nobody deploys with it by hand.
