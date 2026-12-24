@@ -165,5 +165,14 @@ Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Publi
 - [ ] **B3. In-app notice.** "Working" state, a "listo" notice and a badge on the recipe list.
 - [ ] **B4. Push notifications.** Expo push when the job finishes (development build).
 
+### App polish, second round (owner, 2026-12-24)
+Each task is one PR, in order.
+
+- [x] **P1. One page padding.** Every page has 16 pt sides on phones and 24 pt from `md` up, set once in `src/components/page-width.ts`. The header with the back button starts 24 pt from the top like the tab pages, and content starts 16 pt below it. Dialogs and sheets keep their own padding. *Manual check:* sides and top of every page.
+- [ ] **P2. Past weeks.** The menu of a past week can be viewed but not changed; the present week (all its days) and future weeks stay editable. Lista de compras starts at the present week. *Tests:* past-week rule. *Manual check:* past week on Menú, direct links.
+- [ ] **P3. Menu actions.** «Generar con CHEF» and «Generar al azar» share one row under the week strip, with CHEF highlighted in an empty week; «Vaciar menú» goes after the last day. *Manual check:* empty, planned, future and past weeks.
+- [ ] **P4. Filters on demand.** A «Filtros» button shows or hides the Recetas filters, and the number of results shows while searching or filtering. *Manual check:* filters keep their values when hidden.
+- [ ] **P5. Cook pages.** «Cocinar con lo que tengo» shows 10 recipes per page, and the «Siempre tengo» ingredients go below their field. *Tests:* paging. *Manual check:* 1000 recipes.
+
 ### Milestone 7: Google Play (later)
 Publish the Android app: EAS build and submit, Google Play developer account (one-time US$25), closed test first. Planned when the owner decides to start.

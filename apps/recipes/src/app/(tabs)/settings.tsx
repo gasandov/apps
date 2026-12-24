@@ -3,7 +3,7 @@ import { ScrollView, View } from 'react-native';
 import { useChefUsage } from '@/hooks/use-chef-usage';
 import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { SafeAreaView } from '@/components/safe-area-view';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Pressable } from '@/components/ui/pressable';
@@ -101,7 +101,9 @@ export default function SettingsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       {/* Scrolls, so the last card stays reachable with large text or a short screen. */}
-      <ScrollView contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-6 p-6`}>
+      <ScrollView
+        contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-6 py-6`}
+      >
         <Heading size="2xl">{strings.title}</Heading>
         <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
           <Heading size="lg">{strings.menuSection}</Heading>

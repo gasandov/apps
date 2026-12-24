@@ -7,7 +7,7 @@ import { RandomMenuSheet } from '@/components/menu/random-menu-sheet';
 import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
-import { PAGE_WIDTH_CLASS, pageWidth } from '@/components/page-width';
+import { GRID_PADDING_CLASS, PAGE_WIDTH_CLASS, pageWidth } from '@/components/page-width';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -91,7 +91,7 @@ export default function MenuScreen() {
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView
         ref={scrollView}
-        contentContainerClassName={`w-full self-center px-4 pb-6 pt-6 ${PAGE_WIDTH_CLASS}`}
+        contentContainerClassName={`w-full self-center ${GRID_PADDING_CLASS} pb-6 pt-6 ${PAGE_WIDTH_CLASS}`}
       >
         <VStack space="md" className="px-1.5 pb-4">
           <Heading size="2xl">{es.menu.title}</Heading>

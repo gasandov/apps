@@ -4,7 +4,7 @@ import { cleanPostUrl } from '@apps/shared';
 import { useState } from 'react';
 import { ScrollView } from 'react-native';
 
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonSpinner, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Input, InputField } from '@/components/ui/input';
@@ -71,7 +71,7 @@ export default function ImportRecipeScreen() {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-5 p-6`}
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-5 pb-6 pt-4`}
       keyboardShouldPersistTaps="handled"
     >
       <Text className="text-muted-foreground">

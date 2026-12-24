@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { ScrollView } from 'react-native';
 
 import { Icon } from '@/components/icon';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { RecordingReviewDialog } from '@/components/recipes/recording-review-dialog';
 import { Button, ButtonSpinner, ButtonText } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -23,7 +23,7 @@ export default function DictateRecipeScreen() {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-5 p-6`}
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-5 pb-6 pt-4`}
     >
       <Text className="text-muted-foreground">{strings.intro}</Text>
 

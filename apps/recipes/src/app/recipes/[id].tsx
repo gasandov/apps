@@ -6,7 +6,7 @@ import { RecipeChatSheet } from '@/components/chef/recipe-chat-sheet';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Icon } from '@/components/icon';
 import { HeaderIconButton } from '@/components/navigation/header-icon-button';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
@@ -41,7 +41,9 @@ export default function RecipeDetailScreen() {
 
   if (recipe === undefined) {
     return (
-      <VStack className="flex-1 bg-background p-6">
+      <VStack
+        className={`mx-auto w-full flex-1 bg-background pt-4 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
+      >
         <Stack.Screen options={{ title: '' }} />
         <Text>{es.recipeDetail.notFound}</Text>
       </VStack>
@@ -74,7 +76,7 @@ function RecipeDetail({
   const actions = es.recipeActions;
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerClassName="pb-10">
+    <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-5 pb-14 pt-4">
       <Stack.Screen
         options={{
           title: recipe.title,
@@ -101,7 +103,7 @@ function RecipeDetail({
         }}
       />
       {recipe.photoUri === '' ? null : (
-        <View className={`mx-auto w-full ${PAGE_WIDTH_CLASS} px-5`}>
+        <View className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}>
           <RecipePhoto
             uri={recipe.photoUri}
             label={es.recipeDetail.photo(recipe.title)}
@@ -109,7 +111,7 @@ function RecipeDetail({
           />
         </View>
       )}
-      <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} p-5`}>
+      <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}>
         <VStack space="sm">
           <Heading size="2xl">{recipe.title}</Heading>
           {recipe.description === '' ? null : (
