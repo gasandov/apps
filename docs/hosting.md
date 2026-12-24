@@ -65,7 +65,9 @@ Each sync space has its own `SyncSpace` Durable Object, which keeps the space's 
 | Open connections per device          | 10, then the oldest closes                                          | 4004 `too_many`                                     |
 | Tickets per device per day (UTC)     | 200                                                                 | none: `POST /sync/ticket` replies 429 `daily_limit` |
 
-A space that used up its rows can still be read. In a full space, deleting and small edits still work.
+The room can't tell an old change from a new one before it applies it, so after 4002 or 4003 a device that has anything different to send is cut off each time it connects, perhaps before it gets the others' changes. It loses nothing: it catches up the next day, or once the record that is too large is gone. Devices with nothing to send keep working.
+
+In a full space, deleting and small edits still work, but deleting a recipe frees only about a fifth of its room: every deleted record leaves a mark, so that an older device can't bring it back. The size limit is closer to recipes ever created than to recipes at one time.
 
 **Removed devices** are disconnected right away (4001 `revoked`). If that fails, the access check does it within 30 minutes. If the check fails too, it is repeated for about a minute and then every connection of the space closes (4005 `unchecked`); devices that still have access connect again.
 

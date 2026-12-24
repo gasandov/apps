@@ -13,7 +13,10 @@ export const CLOSE = {
   revoked: 4001,
   /** The space used up its writes for today. Try again after 00:00 UTC. */
   daily_rows: 4002,
-  /** The change does not fit in the space. Sending it again won't help until something is deleted. */
+  /**
+   * A record or the space is too large. Sending it again won't help until the record gets smaller, or
+   * enough is deleted: a deleted record still takes most of its room.
+   */
   too_large: 4003,
   /** The device opened too many connections, and this was its oldest. */
   too_many: 4004,
