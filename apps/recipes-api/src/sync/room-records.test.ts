@@ -49,7 +49,11 @@ function rethrow(error: unknown): void {
 }
 
 /** Lets a save that a change started finish. */
-const saved = () => new Promise((resolve) => setTimeout(resolve, 5));
+async function saved(): Promise<void> {
+  // The room plans its save in a microtask, so this timer must start after that one.
+  await Promise.resolve();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+}
 
 /** Starts a room on this storage. It treats changes as TinyBase's server does: accept, then apply. */
 function startRoom({ storage }: TestStorage, onError = rethrow) {
