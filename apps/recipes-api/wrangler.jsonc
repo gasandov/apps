@@ -15,8 +15,8 @@
     {
       "binding": "DB",
       "database_name": "recipes",
-      // Replace with the ID that `wrangler d1 create recipes` prints. An ID is not a secret.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // An ID is not a secret.
+      "database_id": "d5eed408-dfc9-415f-ad0c-104eeb123d92",
     },
   ],
   // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
