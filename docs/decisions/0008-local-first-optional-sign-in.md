@@ -1,7 +1,7 @@
 # 0008. Local-first data, sign-in only for sync
 
 - **Date:** 2026-12-18
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0024](0024-sync-code-and-google.md) (sync no longer requires signing in)
 - **Decided by:** owner
 
 ## Context

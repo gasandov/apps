@@ -1,7 +1,7 @@
 # 0009. TinyBase on device, synced through Cloudflare Durable Objects
 
 - **Date:** 2026-12-18
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0024](0024-sync-code-and-google.md) (one room per sync space, not per signed-in user)
 - **Decided by:** owner
 
 ## Context

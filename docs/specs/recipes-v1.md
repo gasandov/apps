@@ -8,7 +8,7 @@ Let one person (later, many) keep their recipes in one place, plan the week's me
 
 ## User stories
 - As a user, I can use the whole app right away, with no sign-up or sign-in. My data stays on my device.
-- As a user, I can optionally sign in to sync my recipes, favorites and menus across my devices.
+- As a user, I can optionally sync my recipes, favorites and menus across my devices, with a sync code (no account) or with Google.
 - As a user, I can add, edit and delete recipes, each with ingredients, steps, cuisine, course and the number of servings the quantities make.
 - As a user, I can filter recipes by cuisine, ingredient, course and favorites, and search by name.
 - As a user, I can mark recipes as favorites and see them in one list.
@@ -36,10 +36,10 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 | **CHEF** | Chat with CHEF; generate a week with preferences (cuisines, days, servings, restrictions) |
 | **Importar receta** | Share or paste a link, then add the caption text, a screenshot or the saved video; draft for review or "Captura la receta manualmente" |
 | **Dictar receta** | Opened from "Dictar receta" on Nueva receta. Record button with timer (up to 5 minutes) and "Terminar" at any time; live text while speaking when the device recognizes speech; then a dialog to listen to the recording and "Enviar" or "Eliminar" it, with nothing uploaded and no import used before "Enviar" (owner, 2026-12-22); then "Armando tu receta…"; then the same draft review as Importar receta ("Revisa tu receta"), with "Guardar" and "Descartar". If nothing usable comes out: "No entendimos la receta. Intenta de nuevo o captúrala manualmente" |
-| **Ajustes** | Preferences, CHEF model switch, and an optional "Sincronizar entre dispositivos" section to sign in with Google (Apple later) or sign out |
+| **Ajustes** | Preferences, CHEF model switch, and an optional "Sincronizar entre dispositivos" section to sync with a sync code or with Google (Apple later), or disconnect |
 
 ## Data
-**Local-first** ([0008](../decisions/0008-local-first-optional-sign-in.md)): all data lives on the device in a TinyBase store (expo-sqlite on phones, browser storage on web, [0009](../decisions/0009-tinybase-sync.md)) and the app works fully without an account. Every record has a client-generated UUID. On first sign-in, local data is merged into the user's sync room on Cloudflare Durable Objects.
+**Local-first** ([0008](../decisions/0008-local-first-optional-sign-in.md)): all data lives on the device in a TinyBase store (expo-sqlite on phones, browser storage on web, [0009](../decisions/0009-tinybase-sync.md)) and the app works fully without an account. Every record has a client-generated UUID. When sync is turned on, local data is merged into the user's sync space on Cloudflare Durable Objects.
 
 - **recipe**: id, user_id, title, description, cuisine, course, base_servings, prep_minutes, cook_minutes, steps (ordered list), photo (one per recipe; local file on device, IndexedDB on web, at most 1600 px, plus a 600 px thumbnail for the grid; uploaded to R2 only when sync is on), source_url, source_type (manual | instagram | facebook | voice), created_at, updated_at.
 - **recipe_ingredient**: recipe_id, position, quantity (nullable), unit, ingredient_name, note, scalable (false for "al gusto").
@@ -63,12 +63,12 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 - **Empty states:** no recipes, empty menu, empty grocery list, CHEF unavailable or daily limit reached, import failed.
 - **Offline:** online only for v1, except the grocery list, which stays viewable offline.
 - **Language and units:** Mexican Spanish (e.g. "jitomate", "comida"). Grams and millilitres are the main units; tazas and cucharadas are kept when a recipe uses them.
-- **Sign-in is optional** and only needed to sync across devices. Never block a screen behind sign-in. Better Auth on Cloudflare with Google; Sign in with Apple is added once the owner has an Apple Developer membership ([0005](../decisions/0005-sign-in.md)).
+- **Sync is optional.** Never block a screen behind it. There are two ways to turn it on: a sync code, with no account, or Google through Better Auth on Cloudflare ([0024](../decisions/0024-sync-code-and-google.md)). Sign in with Apple is added once the owner has an Apple Developer membership ([0005](../decisions/0005-sign-in.md)).
 - **AI features without an account:** CHEF and import are open to everyone, no sign-in needed. The server applies a daily limit per device (anonymous device ID generated on first launch) and checks requests with Cloudflare Turnstile (free, invisible bot check). Limit values live in configuration so the owner can change them.
-- **Sync:** when signed in, TinyBase syncs changes in the background through a Cloudflare Durable Object for that user; TinyBase's CRDT resolves conflicts. Signing out keeps the local data.
+- **Sync:** when it is on, TinyBase syncs changes while the app is open, through one Cloudflare Durable Object per sync space. The cloud keeps a copy, so devices don't need to be open at the same time, and changes made offline upload on reconnecting; TinyBase's CRDT resolves conflicts. Disconnecting a device keeps its local data.
 
 ## Open decisions
-None. Decided on 2026-12-18: sign-in (0005), local-first (0008), AI features open to guests with daily limits, CHEF's AI providers (0006), import approach (0007), Mexican Spanish and units, comida as default meal, online only with offline grocery list, Workers AI Whisper for transcription, TinyBase with Durable Objects for storage and sync (0009). Decided on 2026-12-19: voice dictation in milestone 4, on-device speech recognition with Whisper fallback, 5-minute recordings (0014).
+None. Decided on 2026-12-18: sign-in (0005), local-first (0008), AI features open to guests with daily limits, CHEF's AI providers (0006), import approach (0007), Mexican Spanish and units, comida as default meal, online only with offline grocery list, Workers AI Whisper for transcription, TinyBase with Durable Objects for storage and sync (0009). Decided on 2026-12-19: voice dictation in milestone 4, on-device speech recognition with Whisper fallback, 5-minute recordings (0014). Decided on 2026-12-24: sync with a sync code or Google (0024).
 
 ## Out of scope
 Nutrition facts, sharing recipes between users, store price lookup or online ordering, any language other than Spanish, publishing to app stores (later, see milestone 7).
@@ -76,7 +76,7 @@ Nutrition facts, sharing recipes between users, store price lookup or online ord
 ## Milestones
 1. Core app, on-device only with no account: recipes, filters, favorites, scaling, weekly menu, grocery list.
 2. CHEF agent with the provider switch.
-3. Optional sign-in (Google) and sync across devices.
+3. Optional sync across devices, with a sync code or Google.
 4. Assisted import from Instagram and Facebook, and voice dictation (owner, 2026-12-19).
 5. Later: the Recipes app as an MCP connector, so users can plan menus from their own AI assistant (e.g. Claude) using their own subscription. Explore after CHEF works.
 6. Later: Sign in with Apple, once the Apple Developer membership exists.
@@ -130,7 +130,7 @@ Each task is one PR. This is the first milestone with a server, so the Worker co
 - [ ] **8. "Generar con CHEF" in Menú.** Preferences form, review, swap dishes, save; new recipes are saved only when accepted. *Manual check:* generate, swap, save, cancel.
 - [ ] **9. "¿Qué cocino con lo que tengo?"** The user lists the ingredients on hand and CHEF picks dishes from the saved recipes that fit, saying what is missing for each. Never invents dishes (owner, 2026-12-20). *Decide first:* how much may be missing before a recipe is left out.
 - [x] **10. Recipe questions.** CHEF answers questions about one saved recipe ("can I make this without an oven?", "what can I swap for crème fraîche?"). The chat is narrowed to the user's own recipes instead of open cooking questions (owner, 2026-12-20). *Ask the owner before changing the merged `/chef/chat` behaviour.* *Done (owner, 2026-12-20):* the merged `/chef/chat` is unchanged; a new `POST /chef/recipe-chat` takes the saved recipe plus the conversation and answers only from it. A «Pregúntale a CHEF» button on the recipe detail opens a sheet with starter questions, history kept per recipe on the device (`recipeMessages`, deleted with the recipe) and «Nueva conversación»; each question uses one daily CHEF use.
-- [ ] **11. Sync chat history.** Keep the CHEF conversation across the signed-in user's devices (owner, 2026-12-20: "we should have it"). Needs sign-in and the sync from [0009](../decisions/0009-tinybase-sync.md); `chefMessages` is already in the mergeable store, so no data migration. *Decide first:* how long history is kept and whether several conversations are allowed.
+- [ ] **11. Sync chat history.** Keep the CHEF conversation across the user's synced devices (owner, 2026-12-20: "we should have it"). Needs the sync from [0009](../decisions/0009-tinybase-sync.md); `chefMessages` is already in the mergeable store, so no data migration. *Decide first:* how long history is kept and whether several conversations are allowed.
 
 ### Milestone 4: assisted import from Instagram and Facebook
 Each task is one PR, in order. Rules: [0007](../decisions/0007-assisted-import.md), no scraping and no comment reading; open to guests, counted as "import" by the guest guard (3 per device per day, [0021](../decisions/0021-guest-guard-counter-and-limits.md)); reuses `ChefProvider` and the app's CHEF client ([0022](../decisions/0022-chef-app-client.md)). The result is always a draft the user reviews. Open choices are listed per task and must be answered by the owner before that task starts. Voice dictation (milestone 4, second half) reuses tasks 1, 5 and 6.
@@ -164,6 +164,25 @@ Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Publi
 - [ ] **B2. Background job.** Start, status and result endpoints; the provider calls back and the result is stored in D1.
 - [ ] **B3. In-app notice.** "Working" state, a "listo" notice and a badge on the recipe list.
 - [ ] **B4. Push notifications.** Expo push when the job finishes (development build).
+
+### Milestone 3: optional sync, with a sync code or Google
+Rules: [0024](../decisions/0024-sync-code-and-google.md), [0005](../decisions/0005-sign-in.md), [0008](../decisions/0008-local-first-optional-sign-in.md), [0009](../decisions/0009-tinybase-sync.md), [0013](../decisions/0013-recipe-photos.md). The app never blocks a screen behind sync; disconnecting keeps local data. Designed to fit the Cloudflare free plan (D1, Durable Objects with SQLite, R2 10 GB). Each task is one PR, in order. The sync code comes first because it needs no Google setup.
+
+- [ ] **S1. Sync spaces and codes (API).** In `apps/recipes-api`, a new D1 database for spaces, code hashes and device tokens, migrations committed. Routes to create a space, join with a code, replace the code and disconnect a device. Turnstile on create and join, plus rate limits per device and per IP, from this first version. *Tests:* code format and hashing, revoked token, replaced code, limits.
+- [ ] **S2. Sync server.** A `SyncSpace` Durable Object (TinyBase `WsServerDurableObject`, SQLite storage). The Worker only upgrades the connection for a device of that space. Browsers can't set headers on a WebSocket, so the device first asks for a short-lived, single-use ticket; the token never goes in the URL. Revoking a device closes its open connection. *Tests:* room-access rule, expired and reused ticket, revoked device.
+- [ ] **S3. Make local data safe to sync.** No visible change.
+  - Sample recipes get random IDs on each device today, so joining two devices would duplicate them. Give them fixed IDs, and handle samples already installed without losing the user's edits, favorites or menu dishes.
+  - `photo:` URIs only work on the device that made them ([0013](../decisions/0013-recipe-photos.md)): keep them out of sync until S8.
+  - Decide which store values sync and which belong to one device. CHEF messages stay on the device until S10. Development mock recipes never sync.
+  - *Tests:* two new devices don't duplicate samples; edited samples survive; device-only data stays on the device.
+- [ ] **S4. Sync client.** A TinyBase synchronizer connects the mergeable store to the space, behind a small `SyncAccess` interface so the code and Google plug in the same way. Merges on first connection, reconnects in the background, and pauses on disconnect (local data kept). *Tests:* two stores converge; first merge with data on both sides.
+- [ ] **S5. Sync code screens.** "Ajustes > Sincronizar entre dispositivos": create, show, enter and replace the code, disconnect, and a small "Sincronizado / Sin conexión" status. Says what losing or sharing the code means. Typing the code always works; scanning the QR is optional. *Decide first:* any library for showing or scanning the QR. *Manual check:* phone and web, wrong code, limit reached, nothing changes for people who don't sync.
+- [ ] **S6. Google sign-in (API).** Better Auth, Google provider only, on the same D1 database; secrets as Worker secrets, `.env.example` only. Links an account to a space and applies the merge rule in 0024. Rate limits on auth routes, with counts that survive between requests. *Needs the owner:* a Google Cloud OAuth client (steps in `docs/auth-setup.md`). *Tests:* link, merge of two spaces, one account never ends up with two spaces.
+- [ ] **S7. Google sign-in (app).** "Continuar con Google" next to the sync code, with equal weight, and "Cerrar sesión". Web cookie; on phones the token goes in secure storage. Asks before merging two spaces. *Manual check:* sign in and out on web and phone; Google on a device already synced with a code.
+- [ ] **S8. Photo upload and download.** Only when sync is on: on save, upload the synced-size photo and thumbnail to R2 (`<space>/<id>`), served through the Worker with the device check; a `remotePhoto` cell syncs, and other devices fetch it into their local photo store and show it through `usePhotoSource`. Without sync, nothing is uploaded. Includes a one-time upload of photos saved before sync, and moving photos when two spaces merge. *Tests:* key and ownership rules, photo reconcile logic.
+- [ ] **S9. Cloud data controls.** "Eliminar mis datos de la nube" (deletes the space, its codes and devices, R2 photos and, if there is one, the Google user) with a confirmation; Ajustes text about what is stored where. Local data stays. *Tests:* nothing of the space is left, with a code and with Google.
+- [ ] **S10. Sync chat history.** Sync `chefMessages` once S4 is done (see the open question in Milestone 2, task 11).
+- [ ] **S11. Final docs.** `docs/hosting.md` update and a manual test list for two devices.
 
 ### App polish, second round (owner, 2026-12-24)
 Each task is one PR, in order.
