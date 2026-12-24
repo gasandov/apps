@@ -32,6 +32,6 @@ Only the recipe store moves. Small device settings, such as the saved color sche
 - Many more recipes fit on web, and sync gets a store it can rely on.
 - We own and test the persister, the tab merging and the migration.
 - There is still a browser limit, and clearing browser data still deletes the recipes. The app must say so and warn when space is running out.
-- IndexedDB can't finish a save while a page closes. Whatever isn't saved by then goes to localStorage, usually a few hundred bytes, and the next save merges it in and deletes it. On a slow device with about 1,000 recipes, an edit made just as a save starts can still be lost if the tab closes at that moment.
+- IndexedDB can't finish a save while a page closes. Whatever isn't saved by then goes to localStorage, usually a few hundred bytes, and the next save merges it in and deletes it. On a very slow device with many recipes, an edit made right before the tab closes can still be lost: the browser may end the page before it can write anything.
 - Each change still rewrites the whole store. Measure again if people keep far more than 1,000 recipes.
 - The work is in tasks D1 to D3 of the [spec](../specs/recipes-v1.md).
