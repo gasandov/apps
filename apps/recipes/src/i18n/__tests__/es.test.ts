@@ -31,3 +31,15 @@ describe('recipe card label', () => {
     expect(es.recipes.cardLabel('Ver receta «Arroz rojo»', '')).toBe('Ver receta «Arroz rojo»');
   });
 });
+
+describe('recipe filter labels', () => {
+  it('says how many filters are on, if any', () => {
+    expect(es.recipeFilters.toggle(0)).toBe('Filtros');
+    expect(es.recipeFilters.toggle(2)).toBe('Filtros (2)');
+  });
+
+  it('counts the results out of all the recipes', () => {
+    expect(es.recipeFilters.resultsCount(12, 100)).toBe('12 de 100 recetas');
+    expect(es.recipeFilters.resultsCount(1, 1)).toBe('1 de 1 receta');
+  });
+});

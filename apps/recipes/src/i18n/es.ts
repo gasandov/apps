@@ -40,7 +40,11 @@ export const es = {
     ingredient: 'Ingrediente',
     ingredientPlaceholder: 'Ej. jitomate',
     ingredientLabel: 'Filtrar por ingrediente',
+    /** The button that shows or hides the filters, with how many are on. */
+    toggle: (active: number) => (active === 0 ? 'Filtros' : `Filtros (${active})`),
     clear: 'Quitar filtros',
+    resultsCount: (count: number, total: number) =>
+      `${count} de ${total} ${total === 1 ? 'receta' : 'recetas'}`,
     noResults: 'No hay recetas con estos filtros.',
     noResultsWithSearch: 'No hay recetas con estos filtros y esta búsqueda.',
     noFavorites: (addLabel: string) =>

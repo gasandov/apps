@@ -27,7 +27,7 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 
 | Screen | Main actions |
 |---|---|
-| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters, always shown (Tipo de platillo, Tipo de cocina and Tiempo dropdowns, Ingrediente, Favoritas, «Quitar filtros»), favorite heart on each card, add button |
+| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters behind a «Filtros» button that says how many are on (Tipo de platillo, Tipo de cocina and Tiempo dropdowns, Ingrediente, Favoritas), «Quitar filtros», number of results while searching or filtering, favorite heart on each card, add button |
 | **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, source link under the description, whole photo (never cropped), favorite, edit, delete, add to menu |
 | **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (name; unit or «Al gusto» from a dropdown; quantity once a unit is chosen; note), steps, photo, source link below the description. On wide screens each ingredient's fields sit in two columns. Each ingredient and step closes to one line; filled ones start closed |
 | **Favoritas** | Favorite recipes: a «Favoritas» toggle among the Recetas filters, combinable with the other filters (owner, 2026-12-19) |
@@ -171,7 +171,7 @@ Each task is one PR, in order.
 - [x] **P1. One page padding.** Every page has 16 pt sides on phones and 24 pt from `md` up, set once in `src/components/page-width.ts`. The header with the back button starts 24 pt from the top like the tab pages, and content starts 16 pt below it. Dialogs and sheets keep their own padding. *Manual check:* sides and top of every page.
 - [x] **P2. Past weeks.** The menu of a past week can be viewed but not changed; the present week (all its days) and future weeks stay editable. Lista de compras starts at the present week. *Tests:* past-week rule. *Manual check:* past week on Menú, direct links.
 - [x] **P3. Menu actions.** «Generar con CHEF» and «Generar al azar» share one row under the week strip, with CHEF highlighted in an empty week; «Vaciar menú» goes after the last day. *Manual check:* empty, planned, future and past weeks.
-- [ ] **P4. Filters on demand.** A «Filtros» button shows or hides the Recetas filters, and the number of results shows while searching or filtering. *Manual check:* filters keep their values when hidden.
+- [x] **P4. Filters on demand.** A «Filtros» button shows or hides the Recetas filters, and the number of results shows while searching or filtering. *Manual check:* filters keep their values when hidden.
 - [ ] **P5. Cook pages.** «Cocinar con lo que tengo» shows 10 recipes per page, and the «Siempre tengo» ingredients go below their field. *Tests:* paging. *Manual check:* 1000 recipes.
 
 ### Milestone 7: Google Play (later)
