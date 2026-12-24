@@ -1,4 +1,11 @@
-import { fitWithin, keptPhotoKey, needsKeeping, photoToDelete, thumbnailKey } from '../photo-files';
+import {
+  fitWithin,
+  keptPhotoKey,
+  needsKeeping,
+  photoToDelete,
+  thumbnailKey,
+  photoToKeep,
+} from '../photo-files';
 
 describe('fitWithin', () => {
   it('shrinks a landscape photo to the longest side', () => {
@@ -77,5 +84,22 @@ describe('thumbnailKey', () => {
 
   it('names a web thumbnail after its photo key', () => {
     expect(thumbnailKey('3f2b')).toBe('3f2b.thumb');
+  });
+});
+
+describe('photoToKeep', () => {
+  const shown = 'blob:shown';
+
+  it('is the photo itself while a recipe uses it, or if it was never kept here', () => {
+    expect(photoToKeep('photo:a', { isUsed: true, shown })).toBe('photo:a');
+    expect(photoToKeep('blob:picked', { isUsed: false, shown })).toBe('blob:picked');
+    expect(photoToKeep('https://a.b/c.jpg', { isUsed: false, shown })).toBe('https://a.b/c.jpg');
+    expect(photoToKeep('', { isUsed: false, shown })).toBe('');
+  });
+
+  it('is the shown copy once another tab may have deleted the photo', () => {
+    expect(photoToKeep('photo:a', { isUsed: false, shown })).toBe(shown);
+    expect(photoToKeep('photo:a', { isUsed: false, shown: '' })).toBe('photo:a');
+    expect(photoToKeep('photo:a', { isUsed: false, shown: undefined })).toBe('photo:a');
   });
 });

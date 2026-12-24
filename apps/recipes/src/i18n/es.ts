@@ -146,6 +146,11 @@ export const es = {
     saving: 'Guardando…',
     photoSaveFailed: 'No se pudo guardar la foto. Intenta de nuevo o quítala.',
     fixErrors: 'Revisa los campos marcados.',
+    /** The recipe being edited was deleted in another tab. */
+    deleted: {
+      message: 'Esta receta se borró en otra pestaña.',
+      saveAsNew: 'Guardar como receta nueva',
+    },
     leaveTitle: '¿Salir sin guardar?',
     leaveMessage: 'Se perderá lo que escribiste en esta receta.',
     leaveConfirm: 'Salir sin guardar',

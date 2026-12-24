@@ -37,6 +37,13 @@ type RecipeFormProps = Readonly<{
   review?: readonly MissingField[];
   onSave: (input: RecipeInput) => void;
   onCancel: () => void;
+  /** Set when editing a saved recipe, which another tab may change or delete meanwhile. */
+  editing?: Readonly<{
+    isDeleted: () => boolean;
+    /** The photo to keep in place of `uri`, in case that one is gone. */
+    photoToKeep: (uri: string) => string;
+    onSaveAsNew: (input: RecipeInput) => void;
+  }>;
 }>;
 
 const NO_ERRORS: DraftErrors = { fields: {}, ingredients: {} };
@@ -45,10 +52,12 @@ const NO_ERRORS: DraftErrors = { fields: {}, ingredients: {} };
  * The Nueva receta / Editar receta form. Errors appear after the first try
  * to save, then update as the user types.
  */
-export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFormProps) {
+export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: RecipeFormProps) {
   const [draft, setDraft] = useState(initialDraft);
   const [triedToSave, setTriedToSave] = useState(false);
   const [photoError, setPhotoError] = useState<string | undefined>();
+  // Found out when saving. From then on, the form can only save a new recipe.
+  const [deleted, setDeleted] = useState(false);
   const result = useMemo(() => parseDraft(draft), [draft]);
   const showErrors = triedToSave && !result.ok;
   const errors = showErrors ? result.errors : NO_ERRORS;
@@ -58,6 +67,8 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
   );
   const stepRows = useFormRows(initialDraft.steps.map((step) => step.trim() !== ''));
   const form = es.recipeForm;
+  const saveLabel = deleted ? form.deleted.saveAsNew : form.save;
+  const deletedMessage = deleted ? form.deleted.message : undefined;
   const toReview = review ? fieldsToReview(draft, initialDraft, review) : [];
   const flag = (...fields: MissingField[]) =>
     fields.some((field) => toReview.includes(field)) ? 'border-highlight' : 'border-border';
@@ -113,13 +124,18 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
       }
       return;
     }
+    if (!deleted && editing?.isDeleted()) {
+      setDeleted(true);
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     setPhotoError(undefined);
+    const pickedUri = result.input.photoUri ?? '';
     let photoUri: string;
     try {
       // A photo just picked is only in a temporary place until it is kept.
-      photoUri = await keepPhoto(result.input.photoUri ?? '');
+      photoUri = await keepPhoto(editing?.photoToKeep(pickedUri) ?? pickedUri);
     } catch {
       if (open.current) {
         savingRef.current = false;
@@ -128,11 +144,20 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
       }
       return;
     }
-    if (open.current) {
+    const deletedMeanwhile = !deleted && editing?.isDeleted() === true;
+    if (open.current && !deletedMeanwhile) {
       stopGuarding();
-      onSave({ ...result.input, photoUri });
-    } else if (photoUri !== result.input.photoUri) {
+      const handOver = deleted && editing ? editing.onSaveAsNew : onSave;
+      handOver({ ...result.input, photoUri });
+      return;
+    }
+    if (photoUri !== pickedUri) {
       removePhoto(photoUri); // Kept for a recipe that was never saved.
+    }
+    if (open.current) {
+      savingRef.current = false;
+      setSaving(false);
+      setDeleted(true);
     }
   }
 
@@ -326,13 +351,13 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
           space="sm"
           className={`w-full self-center py-3 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
         >
-          <FieldError message={showErrors ? form.fixErrors : photoError} />
+          <FieldError message={showErrors ? form.fixErrors : (photoError ?? deletedMessage)} />
           <HStack space="md">
             <Button variant="outline" className="min-h-12" isDisabled={saving} onPress={cancel}>
               <ButtonText>{review ? es.importReview.discard : form.cancel}</ButtonText>
             </Button>
             <Button className="min-h-12 flex-1" isDisabled={saving} onPress={() => void save()}>
-              <ButtonText>{saving ? form.saving : form.save}</ButtonText>
+              <ButtonText>{saving ? form.saving : saveLabel}</ButtonText>
             </Button>
           </HStack>
         </VStack>

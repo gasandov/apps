@@ -75,3 +75,16 @@ export function needsKeeping(uri: string): boolean {
 export function photoToDelete(previous: string, next: string): string | undefined {
   return previous !== next && keptPhotoKey(previous) !== undefined ? previous : undefined;
 }
+
+/**
+ * What to keep for a recipe's photo when it is saved. Usually the photo itself,
+ * but another tab may have deleted it, along with the recipe or for a new
+ * photo. Then it is `shown`, the copy the open form still shows, if there is one.
+ */
+export function photoToKeep(
+  uri: string,
+  { isUsed, shown }: Readonly<{ isUsed: boolean; shown: string | undefined }>,
+): string {
+  const isGone = keptPhotoKey(uri) !== undefined && !isUsed;
+  return isGone && shown !== undefined && shown !== '' ? shown : uri;
+}
