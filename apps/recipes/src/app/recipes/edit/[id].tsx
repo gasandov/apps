@@ -9,9 +9,10 @@ import { useGoBack } from '@/hooks/use-go-back';
 import { usePhotoSource } from '@/hooks/use-photo-source';
 import { useRemovePhoto } from '@/hooks/use-remove-photo';
 import { es } from '@/i18n/es';
-import { photoToDelete, photoToKeep } from '@/lib/photo-files';
+import { updateRecipeAndPhoto } from '@/lib/photo-cleanup';
+import { photoToKeep } from '@/lib/photo-files';
 import { draftFromRecipe, keepSavedFields } from '@/lib/recipe-draft';
-import { addRecipe, getRecipe, isPhotoUsed, updateRecipe } from '@/store/recipes';
+import { addRecipe, getRecipe, isPhotoUsed } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
 export default function EditRecipeScreen() {
@@ -41,11 +42,7 @@ export default function EditRecipeScreen() {
       initialDraft={draftFromRecipe(saved)}
       onCancel={goBack}
       onSave={(input) => {
-        updateRecipe(store, saved.id, keepSavedFields(input, saved));
-        const replaced = photoToDelete(saved.photoUri, input.photoUri ?? '');
-        if (replaced !== undefined) {
-          removePhotoOnceSaved(replaced);
-        }
+        updateRecipeAndPhoto(store, saved.id, keepSavedFields(input, saved), removePhotoOnceSaved);
         goBack();
       }}
       editing={{
