@@ -9,6 +9,16 @@
   },
   // Workers AI (free tier) for the llama and mistral CHEF providers.
   "ai": { "binding": "AI" },
+  // Sync spaces, code hashes and device tokens (docs/decisions/0024). Create it once with
+  // `wrangler d1 create recipes-sync`, put its id below, then `wrangler d1 migrations apply recipes-sync --remote`.
+  "d1_databases": [
+    {
+      "binding": "SYNC_DB",
+      "database_name": "recipes-sync",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations",
+    },
+  ],
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
   // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
   "vars": {

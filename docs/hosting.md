@@ -37,3 +37,14 @@ Two separate things, never mixed:
 **CHEF at runtime (no Cloudflare token).**
 - Workers AI (chat model and Whisper): the Worker uses the built-in `env.AI` binding declared in `wrangler.jsonc`. No token needed. A Workers AI Read token would only be needed if something outside Cloudflare called the AI directly, which our plan does not do.
 - Claude Haiku: needs an Anthropic API key stored as a Worker secret (`wrangler secret put ANTHROPIC_API_KEY`). Set a monthly spend limit in the Anthropic console.
+
+## Sync database (D1)
+The sync routes (`/sync/*`, [0024](decisions/0024-sync-code-and-google.md)) store spaces, code hashes and device tokens in the D1 database `recipes-sync`. Create it once, then apply the migrations in `apps/recipes-api/migrations/`:
+
+```
+cd apps/recipes-api
+pnpm exec wrangler d1 create recipes-sync      # prints the database_id
+# put that id in wrangler.jsonc (d1_databases[0].database_id; an id is not a secret)
+pnpm exec wrangler d1 migrations apply recipes-sync --remote
+```
+The Worker also needs the existing `TURNSTILE_SECRET`. Do this before the Worker is deployed with the sync routes: `wrangler deploy` fails while `database_id` is still the placeholder.
