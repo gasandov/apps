@@ -1,8 +1,11 @@
+import { isRecord } from '../guard/parse';
 import type { Database, QueryResult } from './database';
 import { hashSecret, newCode, newToken } from './secrets';
 
-function hasRow(result: QueryResult | undefined): boolean {
-  return result !== undefined && result.results.length > 0;
+/** The space in a statement's `RETURNING space_id`, or undefined if it changed nothing. */
+function returnedSpace(result: QueryResult | undefined): string | undefined {
+  const row = result?.results[0];
+  return isRecord(row) && typeof row.space_id === 'string' ? row.space_id : undefined;
 }
 
 /** Creates a space with its first code and device. The secrets are returned once and never stored. */
@@ -29,7 +32,7 @@ export async function createSpace(
 }
 
 /**
- * Adds a device to the code's space and returns its token, or undefined for an unknown code.
+ * Adds a device to the code's space and returns its token and space, or undefined for an unknown code.
  * A device that joins the same space again gets a new token and its old one stops working.
  * The code is looked up inside the transaction, so one replaced at the same moment lets nobody in.
  */
@@ -37,7 +40,7 @@ export async function joinSpace(
   db: Database,
   code: string,
   deviceId: string,
-): Promise<string | undefined> {
+): Promise<{ token: string; spaceId: string } | undefined> {
   const token = newToken();
   const codeHash = await hashSecret(code);
   const results = await db.batch([
@@ -51,11 +54,12 @@ export async function joinSpace(
       .prepare(
         `INSERT INTO sync_devices (id, space_id, device_id, token_hash, created_at)
          SELECT ?, space_id, ?, ?, ? FROM sync_codes WHERE code_hash = ?
-         RETURNING id`,
+         RETURNING space_id`,
       )
       .bind(crypto.randomUUID(), deviceId, await hashSecret(token), Date.now(), codeHash),
   ]);
-  return hasRow(results[1]) ? token : undefined;
+  const spaceId = returnedSpace(results[1]);
+  return spaceId ? { token, spaceId } : undefined;
 }
 
 /**
@@ -63,7 +67,10 @@ export async function joinSpace(
  * Returns undefined, changing nothing, if the token is not (or no longer) valid: each statement
  * looks the device up again, so two devices replacing the code at once can't both win.
  */
-export async function replaceCode(db: Database, token: string): Promise<string | undefined> {
+export async function replaceCode(
+  db: Database,
+  token: string,
+): Promise<{ code: string; spaceId: string } | undefined> {
   const code = newCode();
   const tokenHash = await hashSecret(token);
   const ownSpace = '(SELECT space_id FROM sync_devices WHERE token_hash = ?)';
@@ -80,14 +87,19 @@ export async function replaceCode(db: Database, token: string): Promise<string |
       )
       .bind(await hashSecret(code), Date.now(), tokenHash),
   ]);
-  return hasRow(results[2]) ? code : undefined;
+  const spaceId = returnedSpace(results[2]);
+  return spaceId ? { code, spaceId } : undefined;
 }
 
-/** Revokes the device's token. The space stays, so its code still works. False if unknown. */
-export async function disconnectDevice(db: Database, token: string): Promise<boolean> {
+/** Revokes the device's token. The space stays, so its code still works. Undefined if unknown. */
+export async function disconnectDevice(
+  db: Database,
+  token: string,
+): Promise<{ spaceId: string } | undefined> {
   const removed = await db
-    .prepare('DELETE FROM sync_devices WHERE token_hash = ? RETURNING id')
+    .prepare('DELETE FROM sync_devices WHERE token_hash = ? RETURNING space_id')
     .bind(await hashSecret(token))
     .all();
-  return hasRow(removed);
+  const spaceId = returnedSpace(removed);
+  return spaceId ? { spaceId } : undefined;
 }

@@ -1,0 +1,272 @@
+import type { RoomContext, RoomSocket } from 'cloudflare:workers';
+import { createMergeableStore, type MergeableStore } from 'tinybase';
+import {
+  createWsSynchronizer,
+  type WebSocketTypes,
+} from 'tinybase/synchronizers/synchronizer-ws-client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CLOSE, MAX_CONNECTIONS, SYNC_DEVICE_HEADER } from './connections';
+import { MAX_RECORD } from './room-limits';
+import { SyncSpace } from './space';
+import { MARK } from './stored-values';
+import { createTestDatabase } from './test-database';
+import { createTestStorage } from './test-storage';
+import { CHUNK, reserveRows, SHARED_DAILY_ROWS } from './write-budget';
+
+type Listener = (event: { data?: string; code?: number }) => void;
+
+/** The two ends of a connection. The room gets `server`, and TinyBase's client gets `client`. */
+class TestSocketPair {
+  readonly 0: TestClient;
+  readonly 1: RoomSocket & { send(message: string): void };
+
+  constructor() {
+    const client = new TestClient();
+    let attachment: unknown;
+    this[0] = client;
+    this[1] = {
+      get readyState() {
+        return client.readyState;
+      },
+      serializeAttachment: (value) => (attachment = structuredClone(value)),
+      deserializeAttachment: () => attachment,
+      close: (code) => client.closed(code),
+      send: (data) => void setTimeout(() => client.emit('message', { data })),
+    };
+  }
+}
+
+class TestClient {
+  readonly OPEN = 1;
+  readonly bufferedAmount = 0;
+  readyState = 1;
+  code: number | undefined;
+  deliver: ((message: string) => void) | undefined;
+  private readonly listeners = new Map<string, Set<Listener>>();
+
+  addEventListener(event: string, listener: Listener): void {
+    this.listeners.set(event, (this.listeners.get(event) ?? new Set()).add(listener));
+  }
+  removeEventListener(event: string, listener: Listener): void {
+    this.listeners.get(event)?.delete(listener);
+  }
+  emit(event: string, data: Parameters<Listener>[0]): void {
+    this.listeners.get(event)?.forEach((listener) => listener(data));
+  }
+  send(message: string): void {
+    setTimeout(() => this.deliver?.(message));
+  }
+  close(): void {
+    this.closed(1000);
+  }
+  closed(code: number): void {
+    this.readyState = 3;
+    this.code ??= code;
+    this.emit('close', { code });
+  }
+}
+
+/** Node refuses to make a response with status 101. */
+class TestResponse extends Response {
+  constructor(body?: BodyInit | null, init?: ResponseInit & { webSocket?: TestClient }) {
+    super(body, init?.status === 101 ? {} : init);
+    if (init?.status === 101) {
+      Object.defineProperties(this, {
+        status: { value: 101 },
+        webSocket: { value: init.webSocket },
+      });
+    }
+  }
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+/**
+ * The room as Cloudflare runs it, on TinyBase's real server and client. If an update of TinyBase no
+ * longer asks about a whole message before it applies any of it, these tests fail.
+ */
+describe('sync room on the real TinyBase server', () => {
+  beforeEach(() => {
+    vi.stubGlobal('WebSocketPair', TestSocketPair);
+    vi.stubGlobal('Response', TestResponse);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  async function setup() {
+    const { db, rows } = createTestDatabase();
+    await db.batch([
+      db.prepare("INSERT INTO sync_spaces (id, created_at) VALUES ('space', 0)"),
+      ...['a', 'b'].map((id) =>
+        db
+          .prepare(
+            `INSERT INTO sync_devices (id, space_id, device_id, token_hash, created_at)
+             VALUES (?, 'space', ?, ?, 0)`,
+          )
+          .bind(id, id, id),
+      ),
+    ]);
+    const { storage, state, run } = createTestStorage();
+    const abort = vi.fn();
+    let room: SyncSpace;
+    let keys = 0;
+    let listSockets: RoomContext['getWebSockets'];
+
+    async function start(): Promise<void> {
+      const sockets: { socket: RoomSocket; tags: string[] }[] = [];
+      let alarm: number | null = null;
+      let ready: Promise<unknown> = Promise.resolve();
+      const ctx = {
+        storage: {
+          ...storage,
+          getAlarm: async () => alarm,
+          setAlarm: async (time: number) => void (alarm = time),
+        },
+        getWebSockets: (tag?: string) =>
+          sockets.filter(({ tags }) => !tag || tags.includes(tag)).map(({ socket }) => socket),
+        getTags: (wanted: RoomSocket) =>
+          sockets.find(({ socket }) => socket === wanted)?.tags ?? [],
+        acceptWebSocket: (socket: RoomSocket, tags: string[]) =>
+          void sockets.push({ socket, tags }),
+        abort,
+        blockConcurrencyWhile: <T>(action: () => Promise<T>) => {
+          const done = action();
+          ready = done;
+          return done;
+        },
+      } satisfies RoomContext & Record<string, unknown>;
+      listSockets = ctx.getWebSockets;
+      room = new SyncSpace(ctx, { DB: db });
+      await ready;
+    }
+    await start();
+
+    async function connect(device: string): Promise<TestClient> {
+      const current = room;
+      const response = await current.fetch(
+        new Request('https://sync/space', {
+          headers: {
+            Upgrade: 'websocket',
+            'Sec-WebSocket-Key': `key ${++keys}`,
+            [SYNC_DEVICE_HEADER]: device,
+          },
+        }),
+      );
+      const client = 'webSocket' in response ? response.webSocket : undefined;
+      if (!(client instanceof TestClient)) throw new Error(`Refused with ${response.status}`);
+      const [server] = listSockets(`key ${keys}`);
+      client.deliver = (message) => {
+        if (server) void current.webSocketMessage(server, message);
+      };
+      return client;
+    }
+
+    async function sync(device: string, store: MergeableStore): Promise<TestClient> {
+      const client = await connect(device);
+      // The parts of a WebSocket that TinyBase's client uses.
+      const socket = client as unknown as WebSocketTypes;
+      await (await createWsSynchronizer(store, socket, 0.05)).startSync();
+      await settle();
+      return client;
+    }
+
+    /** Sends one cell without TinyBase's client, which would refuse to. */
+    async function sendRaw(value: string): Promise<TestClient> {
+      const client = await connect('b');
+      const [tables] = createMergeableStore().setCell('t', 'r', 'c', 'x').getMergeableTableDiff({});
+      client.send(`\n${JSON.stringify(['id', 3, [[tables], [{}], 1]]).replace('"x"', value)}`);
+      await settle();
+      return client;
+    }
+    return { db, rows, state, run, abort, start, connect, sync, sendRaw };
+  }
+
+  it('syncs two devices, saves, and loads the same after a restart', async () => {
+    const { start, sync, abort } = await setup();
+    const [first, second, third] = [1, 2, 3].map(() => createMergeableStore());
+    first?.setRow('recipes', 'r1', { title: 'Mole', tags: ['cena', { a: 1 }] });
+    if (!first || !second || !third) throw new Error('No stores');
+    const a = await sync('a', first);
+    await sync('b', second);
+    second.setCell('recipes', 'r1', 'title', 'Mole negro').setValue('theme', 'dark');
+    await settle();
+    expect(first.getContent()).toEqual(second.getContent());
+    a.close();
+    await start();
+    await sync('a', third);
+    expect(third.getMergeableContentHashes()).toEqual(first.getMergeableContentHashes());
+    expect(third.getCell('recipes', 'r1', 'title')).toBe('Mole negro');
+    expect(abort).not.toHaveBeenCalled();
+  });
+
+  it.each(['sent at once', 'asked for by the room'])(
+    'applies nothing of a change that does not fit, %s, and closes only its sender',
+    async (way) => {
+      const { sync, state, abort } = await setup();
+      const [honest, sender] = [createMergeableStore(), createMergeableStore()];
+      honest.setCell('t', 'ok', 'c', 1);
+      const a = await sync('a', honest);
+      const change = () =>
+        sender.transaction(() => {
+          sender.setCell('t', 'small', 'c', 'x').setCell('t', 'big', 'c', 'x'.repeat(MAX_RECORD));
+        });
+      if (way === 'asked for by the room') change();
+      const b = await sync('b', sender);
+      const { written } = state;
+      if (way === 'sent at once') change();
+      await settle();
+      expect(b.code).toBe(CLOSE.too_large);
+      expect(sender.getRowIds('t')).toContain('big');
+      expect(honest.getRowIds('t')).toEqual(['ok']);
+      honest.setCell('t', 'ok', 'c', 2);
+      await settle();
+      expect(state.written).toBe(written + 1);
+      expect(a.code).toBeUndefined();
+      expect(abort).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([`"${MARK}\\"${MARK}x\\""`, `"${MARK}{bad"`, `"\\ufffd5"`])(
+    'refuses %s and keeps what the others stored',
+    async (value) => {
+      const { start, sync, sendRaw } = await setup();
+      const [first, second] = [createMergeableStore(), createMergeableStore()];
+      for (let i = 0; i < 100; i++) first.setCell('recipes', `r${i}`, 'title', 'Mole');
+      const a = await sync('a', first);
+      expect((await sendRaw(value)).code).toBe(CLOSE.invalid);
+      expect(a.code).toBeUndefined();
+      await start();
+      await sync('a', second);
+      expect(second.getContent()).toEqual(first.getContent());
+    },
+  );
+
+  it('reserves rows once for many edits, and closes the sender when none are left', async () => {
+    const { db, rows, sync } = await setup();
+    const store = createMergeableStore();
+    const a = await sync('a', store);
+    store.setCell('t', 'r', 'c', 1);
+    await settle();
+    store.setCell('t', 'r', 'c', 2);
+    await settle();
+    expect(rows('SELECT reserved FROM sync_writes')).toEqual([{ reserved: CHUNK + 1 }]); // An alarm.
+    await reserveRows(db, new Date().toISOString().slice(0, 10), SHARED_DAILY_ROWS - CHUNK - 1);
+    for (let i = 0; i < CHUNK && a.code === undefined; i++) {
+      store.setCell('t', 'r', 'c', `new ${i}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(a.code).toBe(CLOSE.daily_rows);
+  });
+
+  it('closes the newest connection of a device that has too many', async () => {
+    const { connect } = await setup();
+    const open: TestClient[] = [];
+    for (let i = 0; i < MAX_CONNECTIONS; i++) open.push(await connect('a'));
+    expect((await connect('a')).code).toBe(CLOSE.too_many);
+    expect(open.every(({ code }) => code === undefined)).toBe(true);
+    open[0]?.close();
+    expect((await connect('a')).code).toBeUndefined();
+  });
+});

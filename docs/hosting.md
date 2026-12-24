@@ -3,6 +3,7 @@
 The web app is a static export served by a Cloudflare Worker (free plan). Cloudflare builds it from `main` with Workers Builds; see [ADR 0017](decisions/0017-web-hosting-cloudflare-workers-builds.md). Nothing secret is stored in this repo.
 
 ## One-time setup (owner, in the Cloudflare dashboard)
+
 1. Workers & Pages → Create → Import a repository → install the Cloudflare GitHub app on `gasandov/apps` (only this repository).
 2. Project name `recipes`. Root directory `apps/recipes`.
 3. Build command: `cd ../.. && pnpm install --frozen-lockfile && cd apps/recipes && pnpm build:web`
@@ -12,41 +13,87 @@ The web app is a static export served by a Cloudflare Worker (free plan). Cloudf
 7. Save and deploy. The URL looks like `https://recipes.<account>.workers.dev`.
 
 ## Checks after a deploy
+
 - The home page loads and sample recipes appear.
 - Open a recipe, then reload the page on `/recipes/<id>`: the app must open, not a 404.
 - Light and dark mode, and a phone-width window.
 
 ## Rollback
+
 Workers & Pages → recipes → Deployments → pick a previous deployment → Rollback.
 
 ## Local preview
+
 `pnpm --filter @apps/recipes build:web` then `npx wrangler dev` inside `apps/recipes`.
 
 ## CHEF API (`apps/recipes-api`)
+
 A second Worker, `recipes-api`, serves the CHEF API (Hono, [ADR 0020](decisions/0020-chef-api-hono-and-folder.md)). `GET /health` answers `{"status":"ok","service":"recipes-api"}`.
 
-One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `npx wrangler deploy`, watch paths `apps/recipes-api/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
+One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `pnpm run deploy`, watch paths `apps/recipes-api/*`, `packages/shared/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
 
 Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
 
 ### Database (D1)
-The API keeps sync spaces, codes and devices ([ADR 0024](decisions/0024-sync-code-and-google.md)) in one D1 database, `recipes` (free plan). Its tables are the SQL files in `apps/recipes-api/migrations/`.
+
+The API keeps sync spaces, codes, devices and connection tickets ([ADR 0024](decisions/0024-sync-code-and-google.md)) in one D1 database, `recipes` (free plan). Its tables are the SQL files in `apps/recipes-api/migrations/`.
 
 One-time setup (owner), from `apps/recipes-api`, **before** merging the PR that adds the database:
 
 1. `npx wrangler login`, with the account that holds the `recipes-api` Worker.
 2. `npx wrangler d1 create recipes`, then copy the `database_id` it prints into `wrangler.jsonc` (an ID is not a secret).
-3. `npx wrangler d1 migrations apply recipes --remote`.
+3. Give the `recipes-api` build its own API token, not shared with the `recipes` build: Cloudflare → `recipes-api` → Settings → Build → API token → Create new token. Then add **Account → D1 → Edit** to it in My Profile → API Tokens, as Cloudflare leaves it out.
+4. In Settings → Build → Branch control, keep **Enable Preview Builds** off for `recipes-api`. With it on, code from any branch would run with that token before anyone reviews it.
 
-Deploys do not apply migrations. When a PR adds one, run step 3 from its branch before merging.
+**Merging applies new migrations** ([ADR 0027](decisions/0027-migrations-on-deploy.md)): the build of `main` runs `pnpm run deploy`, which applies the pending ones to the live database, then deploys. It refuses to run anywhere else. If a migration fails, the deploy stops and the old version stays live; earlier files stay applied, and the failed one, which left nothing behind, must be fixed because it blocks every later deploy.
+
+- A PR with a migration says so at the top.
+- **The previous version must keep reading and writing correctly with the new tables**, not only during the deploy: a rollback in the dashboard brings back old code, never old tables. Adding a table or a column with a default is usually fine. A unique index, a constraint or a trigger on an existing table is not, unless the live code already respects it; then use two PRs.
+- Deleting or rewriting data needs the owner's explicit approval first.
+- Never edit a migration that was applied: it won't run again. Add a new file.
+- **To undo, add a new migration that corrects the old one.** Restoring is the last resort. D1 can go back to any minute of the last 7 days (free plan), but it also brings back removed devices and old codes, and drops devices and spaces added since then. Recipes are in Durable Objects, so it doesn't touch them. First revert the PR on `main` and let it deploy, or the same migration is applied again. Then `npx wrangler d1 time-travel restore recipes --timestamp=<time>`, and remove devices and replace codes again where needed.
 
 Local: `npx wrangler d1 migrations apply recipes --local`, once per new migration, before `pnpm --filter @apps/recipes-api dev`.
 
+### Sync rooms (Durable Objects)
+
+Each sync space has its own `SyncSpace` Durable Object, which keeps the space's recipes in its own SQLite storage (free plan) and passes changes between devices ([ADR 0009](decisions/0009-tinybase-sync.md)). The deploy creates it, so there is nothing to set up. D1 only decides who may connect.
+
+**Shared daily limit:** the free plan allows 100,000 written rows and 5 million read rows a day for all Durable Objects together, `DeviceCounter` included. When either runs out, Durable Objects can't start until 00:00 UTC, so CHEF, imports and sync all stop. Rooms are built to use little: waking one reads about 20 rows and writes none, a small edit writes one, saving a whole recipe about 13 (16 at most, plus one in every 50 to reserve them), a message with nothing new reads and writes none, and the access check every 30 minutes adds one while a device is connected. Usage: Cloudflare dashboard → Durable Objects.
+
+To keep CHEF and imports working, all rooms together may write at most 60,000 rows a day (`SHARED_DAILY_ROWS`). A room reserves them 50 at a time from the one row of the D1 table `sync_writes`, so 50 rows cost one D1 write, and keeps what it reserved while it sleeps. A connected space uses at least one reservation a day, so about 1,200 spaces can be active each day, fewer if they stay connected. Thirty spaces that write all they may use it up, and then no space can save until 00:00 UTC. Alarms count too, one D1 write each, but are never refused. If D1 fails, a room goes on with what it has reserved and then closes whoever sends changes with 4005; it asks D1 again after 10 seconds.
+
+**Limits** (constants in `apps/recipes-api/src/sync/`; what the owner approved is in [ADR 0024](decisions/0024-sync-code-and-google.md)). A change over a limit is refused before it is applied, only its sender is disconnected, and the change stays on that device.
+
+| Limit                                | Value                                                               | Close code                                          |
+| ------------------------------------ | ------------------------------------------------------------------- | --------------------------------------------------- |
+| Rows a space may write per day (UTC) | 2,000: about 150 full recipes saved one by one                     | 4002 `daily_rows`                                   |
+| Size of a space                      | about 900 full recipes (12 ingredients, 8 steps)                    | 4003 `too_large`                                    |
+| Size of a record                     | about 120 KB of text                                                | 4003 `too_large`                                    |
+| One message                          | 2 million characters, about 250 full recipes; no TinyBase fragments, at most 100,000 objects and arrays | 4006 `message_too_large`                            |
+| Open connections per device          | 10, then new ones close                                          | 4004 `too_many`                                     |
+| Rows all spaces may write per day (UTC) | 60,000 | 4002 `daily_rows` |
+| Tickets per device per day (UTC)     | 200                                                                 | none: `POST /sync/ticket` replies 429 `daily_limit` |
+
+The room can't tell an old change from a new one before it applies it, so after 4002 or 4003 a device that has anything different to send is cut off each time it connects, perhaps before it gets the others' changes. It loses nothing: it catches up the next day, or once the record that is too large is gone. Devices with nothing to send keep working.
+
+**For the app:** after 4002, try again once or twice before waiting for the next day, because a device that was only behind gets in the second time. After 4004, never reconnect on its own, only when the person opens the app again or asks for it: it would use up the day's tickets. 4007 `invalid` means a value TinyBase can't load again; its own client never sends one.
+
+In a full space, deleting and small edits still work (large deletions in parts too, like uploads), but deleting a recipe frees only about a fifth of its room: every deleted record leaves a mark, so that an older device can't bring it back. The size limit is closer to recipes ever created than to recipes at one time, and deleting what was refused may not be enough to add recipes again.
+
+**Way out of a full space**, also when a removed device filled it: on a device that has the recipes, delete any that don't belong, disconnect (`DELETE /sync/device`), copy only the visible recipes into a new local store, without the marks of deleted ones, and create a new space (`POST /sync/spaces`). Every other device must join it with the new code and an empty local store: its old one still holds what filled the space, and would bring it back or be refused. The old space's data stays in its room, unused.
+
+**Removed devices** are disconnected right away (4001 `revoked`). If that fails, the access check does it within 30 minutes. If the check fails too, it is repeated for up to about 100 seconds and then every connection of the space closes (4005 `unchecked`); devices that still have access connect again.
+
+**Unreadable data:** if a stored bucket can't be read, the room logs it, keeps it under a negative ID in its `buckets` table and goes on. Devices send those records again.
+
 ## Tokens and secrets
+
 Two separate things, never mixed:
 
 **Infra token (build and deploy tools only).** A Cloudflare custom token limited to the `apps` account, with an expiry date (renew whenever needed). Permissions: Account → Workers Scripts Edit, D1 Edit, Workers R2 Storage Edit, Account Settings Read; User → User Details Read, Memberships Read (`wrangler` needs these two to find the account). No DNS or Zone permissions while we use `*.workers.dev`. Stored as the environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Never in the repo or in chat.
 
 **CHEF at runtime (no Cloudflare token).**
+
 - Workers AI (chat model and Whisper): the Worker uses the built-in `env.AI` binding declared in `wrangler.jsonc`. No token needed. A Workers AI Read token would only be needed if something outside Cloudflare called the AI directly, which our plan does not do.
 - Claude Haiku: needs an Anthropic API key stored as a Worker secret (`wrangler secret put ANTHROPIC_API_KEY`). Set a monthly spend limit in the Anthropic console.

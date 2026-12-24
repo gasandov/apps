@@ -40,15 +40,19 @@ export function parseCode(text: string): string | undefined {
   return CODE.test(code) ? code : undefined;
 }
 
-/** A new device token: 256 random bits as hex. */
+/** A new device token or ticket: 256 random bits as hex. */
 export function newToken(): string {
   return toHex(crypto.getRandomValues(new Uint8Array(TOKEN_BYTES)));
+}
+
+export function isToken(text: string | undefined): text is string {
+  return text !== undefined && TOKEN.test(text);
 }
 
 /** The device token in an `Authorization: Bearer <token>` header, if it is well formed. */
 export function tokenFromHeader(header: string | undefined): string | undefined {
   const token = header?.match(/^Bearer (\S+)$/i)?.[1];
-  return token !== undefined && TOKEN.test(token) ? token : undefined;
+  return isToken(token) ? token : undefined;
 }
 
 /** SHA-256 as hex. A fast hash is enough: codes and tokens are random, not chosen by people. */
