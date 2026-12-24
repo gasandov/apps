@@ -7,6 +7,7 @@ import { RandomMenuSheet } from '@/components/menu/random-menu-sheet';
 import { DayCard } from '@/components/menu/day-card';
 import { WeekStrip } from '@/components/menu/week-strip';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
+import { Icon } from '@/components/icon';
 import { GRID_PADDING_CLASS, PAGE_WIDTH_CLASS, pageWidth } from '@/components/page-width';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
@@ -16,10 +17,13 @@ import { VStack } from '@/components/ui/vstack';
 import { useShownWeek } from '@/hooks/use-shown-week';
 import { es } from '@/i18n/es';
 import { planWeek, weekColumns } from '@/lib/menu';
-import { dayIndexOf, isPastWeek } from '@/lib/week';
+import { dayIndexOf, isPastWeek, weekRangeLabel } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
 import { clearWeek, setMealOut, weekDishesFromTables, weekMealsOutFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
+
+/** The menu action whose sheet or dialog is open, and the week it changes. */
+type OpenedAction = Readonly<{ action: 'chef' | 'random' | 'clear'; weekStart: string }>;
 
 /** The line under the week: that it is over, or how to start an empty one. */
 function messageOfWeek(isPast: boolean, hasPlans: boolean, hasDishes: boolean): string | null {
@@ -55,15 +59,17 @@ export default function MenuScreen() {
     }
     scrollToToday.current = false;
     // A card in the first row is already in view; leave the week switcher showing.
-    if (today > 0) {
+    // An empty week stays at the top too, where the menu can be generated.
+    if (today > 0 && hasPlans) {
       scrollToDay(todayIndex ?? 0, false);
     }
   }
 
   const store = useAppStore();
-  const [chefOpen, setChefOpen] = useState(false);
-  const [randomOpen, setRandomOpen] = useState(false);
-  const [clearOpen, setClearOpen] = useState(false);
+  // Tied to its week: if that week ends while a sheet is open, the sheet closes
+  // instead of changing the next week.
+  const [opened, setOpened] = useState<OpenedAction | null>(null);
+  const openAction = opened?.weekStart === weekStart && !isPast ? opened.action : null;
   const menuItems = useTable('menuItems');
   const mealsOut = useTable('mealsOut');
   const recipes = useTable('recipes');
@@ -108,33 +114,6 @@ export default function MenuScreen() {
         <VStack space="md" className="px-1.5 pb-4">
           <Heading size="2xl">{es.menu.title}</Heading>
           <WeekSwitcher weekStart={weekStart} today={today} onChange={setWeekStart} />
-          {isPast ? null : (
-            <>
-              <Button
-                variant="outline"
-                className="min-h-11 self-start"
-                onPress={() => setChefOpen(true)}
-              >
-                <ButtonText>{es.menu.generateWithChef}</ButtonText>
-              </Button>
-              <Button
-                variant="outline"
-                className="min-h-11 self-start"
-                onPress={() => setRandomOpen(true)}
-              >
-                <ButtonText>{es.menu.generateRandom}</ButtonText>
-              </Button>
-              {hasPlans ? (
-                <Button
-                  variant="outline"
-                  className="min-h-11 self-start"
-                  onPress={() => setClearOpen(true)}
-                >
-                  <ButtonText className="text-destructive">{es.menu.clear}</ButtonText>
-                </Button>
-              ) : null}
-            </>
-          )}
           <WeekStrip
             weekStart={weekStart}
             todayIndex={todayIndex}
@@ -143,6 +122,29 @@ export default function MenuScreen() {
           />
           {weekMessage === null ? null : (
             <Text className="text-muted-foreground">{weekMessage}</Text>
+          )}
+          {isPast ? null : (
+            <View
+              role="group"
+              aria-label={es.menu.generateGroup}
+              className="flex-row flex-wrap gap-2"
+            >
+              {/* An empty week has one clear next step, so CHEF stands out there. */}
+              <Button
+                variant={hasPlans ? 'outline' : 'default'}
+                className="min-h-11 grow md:grow-0"
+                onPress={() => setOpened({ action: 'chef', weekStart })}
+              >
+                <ButtonText>{es.menu.generateWithChef}</ButtonText>
+              </Button>
+              <Button
+                variant="outline"
+                className="min-h-11 grow md:grow-0"
+                onPress={() => setOpened({ action: 'random', weekStart })}
+              >
+                <ButtonText>{es.menu.generateRandom}</ButtonText>
+              </Button>
+            </View>
           )}
         </VStack>
         <View
@@ -173,37 +175,48 @@ export default function MenuScreen() {
             </View>
           ))}
         </View>
+        {/* After the last day, away from the buttons that fill the week. */}
+        {hasPlans && !isPast ? (
+          <Button
+            variant="ghost"
+            className="mx-1.5 mt-2 min-h-11 self-start"
+            onPress={() => setOpened({ action: 'clear', weekStart })}
+          >
+            <Icon name="trash-can" outline size={16} colorClassName="accent-destructive" />
+            <ButtonText>{es.menu.clear}</ButtonText>
+          </Button>
+        ) : null}
       </ScrollView>
       <ConfirmDialog
-        visible={clearOpen}
-        title={es.menu.clearTitle}
+        visible={openAction === 'clear'}
+        title={es.menu.clearTitle(weekRangeLabel(weekStart, today))}
         message={es.menu.clearMessage}
         confirmLabel={es.menu.clearConfirm}
         cancelLabel={es.menu.cancel}
         destructive
-        onCancel={() => setClearOpen(false)}
+        onCancel={() => setOpened(null)}
         onConfirm={() => {
-          setClearOpen(false);
+          setOpened(null);
           clearWeek(store, weekStart);
         }}
       />
       <ChefMenuSheet
-        visible={chefOpen}
+        visible={openAction === 'chef'}
         weekStart={weekStart}
         dishes={dishes}
         mealsOut={mealsOutOfWeek}
         showBreakfast={showBreakfast}
         showDinner={showDinner}
-        onClose={() => setChefOpen(false)}
+        onClose={() => setOpened(null)}
       />
       <RandomMenuSheet
-        visible={randomOpen}
+        visible={openAction === 'random'}
         weekStart={weekStart}
         dishes={dishes}
         mealsOut={mealsOutOfWeek}
         showBreakfast={showBreakfast}
         showDinner={showDinner}
-        onClose={() => setRandomOpen(false)}
+        onClose={() => setOpened(null)}
       />
     </SafeAreaView>
   );

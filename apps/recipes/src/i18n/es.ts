@@ -274,7 +274,7 @@ export const es = {
     nextWeek: 'Semana siguiente',
     thisWeek: 'Ir a esta semana',
     emptyWeek: (addLabel: string) =>
-      `Aún no hay platillos en esta semana. Toca «${addLabel}» en cualquier día para empezar.`,
+      `Aún no hay platillos en esta semana. Genera un menú o toca «${addLabel}» en cualquier día.`,
     pastWeek: 'Esta semana ya pasó. Puedes consultarla, pero no cambiarla.',
     pastWeekEmpty: 'Esta semana ya pasó y no tuvo platillos.',
     today: 'Hoy',
@@ -299,12 +299,14 @@ export const es = {
     viewDishLabel: (title: string, details: string) => `Ver receta «${title}». ${details}`,
     editDishLabel: (title: string, details: string) => `Editar «${title}». ${details}`,
     meals: { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' },
+    generateGroup: 'Generar menú',
     generateWithChef: 'Generar con CHEF',
     generateRandom: 'Generar al azar',
     clear: 'Vaciar menú',
-    clearTitle: '¿Vaciar el menú de esta semana?',
+    /** `range` is the week's dates, "Del 21 al 27 de diciembre". */
+    clearTitle: (range: string) => `¿Vaciar el menú ${range.toLowerCase()}?`,
     clearMessage:
-      'Se quitarán todos los platillos y las marcas de «Comemos fuera» de esta semana. Tus recetas no se borran.',
+      'Se quitarán todos los platillos y las marcas de «Comemos fuera» de esa semana. Tus recetas no se borran.',
     clearConfirm: 'Vaciar',
     cancel: 'Cancelar',
     courses: {
