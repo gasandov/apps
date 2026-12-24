@@ -14,12 +14,14 @@ import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
+import { HStack } from '@/components/ui/hstack';
 import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
 import { recipeSubtitle, recipeTimeLabel } from '@/lib/recipe-details';
 import {
+  activeFilterCount,
   distinctChoices,
   emptyReason,
   type EmptyReason,
@@ -55,6 +57,7 @@ export default function RecipesScreen() {
   const favorites = useTable('favorites');
   const [query, setQuery] = useState('');
   const [chosenFilters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
+  const [showFilters, setShowFilters] = useState(false);
   const { width } = useWindowDimensions();
   const columns = gridColumns(pageWidth(width));
   const cellStyle = useMemo((): ViewStyle => ({ width: `${100 / columns}%` }), [columns]);
@@ -75,6 +78,9 @@ export default function RecipesScreen() {
     [all, filters, query],
   );
   const hasRecipes = all.length > 0;
+  const filterCount = activeFilterCount(filters);
+  // Zero results have their own message.
+  const showCount = results.length > 0 && (filterCount > 0 || query.trim() !== '');
 
   function changeFilters(changes: Partial<RecipeFilters>) {
     setFilters({ ...filters, ...changes });
@@ -109,13 +115,51 @@ export default function RecipesScreen() {
               <ButtonText>{es.cookWith.open}</ButtonText>
             </Button>
           </Link>
-          <RecipeFiltersPanel
-            filters={filters}
-            cuisines={cuisines}
-            courses={courses}
-            onChange={changeFilters}
-            onClear={() => setFilters(NO_FILTERS)}
-          />
+          <View>
+            <VStack space="md">
+              <HStack space="sm" className="flex-wrap items-center">
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  aria-expanded={showFilters}
+                  onPress={() => setShowFilters((shown) => !shown)}
+                >
+                  <ButtonText>{es.recipeFilters.toggle(filterCount)}</ButtonText>
+                  <Icon
+                    name={showFilters ? 'chevron-up' : 'chevron-down'}
+                    size={14}
+                    colorClassName="accent-foreground"
+                  />
+                </Button>
+                {/* Outside the panel, so filters can be cleared while it is closed. */}
+                {filterCount > 0 ? (
+                  <Button
+                    variant="link"
+                    className="min-h-11"
+                    onPress={() => setFilters(NO_FILTERS)}
+                  >
+                    <ButtonText>{es.recipeFilters.clear}</ButtonText>
+                  </Button>
+                ) : null}
+              </HStack>
+              {showFilters ? (
+                <RecipeFiltersPanel
+                  filters={filters}
+                  cuisines={cuisines}
+                  courses={courses}
+                  onChange={changeFilters}
+                />
+              ) : null}
+            </VStack>
+            {/* Always mounted, so screen readers announce the count when it appears. */}
+            <View aria-live="polite" className={showCount ? 'pt-3' : ''}>
+              {showCount ? (
+                <Text size="sm" className="text-muted-foreground">
+                  {es.recipeFilters.resultsCount(results.length, all.length)}
+                </Text>
+              ) : null}
+            </View>
+          </View>
         </>
       ) : null}
       {results.length === 0 ? (

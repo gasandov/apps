@@ -19,7 +19,6 @@ type RecipeFiltersPanelProps = Readonly<{
   cuisines: readonly FilterChoice[];
   courses: readonly FilterChoice[];
   onChange: (changes: Partial<RecipeFilters>) => void;
-  onClear: () => void;
 }>;
 
 /** Fields share the row evenly and wrap when they would get too narrow to read. */
@@ -48,7 +47,6 @@ export function RecipeFiltersPanel({
   cuisines,
   courses,
   onChange,
-  onClear,
 }: RecipeFiltersPanelProps) {
   const strings = es.recipeFilters;
   return (
@@ -102,9 +100,6 @@ export function RecipeFiltersPanel({
         onPress={() => onChange({ favoritesOnly: !filters.favoritesOnly })}
       >
         <ButtonText>{strings.favorites}</ButtonText>
-      </Button>
-      <Button variant="outline" className="ml-auto min-h-11" onPress={onClear}>
-        <ButtonText>{strings.clear}</ButtonText>
       </Button>
     </View>
   );
