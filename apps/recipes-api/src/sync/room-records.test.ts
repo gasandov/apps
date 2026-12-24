@@ -392,6 +392,8 @@ describe('room limits', () => {
       expect(Number(largest?.bytes)).toBeLessThan(MAX_BUCKET / 3);
       expectSame(startRoom(test).store, room.store);
     },
+    // Writes about 10 MB of text; the lone-surrogate case takes over 2 s here and over 5 s on CI.
+    30_000,
   );
 
   it('keeps the stored bucket and goes on if the new one could not be stored', async () => {
