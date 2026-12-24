@@ -6,8 +6,9 @@ import {
   accessFor,
   admit,
   CLOSE,
-  cutOffExtra,
+  cutOff,
   cutOffRevoked,
+  hasTooMany,
   MAX_CONNECTIONS,
   isLive,
   SYNC_DEVICE_HEADER,
@@ -510,24 +511,22 @@ describe('open connections', () => {
     expect(isLive(socket)).toBe(false);
   });
 
-  it('closes the oldest connections of a device that has too many', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    const closed: string[] = [];
-    const connect = (device: string, name: string): RoomSocket => {
-      vi.advanceTimersByTime(1);
-      let attachment: unknown = accessFor(device, name);
+  it('lets a device open some connections, not counting other devices or closed ones', () => {
+    const connect = (device: string, readyState = 1): RoomSocket => {
+      let attachment: unknown = accessFor(device, 'client');
       return {
-        readyState: 1,
+        readyState,
         serializeAttachment: (value) => (attachment = value),
         deserializeAttachment: () => attachment,
-        close: (code) => closed.push(`${name} ${code}`),
+        close: () => {},
       };
     };
-    const other = connect('b', 'other');
-    const own = Array.from({ length: MAX_CONNECTIONS + 1 }, (_, i) => connect('a', `tab ${i}`));
-    vi.useRealTimers();
-    cutOffExtra('a', [other, ...own].reverse());
-    expect(closed).toEqual([`tab 0 ${CLOSE.too_many}`]);
+    const sockets = [connect('b'), ...Array.from({ length: MAX_CONNECTIONS }, () => connect('a'))];
+    expect(hasTooMany('a', sockets)).toBe(false);
+    const last = connect('a');
+    expect(hasTooMany('a', [...sockets, last])).toBe(true);
+    cutOff(last, 'too_many');
+    expect(hasTooMany('a', [...sockets, last])).toBe(false);
   });
 
   it('tries again if the room fails, and catches up on the next connection', async () => {

@@ -7,14 +7,16 @@ import {
   accessFor,
   admit,
   cutOff,
-  cutOffExtra,
   cutOffRevoked,
+  hasTooMany,
   isLive,
   SYNC_DEVICE_HEADER,
 } from './connections';
 import type { Database } from './database';
 import { isReadable, RoomLimitError } from './room-limits';
-import { createRoomRecords, type RoomRecords } from './room-records';
+import { BUCKETS, createRoomRecords, type RoomRecords } from './room-records';
+import { hasLoadableValues } from './stored-values';
+import { countAlarm, createWriteBudget, type WriteBudget } from './write-budget';
 
 interface SpaceEnv {
   readonly DB: Database;
@@ -31,9 +33,10 @@ type Context = Readonly<Record<string, unknown>> | undefined;
  * to device, so what the room refuses reaches nobody.
  */
 export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
-  // Set by `createPersister`, which TinyBase calls from its constructor. `declare` keeps this line
-  // from setting it back to undefined afterwards.
+  // Set by `createPersister`, which TinyBase calls from its constructor. `declare` keeps these lines
+  // from setting them back to undefined afterwards.
   declare private records: RoomRecords;
+  declare private budget: WriteBudget;
 
   constructor(ctx: RoomContext, env: SpaceEnv) {
     // TinyBase sends each change to every listed socket in one loop, and sending to a closed one
@@ -50,7 +53,8 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
       console.error('Room storage failed, restarting the room', error);
       this.ctx.abort('Room storage failed');
     };
-    this.records = createRoomRecords(store, this.ctx.storage, onError);
+    this.budget = createWriteBudget(this.ctx.storage, this.env.DB);
+    this.records = createRoomRecords(store, this.ctx.storage, this.budget, onError);
     return createCustomPersister<undefined, Persists.MergeableStoreOnly>(
       store,
       async () => {
@@ -122,17 +126,22 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     // TinyBase tags each socket with this key and refuses a key that is already connected.
     const clientId = request.headers.get('Sec-WebSocket-Key') ?? '';
     const [socket] = this.ctx.getWebSockets(clientId);
+    const syncDevice = request.headers.get(SYNC_DEVICE_HEADER) ?? '';
+    if (socket && hasTooMany(syncDevice, this.ctx.getWebSockets())) {
+      // Closed after opening, because a browser can't see why a request to open one was refused.
+      cutOff(socket, 'too_many');
+      return response;
+    }
     // The client gets its end of the socket only after this check.
     if (!socket || !(await admit(this.env.DB, spaceId, socket, this.ctx.getWebSockets()))) {
       return Response.json({ error: 'invalid_ticket' }, { status: 401 });
     }
     try {
-      await planAccessCheck(this.ctx.storage);
+      await planAccessCheck(this.alarms());
     } catch (error) {
       cutOff(socket, 'unchecked');
       throw error;
     }
-    cutOffExtra(request.headers.get(SYNC_DEVICE_HEADER) ?? '', this.ctx.getWebSockets());
     return response;
   }
 
@@ -149,18 +158,40 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
       closeRevoked: () => this.closeRevoked(this.getPathId()),
       closeAll: () => this.ctx.getWebSockets().forEach((socket) => cutOff(socket, 'unchecked')),
     };
-    return runAccessCheck(this.ctx.storage, connections, info?.retryCount ?? 0);
+    return runAccessCheck(this.alarms(), connections, info?.retryCount ?? 0);
   }
 
-  webSocketMessage(socket: RoomSocket, message: ArrayBuffer | string): void {
+  /** The room's alarms. Each one planned is a written row, so it counts for the shared limit. */
+  private alarms() {
+    const { storage } = this.ctx;
+    return {
+      getAlarm: () => storage.getAlarm(),
+      setAlarm: async (time: number) => {
+        await storage.setAlarm(time);
+        void countAlarm(this.env.DB);
+      },
+    };
+  }
+
+  async webSocketMessage(socket: RoomSocket, message: ArrayBuffer | string): Promise<void> {
     // A client that ignores the close could go on sending.
     if (!isLive(socket)) return;
     if (typeof message === 'string' && !isReadable(message)) {
       cutOff(socket, 'message_too_large');
       return;
     }
+    if (typeof message === 'string' && !hasLoadableValues(message)) {
+      cutOff(socket, 'invalid');
+      return;
+    }
+    // What waits to be saved never takes more than one row per bucket, so with this many left the
+    // room can take any message. Everything else waits meanwhile, which keeps messages in order.
+    if (this.budget.needsMore(BUCKETS)) {
+      await this.ctx.blockConcurrencyWhile(() => this.budget.reserve());
+      if (!isLive(socket)) return;
+    }
     try {
-      super.webSocketMessage(socket, message);
+      await super.webSocketMessage(socket, message);
     } catch (error) {
       // `accept` has already dealt with it.
       if (!(error instanceof RoomLimitError)) throw error;

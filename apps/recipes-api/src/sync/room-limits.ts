@@ -4,8 +4,8 @@ import type { CellOrUndefined } from 'tinybase';
 export type Cells = Readonly<Record<string, readonly [time: string, value?: CellOrUndefined]>>;
 
 /**
- * Rows a room may write each day (UTC). All rooms share the free plan's 100,000, so one must not be
- * able to use them up. A save writes at most one row per bucket.
+ * Rows a room may write each day (UTC), so one can't use up what all rooms share (see
+ * write-budget.ts). A save writes at most one row per bucket.
  */
 export const DAILY_ROWS = 2_000;
 
@@ -19,8 +19,13 @@ const CELL_WEIGHT = 200;
 const RECORD_WEIGHT = 450;
 const TEXT_WEIGHT = 4;
 export const MAX_ROOM = 60_000_000;
-/** Below the 8 MB a SQL row can hold. Records spread evenly, so only a hostile client gets here. */
+/** Records spread evenly, so only a hostile client gets here. */
 export const MAX_BUCKET = 6_000_000;
+/**
+ * Bytes in a stored bucket: a SQL row holds 8 MB. `MAX_BUCKET` keeps it four times smaller, so this
+ * is only a safety net.
+ */
+export const MAX_STORED = 7_500_000;
 export const MAX_RECORD = 500_000;
 /**
  * Characters in one message, about 250 full recipes. TinyBase needs some 20 times that in memory to
@@ -30,7 +35,8 @@ export const MAX_MESSAGE = 2_000_000;
 /** Extra room for deletions and edits of what is already there, so a full space can be tidied up. */
 const TIDY_MARGIN = 1.05;
 
-export type LimitReason = 'daily_rows' | 'too_large';
+/** `unchecked`: the room could not find out whether there are rows left, so try again. */
+export type LimitReason = 'daily_rows' | 'too_large' | 'unchecked' | 'invalid';
 
 /** Thrown before a change is applied. The sender keeps it on its device. */
 export class RoomLimitError extends Error {
@@ -52,15 +58,18 @@ export function isReadable(message: string): boolean {
 }
 
 const encoder = new TextEncoder();
-const weighText = (text: string) => TEXT_WEIGHT * encoder.encode(text).length;
+export const bytesOf = (text: string) => encoder.encode(text).length;
+
+/** Weighs what is stored, which is JSON: there, some characters take six times their size. */
+const weighJson = (value: unknown) => TEXT_WEIGHT * bytesOf(JSON.stringify(value));
 
 export function weighCell(id: string, value: CellOrUndefined): number {
-  return CELL_WEIGHT + weighText(id) + (value === undefined ? 0 : weighText(JSON.stringify(value)));
+  return CELL_WEIGHT + weighJson(id) + (value === undefined ? 0 : weighJson(value));
 }
 
 /** A record without its cells. */
 export function weighKey(key: string): number {
-  return RECORD_WEIGHT + weighText(key);
+  return RECORD_WEIGHT + weighJson(key);
 }
 
 export function weighRecord(key: string, cells: Cells): number {

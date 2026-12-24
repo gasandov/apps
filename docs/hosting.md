@@ -52,24 +52,31 @@ Local: `npx wrangler d1 migrations apply recipes --local`, once per new migratio
 
 Each sync space has its own `SyncSpace` Durable Object, which keeps the space's recipes in its own SQLite storage (free plan) and passes changes between devices ([ADR 0009](decisions/0009-tinybase-sync.md)). The deploy creates it, so there is nothing to set up. D1 only decides who may connect.
 
-**Shared daily limit:** the free plan allows 100,000 written rows and 5 million read rows a day for all Durable Objects together, `DeviceCounter` included. When either runs out, Durable Objects can't start until 00:00 UTC, so CHEF, imports and sync all stop. Rooms are built to use little: waking one reads about 20 rows and writes none, a small edit writes one, saving a whole recipe about 12 (16 at most), and the access check every 30 minutes adds one while a device is connected. Usage: Cloudflare dashboard → Durable Objects.
+**Shared daily limit:** the free plan allows 100,000 written rows and 5 million read rows a day for all Durable Objects together, `DeviceCounter` included. When either runs out, Durable Objects can't start until 00:00 UTC, so CHEF, imports and sync all stop. Rooms are built to use little: waking one reads about 20 rows and writes none, a small edit writes one, saving a whole recipe about 13 (16 at most, plus one in every 50 to reserve them), a message with nothing new reads and writes none, and the access check every 30 minutes adds one while a device is connected. Usage: Cloudflare dashboard → Durable Objects.
 
-**Limits** (constants in `apps/recipes-api/src/sync/`). A change over a limit is refused before it is applied, only its sender is disconnected, and the change stays on that device.
+To keep CHEF and imports working, all rooms together may write at most 60,000 rows a day (`SHARED_DAILY_ROWS`, proposed). A room reserves them 50 at a time from the one row of the D1 table `sync_writes`, so 50 rows cost one D1 write, and keeps what it reserved while it sleeps. A connected space uses at least one reservation a day, so about 1,200 spaces can be active each day, fewer if they stay connected. Alarms count too, one D1 write each, but are never refused. If D1 fails, a room goes on with what it has reserved and then closes whoever sends changes with 4005; it asks D1 again after 10 seconds.
+
+**Limits** (constants in `apps/recipes-api/src/sync/`; what the owner approved is in [ADR 0024](decisions/0024-sync-code-and-google.md)). A change over a limit is refused before it is applied, only its sender is disconnected, and the change stays on that device.
 
 | Limit                                | Value                                                               | Close code                                          |
 | ------------------------------------ | ------------------------------------------------------------------- | --------------------------------------------------- |
-| Rows a space may write per day (UTC) | 2,000: about 160 full recipes saved one by one                     | 4002 `daily_rows`                                   |
+| Rows a space may write per day (UTC) | 2,000: about 150 full recipes saved one by one                     | 4002 `daily_rows`                                   |
 | Size of a space                      | about 1,100 full recipes (12 ingredients, 8 steps)                  | 4003 `too_large`                                    |
 | Size of a record                     | about 120 KB of text                                                | 4003 `too_large`                                    |
 | One message                          | 2 million characters, about 250 full recipes; no TinyBase fragments | 4006 `message_too_large`                            |
-| Open connections per device          | 10, then the oldest closes                                          | 4004 `too_many`                                     |
+| Open connections per device          | 10, then new ones close                                          | 4004 `too_many`                                     |
+| Rows all spaces may write per day (UTC) | 60,000 (proposed) | 4002 `daily_rows` |
 | Tickets per device per day (UTC)     | 200                                                                 | none: `POST /sync/ticket` replies 429 `daily_limit` |
 
 The room can't tell an old change from a new one before it applies it, so after 4002 or 4003 a device that has anything different to send is cut off each time it connects, perhaps before it gets the others' changes. It loses nothing: it catches up the next day, or once the record that is too large is gone. Devices with nothing to send keep working.
 
-In a full space, deleting and small edits still work, but deleting a recipe frees only about a fifth of its room: every deleted record leaves a mark, so that an older device can't bring it back. The size limit is closer to recipes ever created than to recipes at one time.
+**For the app:** after 4002, try again once or twice before waiting for the next day, because a device that was only behind gets in the second time. After 4004, never reconnect on its own: it would use up the day's tickets. 4007 `invalid` means a value TinyBase can't load again; its own client never sends one.
 
-**Removed devices** are disconnected right away (4001 `revoked`). If that fails, the access check does it within 30 minutes. If the check fails too, it is repeated for about a minute and then every connection of the space closes (4005 `unchecked`); devices that still have access connect again.
+In a full space, deleting and small edits still work, but deleting a recipe frees only about a fifth of its room: every deleted record leaves a mark, so that an older device can't bring it back. The size limit is closer to recipes ever created than to recipes at one time, and deleting what was refused may not be enough to add recipes again.
+
+**Way out of a full space**, also when a removed device filled it: on a device that has the recipes, disconnect (`DELETE /sync/device`), copy only the visible recipes into a new local store, without the marks of deleted ones, and create a new space (`POST /sync/spaces`). The other devices join it with the new code. The old space's data stays in its room, unused.
+
+**Removed devices** are disconnected right away (4001 `revoked`). If that fails, the access check does it within 30 minutes. If the check fails too, it is repeated for up to about 100 seconds and then every connection of the space closes (4005 `unchecked`); devices that still have access connect again.
 
 **Unreadable data:** if a stored bucket can't be read, the room logs it, keeps it under a negative ID in its `buckets` table and goes on. Devices send those records again.
 

@@ -8,7 +8,8 @@ export const ACCESS_CHECK_MS = 30 * 60_000;
 
 /**
  * The runtime runs a failed alarm again after 2, 4, 8, 16, 32 and 64 seconds, then gives up. The
- * check gives up one earlier, about a minute after the first failure, while it can still act.
+ * check gives up one earlier, while it can still act: up to about 100 seconds after the first try, as
+ * each one may also wait for the database.
  */
 export const MAX_RETRIES = 5;
 

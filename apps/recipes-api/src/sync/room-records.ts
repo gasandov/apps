@@ -1,14 +1,17 @@
 import type { RoomStorage } from 'cloudflare:workers';
 import type { CellOrUndefined, MergeableStore, RowStamp, TableStamp } from 'tinybase';
 import {
-  DAILY_ROWS,
+  bytesOf,
   fits,
+  MAX_STORED,
   RoomLimitError,
   weighCell,
   weighKey,
   weighRecord,
   type Cells,
 } from './room-limits';
+import { isReserved, MARK } from './stored-values';
+import type { WriteBudget } from './write-budget';
 
 /**
  * Cloudflare bills the rows read and written, not their size, and the free plan shares one daily
@@ -30,9 +33,15 @@ interface Current {
   weight: number;
 }
 
+/** A record to save if its times are no longer the ones it had before. */
+interface Touched {
+  readonly address: Address;
+  readonly times: string;
+}
+
 /** What one message from a device adds. It counts only if all of it is accepted. */
 interface Batch {
-  readonly records: Map<string, Address>;
+  readonly records: Map<string, Touched>;
   readonly growth: Map<number, number>;
   total: number;
   /** TinyBase goes through a message record by record, so one is enough. */
@@ -48,12 +57,9 @@ function bucketOf(key: string): number {
   return (hash >>> 0) % BUCKETS;
 }
 
-/** TinyBase marks objects and arrays with this character and keeps them as JSON text. */
-const JSON_MARK = '\uFFFD';
-
 function decode(value: CellOrUndefined): CellOrUndefined {
-  return typeof value === 'string' && value.startsWith(JSON_MARK)
-    ? JSON.parse(value.slice(1))
+  return typeof value === 'string' && value.startsWith(MARK)
+    ? JSON.parse(value.slice(MARK.length))
     : value;
 }
 
@@ -80,11 +86,29 @@ function readRecord(store: MergeableStore, [tableId, rowId]: Address): Cells {
   return toCells(tables[tableId]?.[0][rowId]?.[0] ?? {});
 }
 
+function toAddress(key: string): Address {
+  const [tableId, rowId]: string[] = JSON.parse(key);
+  return tableId === undefined || rowId === undefined ? [] : [tableId, rowId];
+}
+
+/** Changes whenever a cell does: TinyBase takes a new value only with a newer time. */
+const timesOf = (cells: Cells) =>
+  JSON.stringify(Object.entries(cells).map(([id, [time]]) => [id, time]));
+
+/** The newest of each cell, so that a record the store lacks can't erase one that is stored. */
+function mergeCells(stored: Cells, current: Cells): Cells {
+  const newer = Object.entries(current).filter(([id, [time]]) => {
+    const [storedTime] = Object.hasOwn(stored, id) ? (stored[id] ?? []) : [];
+    return storedTime === undefined || time > storedTime;
+  });
+  return newer.length === 0 ? stored : Object.fromEntries([...Object.entries(stored), ...newer]);
+}
+
 function applyBucket(store: MergeableStore, bucket: Bucket): void {
   const tables = new Map<string, Map<string, RowStamp>>();
   let values: ReturnType<typeof toStamps> = {};
   for (const [key, cells] of Object.entries(bucket)) {
-    const [tableId, rowId]: string[] = JSON.parse(key);
+    const [tableId, rowId] = toAddress(key);
     if (tableId === undefined || rowId === undefined) {
       values = toStamps(cells);
     } else {
@@ -101,6 +125,14 @@ function applyBucket(store: MergeableStore, bucket: Bucket): void {
   store.applyMergeableChanges([[content, ''], [values, ''], 1]);
 }
 
+/** TinyBase ignores all of a change, without a word, if it does not like one value in it. */
+function isInStore(store: MergeableStore, bucket: Bucket): boolean {
+  return Object.entries(bucket).every(([key, cells]) => {
+    const loaded = readRecord(store, toAddress(key));
+    return Object.keys(cells).every((id) => Object.hasOwn(loaded, id));
+  });
+}
+
 function total(sizes: ReadonlyMap<unknown, number>): number {
   return Array.from(sizes.values()).reduce((sum, size) => sum + size, 0);
 }
@@ -114,7 +146,7 @@ const today = () => new Date().toISOString().slice(0, 10);
  *
  * - `accept` must see every cell a device sends, before the store does. It remembers which records
  *   to save, and throws a `RoomLimitError` if the change would not fit.
- * - They are saved as soon as the current message is done, all or none, and only if they differ.
+ * - They are saved as soon as the current message is done, all or none, and only if they changed.
  * - Hashes are not stored: TinyBase works them out from the cells on load, so they can't claim
  *   there is a record that was never written.
  * - `onError` gets every failed load or save. By then the store may have changes the storage lacks,
@@ -123,6 +155,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function createRoomRecords(
   store: MergeableStore,
   storage: Pick<RoomStorage, 'sql' | 'transactionSync'>,
+  budget: Pick<WriteBudget, 'spend' | 'refusal'>,
   onError: (error: unknown) => void,
 ) {
   // Each bucket counts its own writes of the day, so the budget outlives a restart at no extra cost.
@@ -134,11 +167,9 @@ export function createRoomRecords(
 
   const weights = new Map<number, number>();
   let roomWeight = 0;
-  let day = today();
-  let rowsToday = 0;
 
   let batch: Batch | undefined;
-  const unsaved = new Map<string, Address>();
+  const unsaved = new Map<string, Touched>();
   const unsavedGrowth = new Map<number, number>();
   let unsavedTotal = 0;
   let saving: ReturnType<typeof setTimeout> | undefined;
@@ -148,10 +179,11 @@ export function createRoomRecords(
     // One at a time: all of them at once would need several times the memory of the store.
     for (const row of storage.sql.exec('SELECT * FROM buckets WHERE id >= 0')) {
       const id = Number(row.id);
-      if (row.day === day) rowsToday += Number(row.writes);
+      if (row.day === today()) budget.spend(Number(row.writes));
       try {
         const bucket: Bucket = JSON.parse(String(row.records));
         applyBucket(store, bucket);
+        if (!isInStore(store, bucket)) throw new Error('TinyBase refused it');
         weights.set(
           id,
           Object.entries(bucket).reduce((sum, [key, cells]) => sum + weighRecord(key, cells), 0),
@@ -168,51 +200,62 @@ export function createRoomRecords(
         'UPDATE buckets SET id = (SELECT min(0, min(id)) - 1 FROM buckets) WHERE id = ?',
         id,
       );
+      budget.spend(1);
     }
   }
 
   function save(): void {
     saving = undefined;
-    const records = new Map<number, [key: string, address: Address][]>();
-    for (const [key, address] of unsaved) {
+    const changed = new Map<number, [key: string, cells: Cells][]>();
+    for (const [key, { address, times }] of unsaved) {
+      const cells = readRecord(store, address);
+      // Nothing new in it: a device may send the same again and again, and reading rows costs too.
+      if (timesOf(cells) === times) continue;
       const id = bucketOf(key);
-      const entries = records.get(id) ?? [];
-      records.set(id, entries);
-      entries.push([key, address]);
+      const records = changed.get(id) ?? [];
+      changed.set(id, records);
+      records.push([key, cells]);
     }
     unsaved.clear();
     unsavedGrowth.clear();
     unsavedTotal = 0;
 
-    const growth = storage.transactionSync(() => Array.from(records, saveBucket));
+    const growth = storage.transactionSync(() => Array.from(changed, saveBucket));
     for (const [id, added] of growth) {
       if (added === undefined) continue;
       weights.set(id, (weights.get(id) ?? 0) + added);
       roomWeight += added;
-      rowsToday++;
+      budget.spend(1);
     }
   }
 
   /** Writes one bucket if it changed, and returns how much heavier it is now. */
-  function saveBucket([id, entries]: [number, [string, Address][]]): [number, number | undefined] {
+  function saveBucket([id, records]: [number, [string, Cells][]]): [number, number | undefined] {
     const [row] = storage.sql.exec('SELECT records FROM buckets WHERE id = ?', id).toArray();
     const before = row ? String(row.records) : '{}';
     const old: Bucket = JSON.parse(before);
-    const changed: Bucket = Object.fromEntries(
-      entries.map(([key, address]) => [key, readRecord(store, address)]),
-    );
-    const after = JSON.stringify({ ...old, ...changed });
+    const stored = (key: string) => (Object.hasOwn(old, key) ? old[key] : undefined);
+    const merged = records.map(([key, cells]): [string, Cells] => [
+      key,
+      mergeCells(stored(key) ?? {}, cells),
+    ]);
+    const after = JSON.stringify({ ...old, ...Object.fromEntries(merged) });
     if (after === before) return [id, undefined];
+    if (bytesOf(after) > MAX_STORED) {
+      // Restarting would not help: the devices would send the same again.
+      console.error(`Bucket ${id} is too large to store, keeping what it had`);
+      return [id, undefined];
+    }
     storage.sql.exec(
       `INSERT INTO buckets (id, records, day, writes) VALUES (?, ?, ?, 1)
        ON CONFLICT (id) DO UPDATE SET records = excluded.records, day = excluded.day,
          writes = CASE WHEN day = excluded.day THEN writes + 1 ELSE 1 END`,
       id,
       after,
-      day,
+      today(),
     );
-    const added = Object.entries(changed).map(([key, cells]) => {
-      const previous = old[key];
+    const added = merged.map(([key, cells]) => {
+      const previous = stored(key);
       return weighRecord(key, cells) - (previous ? weighRecord(key, previous) : 0);
     });
     return [id, added.reduce((sum, weight) => sum + weight, 0)];
@@ -224,31 +267,35 @@ export function createRoomRecords(
    */
   function startBatch(): Batch {
     const started: Batch = { records: new Map(), growth: new Map(), total: 0 };
-    if (day !== today()) {
-      day = today();
-      rowsToday = 0;
-    }
     queueMicrotask(() => {
       if (batch !== started) return;
       batch = undefined;
-      for (const [key, address] of started.records) unsaved.set(key, address);
       for (const [id, added] of started.growth) {
         unsavedGrowth.set(id, (unsavedGrowth.get(id) ?? 0) + added);
       }
       unsavedTotal += started.total;
-      saving ??= setTimeout(() => {
-        try {
-          save();
-        } catch (error) {
-          onError(error);
-        }
-      });
+      saveSoon(started);
     });
     return started;
   }
 
+  function saveSoon({ records }: Batch): void {
+    for (const [key, record] of records) {
+      // The first times count: the store may have changed since, and nothing was saved yet.
+      if (!unsaved.has(key)) unsaved.set(key, record);
+    }
+    saving ??= setTimeout(() => {
+      try {
+        save();
+      } catch (error) {
+        onError(error);
+      }
+    });
+  }
+
   function startRecord(changes: Batch, key: string, address: Address): Current {
-    const cells = Object.entries(readRecord(store, address));
+    const record = readRecord(store, address);
+    const cells = Object.entries(record);
     const current: Current = {
       key,
       bucket: bucketOf(key),
@@ -256,12 +303,13 @@ export function createRoomRecords(
       weight: 0,
     };
     current.weight = weighKey(key) + total(current.cells);
-    changes.records.set(key, address);
+    if (!changes.records.has(key)) changes.records.set(key, { address, times: timesOf(record) });
     changes.current = current;
     grow(changes, current.bucket, cells.length > 0 ? 0 : current.weight);
     // Every bucket touched is one row, unless nothing in it turns out to be new.
     const buckets = new Set([...unsavedGrowth.keys(), ...changes.growth.keys()]);
-    if (rowsToday + buckets.size > DAILY_ROWS) throw new RoomLimitError('daily_rows');
+    const refusal = budget.refusal(buckets.size);
+    if (refusal) throw new RoomLimitError(refusal);
     return current;
   }
 
@@ -271,6 +319,7 @@ export function createRoomRecords(
   }
 
   function check(address: Address, cellId: string, value: CellOrUndefined): void {
+    if (isReserved(value)) throw new RoomLimitError('invalid');
     const changes = (batch ??= startBatch());
     const key = JSON.stringify(address);
     const record =
@@ -300,7 +349,9 @@ export function createRoomRecords(
     try {
       check(address, cellId, value);
     } catch (error) {
-      // Nothing of a refused message is applied, so it must not count either.
+      // Nothing of a refused message is applied, so it does not count. But the batch may also hold
+      // earlier ones, which are: TinyBase can send several together. Saving sorts them out.
+      if (batch) saveSoon(batch);
       batch = undefined;
       throw error;
     }

@@ -2,7 +2,7 @@ import type { RoomSocket } from 'cloudflare:workers';
 import { isRecord } from '../guard/parse';
 import type { Database } from './database';
 import type { TicketOwner } from './tickets';
-import { within } from './time-limit';
+import { DATABASE_MS, within } from './time-limit';
 
 /** Set by the Worker after it checked the ticket: the `sync_devices` entry behind a connection. */
 export const SYNC_DEVICE_HEADER = 'X-Sync-Device';
@@ -11,19 +11,21 @@ export const SYNC_DEVICE_HEADER = 'X-Sync-Device';
 export const CLOSE = {
   /** This device no longer has access. */
   revoked: 4001,
-  /** The space used up its writes for today. Try again after 00:00 UTC. */
+  /** The space, or all of them together, used up the writes for today. Try after 00:00 UTC. */
   daily_rows: 4002,
   /**
    * A record or the space is too large. Sending it again won't help until the record gets smaller, or
    * enough is deleted: a deleted record still takes most of its room.
    */
   too_large: 4003,
-  /** The device opened too many connections, and this was its oldest. */
+  /** The device already has too many connections. Don't connect again until one of them closes. */
   too_many: 4004,
-  /** The room could not check who has access. Try again. */
+  /** The room could not check who has access, or whether it may write. Try again. */
   unchecked: 4005,
   /** One message was too long. Send the changes in smaller parts. */
   message_too_large: 4006,
+  /** A value that TinyBase could not load again. Its own client never sends one. */
+  invalid: 4007,
 } as const;
 
 // Minimal shapes of the Durable Object types we use.
@@ -71,36 +73,25 @@ export async function closeRevoked(rooms: SpaceRooms, spaceId: string): Promise<
 /** Connections one device may have open, for example in several tabs. */
 export const MAX_CONNECTIONS = 10;
 
-/** How long to wait for the database before giving up on a check. */
-const DATABASE_MS = 5_000;
-
 /** What the room keeps with a connection, also while it sleeps. */
 interface Attachment {
   readonly syncDevice: string;
   /** TinyBase's name for the connection. */
   readonly clientId: string;
-  readonly since: number;
 }
 
 /** A new connection's attachment, in the shape TinyBase wants. */
 export function accessFor(syncDevice: string, clientId: string): { context: Attachment } {
-  return { context: { syncDevice, clientId, since: Date.now() } };
-}
-
-function attachmentOf(socket: RoomSocket): Attachment | undefined {
-  const attachment = socket.deserializeAttachment();
-  const context = isRecord(attachment) ? attachment.context : undefined;
-  return isRecord(context) &&
-    typeof context.syncDevice === 'string' &&
-    typeof context.clientId === 'string' &&
-    typeof context.since === 'number'
-    ? { syncDevice: context.syncDevice, clientId: context.clientId, since: context.since }
-    : undefined;
+  return { context: { syncDevice, clientId } };
 }
 
 /** The device behind a connection, or undefined once it was cut off. */
 export function deviceOf(socket: RoomSocket): string | undefined {
-  return attachmentOf(socket)?.syncDevice;
+  const attachment = socket.deserializeAttachment();
+  const context = isRecord(attachment) ? attachment.context : undefined;
+  return isRecord(context) && typeof context.syncDevice === 'string'
+    ? context.syncDevice
+    : undefined;
 }
 
 /** `WebSocket.OPEN`, which Node's types don't know as a constant here. */
@@ -163,10 +154,10 @@ export async function admit(
   return deviceOf(socket) !== undefined;
 }
 
-/** Closes a device's oldest connections if it has too many: they are the likeliest to be dead. */
-export function cutOffExtra(syncDevice: string, sockets: readonly RoomSocket[]): void {
-  const own = sockets.filter((socket) => deviceOf(socket) === syncDevice);
-  const since = (socket: RoomSocket) => attachmentOf(socket)?.since ?? 0;
-  own.sort((a, b) => since(b) - since(a));
-  for (const socket of own.slice(MAX_CONNECTIONS)) cutOff(socket, 'too_many');
+/**
+ * Whether a device has more connections than it may. Its newest is the one to close: closing the
+ * oldest would make tabs that reconnect push each other out forever.
+ */
+export function hasTooMany(syncDevice: string, sockets: readonly RoomSocket[]): boolean {
+  return sockets.filter((socket) => deviceOf(socket) === syncDevice).length > MAX_CONNECTIONS;
 }

@@ -23,6 +23,15 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - **Showing and replacing the code:** a connected device that holds the code can show it. "Generar código nuevo" cancels the old code and disconnects the other devices.
 - **Using both:** connecting Google on a synced device links its space to that account. If the account already has a space, the app asks first and then merges the two. Codes and devices of the old space move to the Google one, and the old space is deleted only after the merge is confirmed.
 - **Disconnecting** a device keeps its local data.
+- **Trust:** a joined device is trusted with its own space's content, so it may delete it or fill it up. It must not be able to lose or corrupt what others stored without them seeing it, crash the room again and again, do more harm after it is removed than leave the space full, or harm other spaces or CHEF.
+
+**Limits**, approved by the owner on 2026-12-24 (how they work: [hosting.md](../hosting.md#sync-rooms-durable-objects)):
+
+- 2,000 written rows a day per space.
+- About 1,100 full recipes per space.
+- 10 open connections and 200 connection tickets a day per device.
+
+**Proposed, not approved yet:** 60,000 written rows a day for all spaces together, out of the 100,000 that the free plan shares with CHEF and imports.
 
 ## Consequences
 - Sync no longer requires an account, and the sync code can ship before any Google setup.

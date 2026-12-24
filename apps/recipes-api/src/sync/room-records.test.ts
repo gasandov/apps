@@ -1,6 +1,9 @@
-import { DatabaseSync } from 'node:sqlite';
-import type { RoomStorage } from 'cloudflare:workers';
-import { createMergeableStore, type MergeableChanges, type MergeableStore } from 'tinybase';
+import {
+  createMergeableStore,
+  type CellOrUndefined,
+  type MergeableChanges,
+  type MergeableStore,
+} from 'tinybase';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DAILY_ROWS,
@@ -8,41 +11,12 @@ import {
   MAX_MESSAGE,
   MAX_RECORD,
   MAX_ROOM,
+  MAX_BUCKET,
   RoomLimitError,
 } from './room-limits';
 import { BUCKETS, createRoomRecords } from './room-records';
-
-/** Test only: a Durable Object's storage on in-memory SQLite. Counts the rows written. */
-function createTestStorage() {
-  const sqlite = new DatabaseSync(':memory:');
-  const state = { written: 0, failAfterWrites: Infinity };
-  const storage: Pick<RoomStorage, 'sql' | 'transactionSync'> = {
-    sql: {
-      exec: (query, ...values) => {
-        if (query.startsWith('INSERT')) {
-          if (state.written >= state.failAfterWrites) throw new Error('Out of space');
-          state.written++;
-        }
-        const rows = sqlite.prepare(query).all(...values);
-        return { toArray: () => rows, [Symbol.iterator]: () => rows[Symbol.iterator]() };
-      },
-    },
-    transactionSync: (action) => {
-      sqlite.exec('BEGIN');
-      try {
-        const result = action();
-        sqlite.exec('COMMIT');
-        return result;
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  };
-  return { storage, state, run: (query: string) => sqlite.prepare(query).all() };
-}
-
-type TestStorage = ReturnType<typeof createTestStorage>;
+import { MARK } from './stored-values';
+import { createTestStorage, type TestStorage } from './test-storage';
 
 function rethrow(error: unknown): void {
   throw error;
@@ -55,12 +29,21 @@ async function saved(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 5));
 }
 
-/** Starts a room on this storage. It treats changes as TinyBase's server does: accept, then apply. */
-function startRoom({ storage }: TestStorage, onError = rethrow) {
+type Stamps<T> = Readonly<Record<string, readonly [thing: T, ...unknown[]]>>;
+
+/** Starts a room on this storage that may write `rows` more. It treats changes as TinyBase's server does: accept, then apply. */
+function startRoom({ storage }: TestStorage, onError = rethrow, rows = DAILY_ROWS) {
   const store = createMergeableStore();
-  const records = createRoomRecords(store, storage, onError);
+  const budget = {
+    spend: (spent: number) => void (rows -= spent),
+    refusal: (wanted: number) => (wanted > rows ? 'daily_rows' : undefined),
+  } as const;
+  const records = createRoomRecords(store, storage, budget, onError);
   records.load();
-  function accept([[tables], [values]]: MergeableChanges): void {
+  function accept(
+    tables: Stamps<Stamps<Stamps<CellOrUndefined>>>,
+    values: Stamps<CellOrUndefined>,
+  ) {
     for (const [tableId, [rows]] of Object.entries(tables)) {
       for (const [rowId, [cells]] of Object.entries(rows)) {
         for (const [cellId, [cell]] of Object.entries(cells)) {
@@ -73,12 +56,13 @@ function startRoom({ storage }: TestStorage, onError = rethrow) {
   return {
     store,
     receive(changes: MergeableChanges): void {
-      accept(changes);
+      accept(changes[0][0], changes[1][0]);
       store.applyMergeableChanges(changes);
     },
     /** Sends everything a device has, and gives it everything the room has. */
     async sync(device: MergeableStore): Promise<void> {
-      accept([device.getMergeableTableDiff({})[0], device.getMergeableValueDiff({}), 1]);
+      const [[tables], [values]] = device.getMergeableContent();
+      accept(tables, values);
       store.merge(device);
       await saved();
     },
@@ -249,6 +233,49 @@ describe('room records', () => {
     expect(test.run("SELECT id FROM buckets WHERE records LIKE 'broken%'")).toHaveLength(2);
   });
 
+  it('refuses a value it could not load again', async () => {
+    const room = startRoom(createTestStorage());
+    expect(() => room.receive([[{ t: [{ r: [{ a: [`${MARK}x`] }] }] }], [{}], 1])).toThrow(
+      'invalid',
+    );
+  });
+
+  it('sets a bucket aside if TinyBase silently refuses to load it', async () => {
+    const test = createTestStorage();
+    const device = createMergeableStore();
+    addRecipes(device, 20);
+    await startRoom(test).sync(device);
+    test.run(
+      `UPDATE buckets SET records = '{"[\\"t\\",\\"bad\\"]":{"a":["","${MARK}x"]},' || substr(records, 2)
+       WHERE id = 3`,
+    );
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const again = startRoom(test);
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+    expect(test.run('SELECT id FROM buckets WHERE id < 0')).toHaveLength(1);
+    await again.sync(device);
+    expectSame(startRoom(test).store, device);
+  });
+
+  it('never erases stored cells that the store lacks, nor replaces newer ones', async () => {
+    const test = createTestStorage();
+    const device = createMergeableStore();
+    device.setRow('recipes', 'r1', { title: 'Mole', notes: 'Con ajonjolí' });
+    const old = copyOf(device);
+    old.setCell('recipes', 'r1', 'minutes', 30);
+    await later();
+    device.setCell('recipes', 'r1', 'title', 'Mole negro');
+    const lacking = startRoom(test); // Loads before there is anything to load.
+    await startRoom(test).sync(device);
+    await lacking.sync(old);
+    expect(startRoom(test).store.getRow('recipes', 'r1')).toEqual({
+      title: 'Mole negro',
+      notes: 'Con ajonjolí',
+      minutes: 30,
+    });
+  });
+
   it('reports a storage that fails', () => {
     const test = createTestStorage();
     startRoom(test);
@@ -262,8 +289,6 @@ describe('room records', () => {
 });
 
 describe('room limits', () => {
-  afterEach(() => vi.useRealTimers());
-
   const reasonOf = (action: () => void) => {
     try {
       action();
@@ -286,46 +311,103 @@ describe('room limits', () => {
     expect(isReadable('\nmessage\n0\n2\n["id",1')).toBe(false);
   });
 
-  it('stops at the daily rows, also after a restart, and starts again the next day', async () => {
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 24, 12) });
+  it('stops when there are no rows left, counting those written before a restart', async () => {
     const test = createTestStorage();
+    const day = new Date().toISOString().slice(0, 10);
     startRoom(test);
-    test.run(
-      `INSERT INTO buckets VALUES (0, '{}', '2026-12-24', ${DAILY_ROWS - 1}), (1, '{}', '2026-12-23', 900)`,
-    );
-    const room = startRoom(test);
+    test.run(`INSERT INTO buckets VALUES (0, '{}', '${day}', 9), (1, '{}', '2026-12-23', 900)`);
+    const room = startRoom(test, rethrow, 10);
     room.receive(cell('r1', 'fits'));
     await saved();
-    expect(reasonOf(() => room.receive(cell('r1', 'no')))).toBe('daily_rows');
-    await saved();
-    expect(room.store.getCell('t', 'r1', 'a')).toBe('fits');
-
-    const again = startRoom(test);
-    const written = test.state.written;
     for (let i = 0; i < 20; i++) {
-      expect(reasonOf(() => again.receive(cell('r1', 'no')))).toBe('daily_rows');
+      expect(reasonOf(() => room.receive(cell('r1', 'no')))).toBe('daily_rows');
     }
     await saved();
-    expect(test.state.written).toBe(written);
-    expectSame(startRoom(test).store, again.store);
-
-    vi.advanceTimersByTime(12 * 60 * 60_000);
-    again.receive(cell('r1', 'tomorrow'));
-    await saved();
-    expect(startRoom(test).store.getCell('t', 'r1', 'a')).toBe('tomorrow');
+    expect(room.store.getCell('t', 'r1', 'a')).toBe('fits');
+    expect(test.state.written).toBe(1);
+    expectSame(startRoom(test).store, room.store);
   });
 
   it('counts every message that waits for the same save', () => {
-    const test = createTestStorage();
-    startRoom(test);
-    const day = new Date().toISOString().slice(0, 10);
-    test.run(`INSERT INTO buckets VALUES (0, '{}', '${day}', ${DAILY_ROWS - 3})`);
-    const room = startRoom(test);
+    const room = startRoom(createTestStorage(), rethrow, 3);
     const reasons = Array.from({ length: 60 }, (_, i) =>
       reasonOf(() => room.receive(cell(`row ${i}`, 'x'))),
     );
     expect(reasons).toContain('daily_rows');
     expect(room.store.getRowCount('t')).toBeGreaterThan(0);
+  });
+
+  it('reads and writes nothing when a message brings nothing new', async () => {
+    const test = createTestStorage();
+    const room = startRoom(test);
+    const same = cell('r1', 'x');
+    room.receive(same);
+    await saved();
+    const before = { ...test.state };
+    for (let i = 0; i < 20; i++) {
+      room.receive(same);
+      await saved();
+    }
+    expect(test.state).toEqual(before);
+  });
+
+  it('saves a change that arrives together with a repeated message', async () => {
+    const test = createTestStorage();
+    const room = startRoom(test);
+    const change = cell('r1', 'x');
+    room.receive(change);
+    await Promise.resolve();
+    room.receive(change);
+    await saved();
+    expectSame(startRoom(test).store, room.store);
+    expect(test.state.written).toBe(1);
+  });
+
+  it.each([
+    ['text', '\u0001', 'ok', 'a'],
+    ['a lone surrogate', '\uD800', 'ok', 'a'],
+    ['a name', 'x', 'ok', '\u0001'],
+    ['an ID', 'x', '\u0001', 'a'],
+  ])(
+    'never stores more than the limit of a bucket, whatever is in %s',
+    async (_n, value, id, name) => {
+      const test = createTestStorage();
+      const room = startRoom(test);
+      const repeat = (text: string) => (/^[a-z]/.test(text) ? text : text.repeat(15_000));
+      for (let i = 0; i < 700; i++) {
+        reasonOf(() => room.receive(cell(`${i} ${repeat(id)}`, repeat(value), repeat(name))));
+        if (i % 20 === 0) await saved();
+      }
+      await saved();
+      const [largest] = test.run('SELECT max(length(CAST(records AS BLOB))) AS bytes FROM buckets');
+      expect(Number(largest?.bytes)).toBeGreaterThan(MAX_BUCKET / 10);
+      expect(Number(largest?.bytes)).toBeLessThan(MAX_BUCKET / 3);
+      expectSame(startRoom(test).store, room.store);
+    },
+  );
+
+  it('keeps the stored bucket and goes on if the new one could not be stored', async () => {
+    const test = createTestStorage();
+    const huge = JSON.stringify({ '["t","old"]': { a: ['', 'x'.repeat(7_400_000)] } });
+    const room = startRoom(test); // Loads before it is there, so it does not know its size.
+    test.run(`INSERT INTO buckets VALUES (0, '${huge}', '', 0)`);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (let i = 0; i < 60; i++) room.receive(cell(`r${i}`, undefined, 'x'.repeat(50_000)));
+    await saved();
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+    expect(test.run('SELECT length(records) AS size FROM buckets WHERE id = 0')).toEqual([
+      { size: huge.length },
+    ]);
+  });
+
+  it('saves what came just before a refused message', async () => {
+    const test = createTestStorage();
+    const room = startRoom(test);
+    room.receive(cell('r1', 'fits'));
+    expect(reasonOf(() => room.receive(cell('r2', 'x'.repeat(MAX_RECORD))))).toBe('too_large');
+    await saved();
+    expect(startRoom(test).store.getTables()).toEqual({ t: { r1: { a: 'fits' } } });
   });
 
   it('refuses a record that is too large, and applies nothing of that message', async () => {

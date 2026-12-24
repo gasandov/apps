@@ -26,6 +26,8 @@ declare module 'cloudflare:workers' {
     getWebSockets(tag?: string): RoomSocket[];
     /** Stops this object at once. The next request starts it again from its storage. */
     abort(reason: string): void;
+    /** Holds back every other event of this object until `action` is done. */
+    blockConcurrencyWhile<T>(action: () => Promise<T>): Promise<T>;
   }
 
   export abstract class DurableObject<Env = unknown> {
@@ -33,6 +35,6 @@ declare module 'cloudflare:workers' {
     protected readonly env: Env;
     // Optional in the runtime; declared as present because TinyBase's server implements them.
     fetch(request: Request): Response | Promise<Response>;
-    webSocketMessage(socket: RoomSocket, message: ArrayBuffer | string): void;
+    webSocketMessage(socket: RoomSocket, message: ArrayBuffer | string): void | Promise<void>;
   }
 }
