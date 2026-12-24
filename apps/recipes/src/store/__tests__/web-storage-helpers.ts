@@ -39,6 +39,9 @@ export function createFakeBrowser() {
   FakeChannel.open = [];
   FakeChannel.asleep = false;
   const leaveListeners = new Set<() => void>();
+  const storageListeners = new Set<(event: Partial<StorageEvent>) => void>();
+  const windowListeners = (type: string) =>
+    type === 'storage' ? storageListeners : leaveListeners;
   const page = { visibilityState: 'visible' };
   let isFull = false;
   let isBlocked = false;
@@ -70,8 +73,9 @@ export function createFakeBrowser() {
       removeEventListener: (_type: string, listener: () => void) => shownListeners.delete(listener),
     }),
     window: Object.assign(Object.create(globalThis), {
-      addEventListener: (_type: string, listener: () => void) => leaveListeners.add(listener),
-      removeEventListener: (_type: string, listener: () => void) => leaveListeners.delete(listener),
+      addEventListener: (type: string, listener: () => void) => windowListeners(type).add(listener),
+      removeEventListener: (type: string, listener: () => void) =>
+        windowListeners(type).delete(listener),
     }),
   });
   return {
@@ -86,6 +90,11 @@ export function createFakeBrowser() {
     },
     /** `pagehide`: every tab is closing, or going to the back/forward cache. */
     leavePages: () => leaveListeners.forEach((listener) => listener()),
+    /** Another tab writes to localStorage. */
+    writeFromOtherTab(key: string, newValue: string) {
+      oldStorage.set(key, newValue);
+      storageListeners.forEach((listener) => listener({ key, newValue }));
+    },
     setLocalStorageFull: (full: boolean) => (isFull = full),
     setLocalStorageBlocked: (blocked: boolean) => (isBlocked = blocked),
   };

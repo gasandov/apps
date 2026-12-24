@@ -22,11 +22,11 @@ describe('exportContent and mergeContent', () => {
     const deps = testDeps();
     const kept = addRecipe(store, pastaInput({ title: 'Piñata' }), deps);
     deleteRecipe(store, addRecipe(store, pastaInput(), deps));
-    const { text, hash } = exportContent(store);
+    const { text, hashes } = exportContent(store);
 
     const copy = createAppStore();
-    await expect(mergeContent(copy, text)).resolves.toBe(hash);
-    expect(contentHash(copy)).toBe(hash);
+    await expect(mergeContent(copy, text)).resolves.toEqual(hashes);
+    expect(contentHash(copy)).toBe(hashes.all);
     expect(copy.getMergeableContent()).toEqual(store.getMergeableContent());
     expect(listRecipeIds(copy)).toEqual([kept]);
   });
@@ -103,11 +103,11 @@ describe('exportUnsaved', () => {
       addRecipe(store, pastaInput({ title: 'Se borra' }), deps),
     ];
     addRecipe(store, pastaInput({ title: 'Sin cambios' }), deps);
-    const saved = textOf(store);
+    const { text: saved, hashes } = exportContent(store);
     store.setCell('recipes', edited, 'title', 'Nuevo título');
     deleteRecipe(store, deleted);
     store.setValue('showDinner', true);
-    const unsaved = exportUnsaved(store, saved);
+    const unsaved = exportUnsaved(store, hashes);
     expect(unsaved).toContain('Nuevo título');
     expect(unsaved).not.toContain('Sin cambios');
 

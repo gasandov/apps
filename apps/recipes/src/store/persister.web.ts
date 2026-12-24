@@ -5,6 +5,7 @@ import { newId } from '@/lib/uuid';
 
 import type { AppStore } from './create-store';
 import {
+  type ContentHashes,
   contentCovers,
   contentHash,
   exportContent,
@@ -31,6 +32,21 @@ export const SAVE_LIMIT_MS = 10_000;
 export const LOAD_LIMIT_MS = 15_000;
 
 type Saved = Readonly<{ version: string; content: string }>;
+
+/**
+ * Lets the page do what is waiting, such as drawing a change or closing. Not a
+ * timer: browsers slow those down in hidden tabs.
+ */
+function letPageGoFirst(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(undefined);
+  });
+}
 
 /** The old entry, if there is one. Throws if the browser doesn't let us read it. */
 function readOldEntry(): LocalCopy | undefined {
@@ -59,10 +75,9 @@ function readLocalCopies() {
 export function createStorageBackend(store: AppStore): StorageBackend {
   const database = createDatabase(DB_NAME, OBJECT_STORE);
   let otherTabs: OtherTabs | undefined;
-  /** The store holds all of this saved version, whose content is `seenText`, with `seenHash`. */
+  /** The store holds all of this saved version, whose content has these hashes. */
   let seenVersion: string | undefined;
-  let seenText: string | undefined;
-  let seenHash: string | undefined;
+  let seenHashes: ContentHashes | undefined;
   /** What was merged from localStorage, until it is safely in IndexedDB. */
   let moving: LocalCopy[] = [];
   /** Copies that can't be read. They stay where they are. */
@@ -103,15 +118,14 @@ export function createStorageBackend(store: AppStore): StorageBackend {
   async function mergeSaved(signal: AbortSignal): Promise<void> {
     const saved = await readSaved(signal);
     signal.throwIfAborted();
-    seenHash = saved && (await mergeContent(store, saved.content));
-    seenText = saved?.content;
+    seenHashes = saved && (await mergeContent(store, saved.content));
     seenVersion = saved?.version;
   }
 
   /** Writes the store. False, writing nothing, if there is a saved version not merged yet. */
   async function write(signal: AbortSignal): Promise<boolean> {
     const expected = seenVersion;
-    const { text, hash } = exportContent(store);
+    const { text, hashes } = exportContent(store);
     const version = newId();
     const written = await database.run(
       'readwrite',
@@ -134,8 +148,7 @@ export function createStorageBackend(store: AppStore): StorageBackend {
     signal.throwIfAborted();
     if (written) {
       seenVersion = version;
-      seenText = text;
-      seenHash = hash;
+      seenHashes = hashes;
       otherTabs?.announce();
     }
     return written;
@@ -148,7 +161,7 @@ export function createStorageBackend(store: AppStore): StorageBackend {
   async function synchronize(signal: AbortSignal): Promise<void> {
     for (;;) {
       const done =
-        seenHash === contentHash(store)
+        seenHashes?.all === contentHash(store)
           ? (await readSavedVersion(signal)) === seenVersion
           : await write(signal);
       signal.throwIfAborted();
@@ -200,6 +213,10 @@ export function createStorageBackend(store: AppStore): StorageBackend {
   }
 
   async function save(signal: AbortSignal): Promise<void> {
+    // Preparing a big store takes a while, and a closing page has little time:
+    // `keepUnsavedCopy` must not have to wait for it.
+    await letPageGoFirst();
+    signal.throwIfAborted();
     const ownCopyBefore = ownCopy;
     await takeUnsavedCopies(readLocalCopies().unsaved ?? []);
     await synchronize(signal);
@@ -214,11 +231,11 @@ export function createStorageBackend(store: AppStore): StorageBackend {
   /** Keeps what isn't saved yet in localStorage, as this page may be closing. */
   function keepUnsavedCopy() {
     const hash = contentHash(store);
-    if (hash === seenHash || hash === ownCopy?.hash) {
+    if (hash === seenHashes?.all || hash === ownCopy?.hash) {
       return;
     }
     try {
-      const key = addUnsavedCopy(exportUnsaved(store, seenText));
+      const key = addUnsavedCopy(exportUnsaved(store, seenHashes));
       if (ownCopy !== undefined) {
         localStorage.removeItem(ownCopy.key);
       }
@@ -261,7 +278,7 @@ export function createStorageBackend(store: AppStore): StorageBackend {
           return save(signal);
         }),
       ),
-    hasUnsavedChanges: () => moving.length > 0 || seenHash !== contentHash(store),
+    hasUnsavedChanges: () => moving.length > 0 || seenHashes?.all !== contentHash(store),
     watch(onChange) {
       const tabs = watchOtherTabs(DB_NAME, { onChange, onLeave: keepUnsavedCopy });
       otherTabs = tabs;

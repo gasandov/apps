@@ -44,8 +44,26 @@ function isContent(value: unknown): value is Content {
   return (
     Array.isArray(value) &&
     value.length === 2 &&
-    value.every((part: unknown) => Array.isArray(part) && part.length === 3 && isRecord(part[0]))
+    value.every((part: unknown) => Array.isArray(part) && isRecord(part[0]))
   );
+}
+
+/** The hash of a content and of each table and row in it, to find out later what changed. */
+export type ContentHashes = Readonly<{
+  all: string;
+  tables: ReadonlyMap<string, Readonly<{ hash: number; rows: ReadonlyMap<string, number> }>>;
+}>;
+
+function hashesOf([[tables, , tablesHash], [, , valuesHash]]: Content): ContentHashes {
+  return {
+    all: `${tablesHash}:${valuesHash}`,
+    tables: new Map(
+      Object.entries(tables).map(([tableId, [rows, , hash]]) => [
+        tableId,
+        { hash, rows: new Map(Object.entries(rows).map(([rowId, row]) => [rowId, row[2]])) },
+      ]),
+    ),
+  };
 }
 
 function parseContent(text: string): Content {
@@ -61,48 +79,43 @@ function toText(content: unknown): string {
   return JSON.stringify(content, (_id, value: unknown) => (value === undefined ? DELETED : value));
 }
 
-/** The store's content now, with its hash. */
-export function exportContent(store: AppStore): Readonly<{ text: string; hash: string }> {
-  return { text: toText(store.getMergeableContent()), hash: contentHash(store) };
-}
-
-/** The part of a stamp, `[thing, time, hash]`, that isn't the same in `saved`; undefined if none. */
-function changedPart(now: unknown, saved: unknown): unknown {
-  const [thing, time, hash]: unknown[] = Array.isArray(now) ? now : [];
-  const [savedThing, savedTime, savedHash]: unknown[] = Array.isArray(saved) ? saved : [];
-  if (time === savedTime && hash === savedHash) {
-    return undefined;
-  }
-  if (!isRecord(thing)) {
-    return now;
-  }
-  const savedChildren = isRecord(savedThing) ? savedThing : {};
-  const children = Object.entries(thing)
-    .map(([id, child]) => [id, changedPart(child, savedChildren[id])] as const)
-    .filter(([, child]) => child !== undefined);
-  return [Object.fromEntries(children), time, hash];
+/** The store's content now, with its hashes. */
+export function exportContent(store: AppStore): Readonly<{ text: string; hashes: ContentHashes }> {
+  const content = store.getMergeableContent();
+  return { text: toText(content), hashes: hashesOf(content) };
 }
 
 /**
- * What the store has and `savedText` doesn't: usually very little, even in a
- * big store. For `mergeContent` it is not `whole`.
+ * The rows that aren't the same as in what was saved, and all settings. For
+ * `mergeContent` it is not `whole`. It must take almost no time, whatever the
+ * store's size: a browser soon ends a page that is closing.
  */
-export function exportUnsaved(store: AppStore, savedText: string | undefined): string {
-  const saved: unknown = savedText === undefined ? [] : JSON.parse(savedText);
-  const savedParts: unknown[] = Array.isArray(saved) ? saved : [];
-  return toText(
-    store
-      .getMergeableContent()
-      .map((part, index) => changedPart(part, savedParts[index]) ?? [{}, '', 0]),
+export function exportUnsaved(store: AppStore, saved: ContentHashes | undefined): string {
+  const tableIds = Object.keys(store.getMergeableTableHashes());
+  // Only has the tables whose hash is another one now.
+  const changedTables = store.getMergeableRowHashes(
+    Object.fromEntries(tableIds.map((id) => [id, saved?.tables.get(id)?.hash ?? 0])),
   );
+  const changedRows = Object.entries(changedTables).map(([tableId, rows]) => {
+    const savedRows = saved?.tables.get(tableId)?.rows;
+    const rowIds = Object.keys(rows).filter((rowId) => rows[rowId] !== savedRows?.get(rowId));
+    return [tableId, Object.fromEntries(rowIds.map((rowId) => [rowId, {}]))] as const;
+  });
+  // Compared with rows that have no cells, it returns every cell in them.
+  const tables = store.getMergeableCellDiff(Object.fromEntries(changedRows));
+  return toText([tables, store.getMergeableValueDiff({})]);
 }
 
 /**
  * Merges saved content into the store: for each value, the newest one stays.
- * Returns the saved content's hash. Rejects, changing nothing, if the text
+ * Returns the saved content's hashes. Rejects, changing nothing, if the text
  * can't be read. `whole` is false for what `exportUnsaved` returns.
  */
-export async function mergeContent(store: AppStore, text: string, whole = true): Promise<string> {
+export async function mergeContent(
+  store: AppStore,
+  text: string,
+  whole = true,
+): Promise<ContentHashes> {
   const content = parseContent(text);
   const [tables, values] = content;
   // TinyBase replaces the whole store with content in its plain form, which is
@@ -126,7 +139,7 @@ export async function mergeContent(store: AppStore, text: string, whole = true):
   if (errors.length > 0) {
     throw errors[0];
   }
-  return `${tables[2]}:${values[2]}`;
+  return hashesOf(content);
 }
 
 /** Whether `saved` holds each value of `old`, or a newer one. Both are `[thing, time, hash]`. */

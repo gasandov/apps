@@ -236,7 +236,7 @@ export function installGlobals(globals: Readonly<Record<string, unknown>>): () =
 
 /** Waits until everything that can go on has done so. */
 export async function settle(): Promise<void> {
-  for (let turn = 0; turn < 60; turn++) {
+  for (let turn = 0; turn < 200; turn++) {
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
 }

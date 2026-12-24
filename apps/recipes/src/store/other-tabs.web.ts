@@ -1,5 +1,7 @@
+import { isUnsavedCopy } from './unsaved-copies.web';
+
 type TabEvents = Readonly<{
-  /** Another tab saved something, or this one is shown again and may have missed that. */
+  /** Another tab saved or left something, or this one is shown again and may have missed that. */
   onChange: () => void;
   /** The user leaves the page, which may never run again. Only what is done at once counts. */
   onLeave: () => void;
@@ -16,12 +18,21 @@ export function watchOtherTabs(channelName: string, { onChange, onLeave }: TabEv
   // Without it (old browsers), tabs still catch up when shown and before saving.
   const channel =
     typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(channelName);
-  channel?.addEventListener('message', () => {
+  function onNews() {
     // A hidden tab would read everything for nobody. It catches up when shown.
     if (document.visibilityState === 'visible') {
       onChange();
     }
-  });
+  }
+  channel?.addEventListener('message', onNews);
+
+  // Another tab's last changes can arrive after this one opened: closing takes a moment.
+  function onStorage({ key, newValue }: StorageEvent) {
+    if (newValue !== null && isUnsavedCopy(key)) {
+      onNews();
+    }
+  }
+  window.addEventListener('storage', onStorage);
 
   function onVisibilityChange() {
     if (document.visibilityState === 'visible') {
@@ -39,6 +50,7 @@ export function watchOtherTabs(channelName: string, { onChange, onLeave }: TabEv
       channel?.close();
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pagehide', onLeave);
+      window.removeEventListener('storage', onStorage);
     },
   };
 }

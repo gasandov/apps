@@ -432,6 +432,21 @@ describe('changes a closing tab had no time to save', () => {
     expect(titleOf(next, id)).toBe('Después');
   });
 
+  it('are taken at once if they arrive when the next tab is already open', async () => {
+    const closing = await startTab();
+    browser.indexedDb.stuckWrites = true;
+    const id = addRecipe(closing.store, pastaInput(), testDeps());
+    await closeWhileSaving(closing);
+    const [[key, text] = ['', '']] = [...browser.oldStorage];
+    browser.oldStorage.clear();
+    const next = await startTab();
+    expect(listRecipeIds(next.store)).toEqual([]);
+    browser.writeFromOtherTab(key, text);
+    await settle();
+    expect(listRecipeIds(next.store)).toEqual([id]);
+    expect(browser.oldStorage.size).toBe(0);
+  });
+
   it('are not written when everything is saved, or when they do not fit', async () => {
     const tab = await startTab();
     browser.leavePages();
