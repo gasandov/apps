@@ -31,10 +31,11 @@ export type GroceryEntry = Readonly<{
 /**
  * Units that add up together. Grams and kilograms add as grams, millilitres
  * and litres as millilitres; every other unit only adds to itself, so cups
- * and grams of the same ingredient stay on separate lines. `count` is an
- * amount with no unit ("2 huevos"); `none` is no amount at all ("al gusto").
+ * and grams of the same ingredient stay on separate lines. An amount with no
+ * unit ("2 huevos", from older recipes) counts as pieces; `none` is no amount
+ * at all ("al gusto").
  */
-type Measure = 'mass' | 'volume' | 'count' | 'none' | Exclude<UnitCode, 'g' | 'kg' | 'ml' | 'l'>;
+type Measure = 'mass' | 'volume' | 'none' | Exclude<UnitCode, 'g' | 'kg' | 'ml' | 'l'>;
 
 function measureOf(quantity: number | null, unit: UnitCode | null): Measure {
   if (quantity === null) {
@@ -48,7 +49,7 @@ function measureOf(quantity: number | null, unit: UnitCode | null): Measure {
     case 'l':
       return 'volume';
     case null:
-      return 'count';
+      return 'piece';
     default:
       return unit;
   }
@@ -65,7 +66,6 @@ function baseUnit(measure: Measure): UnitCode | null {
       return 'g';
     case 'volume':
       return 'ml';
-    case 'count':
     case 'none':
       return null;
     default:

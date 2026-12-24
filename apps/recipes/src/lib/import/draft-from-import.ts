@@ -1,6 +1,12 @@
 import type { RecipeImportDraft } from '@apps/shared';
 
-import { emptyIngredient, quantityText, type RecipeDraft, emptyDraft } from '../recipe-draft';
+import {
+  emptyDraft,
+  emptyIngredient,
+  formUnit,
+  quantityText,
+  type RecipeDraft,
+} from '../recipe-draft';
 
 function numberText(value: number | null): string {
   return value === null ? '' : String(value);
@@ -22,7 +28,7 @@ export function recipeDraftFromImport(draft: RecipeImportDraft, sourceUrl: strin
         ? draft.ingredients.map((line) => ({
             ...emptyIngredient,
             quantity: line.quantity === null ? '' : quantityText(line.quantity),
-            unit: line.unit,
+            unit: formUnit(line.quantity, line.unit),
             name: line.name,
             note: line.note,
           }))

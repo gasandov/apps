@@ -20,9 +20,11 @@ type SelectFieldProps<T> = Readonly<{
   label: string;
   /** Screen reader label when it must say more than `label` (e.g. which row). */
   accessibleLabel?: string;
-  /** Every choice, the "none" one included; the first shows if `value` matches none. */
+  /** Every choice, a "none" one included if there is one. */
   options: readonly SelectOption<T>[];
-  value: T;
+  /** A value that matches no option shows `placeholder`. */
+  value: T | null;
+  placeholder?: string;
   onChange: (value: T) => void;
   /** Layout classes for the field's wrapper, e.g. `flex-1`. */
   className?: string;
@@ -38,21 +40,19 @@ export function SelectField<T>({
   accessibleLabel = label,
   options,
   value,
+  placeholder = '',
   onChange,
   className,
 }: SelectFieldProps<T>) {
-  const selected = Math.max(
-    options.findIndex((option) => option.value === value),
-    0,
-  );
-  const selectedLabel = options[selected]?.label ?? '';
+  const selected = options.findIndex((option) => option.value === value);
+  const selectedLabel = options[selected]?.label ?? placeholder;
   return (
     <VStack space="xs" className={className}>
       <Text size="sm" bold>
         {label}
       </Text>
       <Select
-        selectedValue={String(selected)}
+        selectedValue={selected === -1 ? '' : String(selected)}
         onValueChange={(position) => {
           const option = options[Number(position)];
           if (option !== undefined) {

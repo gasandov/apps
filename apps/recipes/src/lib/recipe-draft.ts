@@ -87,6 +87,14 @@ export function quantityText(quantity: number): string {
   return parseQuantity(formatted) === quantity ? formatted : String(quantity);
 }
 
+/**
+ * The unit the form shows for a saved or imported line. An amount without a
+ * unit ("2 huevos") is counted in pieces; no amount and no unit stays unchosen.
+ */
+export function formUnit(quantity: number | null, unit: UnitCode | null): UnitCode | null {
+  return unit ?? (quantity === null ? null : 'piece');
+}
+
 /** Reads a whole number of zero or more ("4", not "8/2" or "4.0"). */
 function parseWholeNumber(text: string): number | null {
   const value = text.trim();
@@ -114,7 +122,7 @@ export function draftFromRecipe(recipe: Recipe): RecipeDraft {
       recipe.ingredients.length > 0
         ? recipe.ingredients.map((line) => ({
             quantity: line.quantity === null ? '' : quantityText(line.quantity),
-            unit: line.unit,
+            unit: formUnit(line.quantity, line.unit),
             name: line.ingredientName,
             note: line.note,
             toTaste: !line.scalable && line.quantity === null,
@@ -164,6 +172,9 @@ function parseIngredient(row: IngredientDraft): IngredientLine | string {
       note: row.note.trim(),
       scalable: false,
     };
+  }
+  if (row.unit === null) {
+    return es.recipeForm.errors.ingredientUnit;
   }
   const quantity = parseQuantity(row.quantity);
   if (quantity === null) {

@@ -27,10 +27,10 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 
 | Screen | Main actions |
 |---|---|
-| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters (Favoritas chip; Tipo de platillo, Tipo de cocina and Tiempo dropdowns and Ingrediente under «Filtros»), favorite heart on each card, add button |
-| **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, source link, favorite, edit, delete, add to menu |
-| **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (quantity, unit from a dropdown, name, note), steps, photo, source link. Each ingredient and step closes to one line; filled ones start closed |
-| **Favoritas** | Favorite recipes: a «Favoritas» filter chip on Recetas, combinable with the other filters (owner, 2026-12-19) |
+| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters, always shown (Tipo de platillo, Tipo de cocina and Tiempo dropdowns, Ingrediente, Favoritas, «Quitar filtros»), favorite heart on each card, add button |
+| **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, source link under the description, whole photo (never cropped), favorite, edit, delete, add to menu |
+| **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (name; unit or «Al gusto» from a dropdown; quantity once a unit is chosen; note), steps, photo, source link below the description. Ingredients sit two per row on wide screens. Each ingredient and step closes to one line; filled ones start closed |
+| **Favoritas** | Favorite recipes: a «Favoritas» toggle among the Recetas filters, combinable with the other filters (owner, 2026-12-19) |
 | **Menú semanal** | Week view by day; **comida** is the default meal, desayuno and cena can be turned on; add dish with servings and course (plato fuerte, guarnición, postre, …); "Generar con CHEF" |
 | **Lista de compras** | Ingredients for the week, grouped by store section, with totals; tick off; add extra items |
 | **CHEF** | Chat with CHEF; generate a week with preferences (cuisines, days, servings, restrictions) |
@@ -53,7 +53,7 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 
 ## Rules and edge cases
 - **Scaling:** factor = chosen servings ÷ base servings (e.g. 500 g pasta makes 4; 8 servings → 1 kg). Non-scalable lines ("sal al gusto") are shown unchanged. Results are rounded to sensible steps per unit (e.g. grams to 5 g, eggs and pieces to whole or half units).
-- **Units:** convert within a family (g↔kg, ml↔l) and show the most readable one. Grocery totals add only compatible units; incompatible ones are listed separately.
+- **Units:** convert within a family (g↔kg, ml↔l) and show the most readable one. An amount with no unit counts as pieces (the form has no «Sin unidad»; owner, 2026-12-23). Grocery totals add only compatible units; incompatible ones are listed separately.
 - **Dishes over several days (owner, 2026-12-19):** a dish is cooked once and eaten on `days` days in a row (not past Sunday). The grocery list buys the recipe scaled to servings × days, once. "Ver receta" opens it scaled the same way.
 - **Grocery list:** regenerated when the menu changes; ticked items and extras are kept. A ticked item whose total grows comes back unticked with the new total, so the difference gets bought; a total that stays the same or shrinks stays ticked (owner, 2026-12-19). The same ingredient merges ignoring case, accents and plurals ("chiles poblanos" with "chile poblano"). "Al gusto" ingredients are listed once without an amount, unless another dish gives them one. Tazas, cucharadas and pieces only add to the same unit; they are not converted to grams or millilitres.
 - **Store sections:** Frutas y verduras, Carnes y pescados, Lácteos y huevo, Panadería y tortillas, Abarrotes, Especias y condimentos, Congelados, Bebidas, Otros. A built-in list of common Mexican ingredients picks the section (whole name first, then its first word: "caldo de pollo" → Abarrotes); unknown ingredients go to Otros. A section the user picks for an ingredient is remembered and wins (owner, 2026-12-19).

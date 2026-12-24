@@ -30,6 +30,14 @@ function summary(entries: readonly GroceryEntry[]): string[] {
 }
 
 describe('buildGroceryList', () => {
+  it('adds amounts with no unit to pieces', () => {
+    const list = buildGroceryList([
+      dish(4, 4, [line(2, null, 'huevos')]),
+      dish(4, 4, [line(3, 'piece', 'huevo')]),
+    ]);
+    expect(summary(list)).toEqual(['huevo 5 piece']);
+  });
+
   it('is empty for a week with no dishes', () => {
     expect(buildGroceryList([])).toEqual([]);
   });
@@ -60,7 +68,7 @@ describe('buildGroceryList', () => {
       ]),
       dish(4, 4, [line(2, null, 'huevo'), line(1, 'piece', 'jitomate'), line(1, 'piece', 'limón')]),
     ]);
-    expect(summary(list)).toEqual(['jitomate 5 piece', 'limón 3 piece', 'huevo 5']);
+    expect(summary(list)).toEqual(['jitomate 5 piece', 'limón 3 piece', 'huevo 5 piece']);
   });
 
   it('merges plurals of several words, and plurals with no singular in the week', () => {
@@ -116,7 +124,7 @@ describe('buildGroceryList', () => {
       dish(4, 3, [line(1, 'cup', 'leche')]),
       dish(4, 3, [line(1, 'cup', 'leche')]),
     ]);
-    expect(summary(list)).toEqual(['huevo 1', 'leche 1.5 cup', 'mantequilla 100 g']);
+    expect(summary(list)).toEqual(['huevo 1 piece', 'leche 1.5 cup', 'mantequilla 100 g']);
   });
 
   it('keeps the amount of lines that do not scale, once per dish', () => {
@@ -124,7 +132,7 @@ describe('buildGroceryList', () => {
       dish(4, 8, [line(2, null, 'hoja de laurel', false)]),
       dish(4, 2, [line(1, null, 'hoja de laurel', false)]),
     ]);
-    expect(summary(list)).toEqual(['hoja de laurel 3']);
+    expect(summary(list)).toEqual(['hoja de laurel 3 piece']);
   });
 
   it('lists "al gusto" ingredients once, without an amount', () => {

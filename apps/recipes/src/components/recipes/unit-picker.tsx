@@ -2,27 +2,32 @@ import { SelectField } from '@/components/select-field';
 import { es } from '@/i18n/es';
 import { UNIT_CODES, type UnitCode } from '@apps/shared';
 
+/** What the dropdown holds: a unit, or "Al gusto" (no amount). */
+export type UnitChoice = UnitCode | 'toTaste';
+
 type UnitPickerProps = Readonly<{
-  value: UnitCode | null;
+  /** Null until the user chooses. */
+  value: UnitChoice | null;
   /** The typed quantity, to show singular labels for 1 or less ("taza", not "tazas"). */
   quantity: number | null;
   /** Screen reader label that says which ingredient it is for. */
   label: string;
-  onChange: (unit: UnitCode | null) => void;
+  onChange: (choice: UnitChoice) => void;
 }>;
 
-const OPTIONS: readonly (UnitCode | null)[] = [null, ...UNIT_CODES];
+const OPTIONS: readonly UnitChoice[] = ['toTaste', ...UNIT_CODES];
 
-/** A dropdown with the units (decision 0012 codes), with "Sin unidad" first. */
+/** A dropdown with "Al gusto" and the units (decision 0012 codes). */
 export function UnitPicker({ value, quantity, label, onChange }: UnitPickerProps) {
   const form = quantity !== null && quantity > 0 && quantity <= 1 ? 'one' : 'other';
   return (
-    <SelectField
+    <SelectField<UnitChoice>
       label={es.recipeForm.unit}
       accessibleLabel={label}
+      placeholder={es.recipeForm.chooseUnit}
       options={OPTIONS.map((unit) => ({
         value: unit,
-        label: unit === null ? es.recipeForm.noUnit : es.units[unit][form],
+        label: unit === 'toTaste' ? es.recipeForm.toTaste : es.units[unit][form],
       }))}
       value={value}
       onChange={onChange}

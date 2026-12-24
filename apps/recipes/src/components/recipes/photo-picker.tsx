@@ -69,7 +69,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
       </Heading>
       {hasPhoto ? (
         <View className="md:mx-4 md:max-w-52 md:overflow-hidden md:rounded-lg">
-          <RecipePhoto uri={uri} label={form.photoPreview} />
+          <RecipePhoto uri={uri} label={form.photoPreview} className="aspect-[4/3]" />
         </View>
       ) : (
         <View className="mx-4 aspect-[4/3] items-center md:max-w-52 justify-center rounded-lg border border-dashed border-border bg-muted">

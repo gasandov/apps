@@ -9,17 +9,19 @@ type FavoriteButtonProps = Readonly<{
   recipeId: string;
   /** Names the recipe in the label, where several recipes are on screen. */
   title?: string;
+  /** No background or border, to sit on top of a photo. */
+  plain?: boolean;
 }>;
 
-/** Round heart button that marks or unmarks a recipe as favorite; its label says what a tap will do. */
-export function FavoriteButton({ recipeId, title }: FavoriteButtonProps) {
+/** Heart button that marks or unmarks a recipe as favorite; its label says what a tap will do. */
+export function FavoriteButton({ recipeId, title, plain = false }: FavoriteButtonProps) {
   const store = useAppStore();
   const favorite = useHasRow('favorites', recipeId);
   const action = favorite ? es.favorites.remove : es.favorites.add;
   return (
     <Button
-      variant="outline"
-      className="h-11 w-11 rounded-full bg-card p-0"
+      variant={plain ? 'ghost' : 'outline'}
+      className={`h-11 w-11 rounded-full p-0 ${plain ? 'bg-transparent' : 'bg-card'}`}
       accessibilityLabel={title === undefined ? action : es.favorites.ofRecipe(action, title)}
       onPress={() => toggleFavorite(store, recipeId)}
     >
