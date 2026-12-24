@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { RecipeForm } from '@/components/recipes/recipe-form';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
@@ -22,7 +23,9 @@ export default function EditRecipeScreen() {
 
   if (saved === undefined) {
     return (
-      <VStack className="flex-1 bg-background p-6">
+      <VStack
+        className={`mx-auto w-full flex-1 bg-background pt-4 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
+      >
         <Text>{es.recipeDetail.notFound}</Text>
       </VStack>
     );

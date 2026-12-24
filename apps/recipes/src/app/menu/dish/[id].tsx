@@ -5,7 +5,7 @@ import { ScrollView } from 'react-native';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DishForm } from '@/components/menu/dish-form';
 import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -41,7 +41,10 @@ export default function DishScreen() {
 
   if (shown === undefined) {
     return (
-      <VStack space="md" className="flex-1 bg-background p-6">
+      <VStack
+        space="md"
+        className={`mx-auto w-full flex-1 bg-background pt-4 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
+      >
         <Stack.Screen options={{ title: es.dishForm.editTitle }} />
         <Text>{es.dishForm.notFound}</Text>
         <Button className="min-h-11 self-end" onPress={goBack}>
@@ -97,7 +100,7 @@ function DishEditor({ dish, weekStart, onSave, onRemove }: DishEditorProps) {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-6 p-6`}
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-6 pb-6 pt-4`}
     >
       <Stack.Screen options={{ title: strings.editTitle }} />
       <HStack space="md" className="items-center">

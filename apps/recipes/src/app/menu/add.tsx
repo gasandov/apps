@@ -5,7 +5,7 @@ import { ScrollView } from 'react-native';
 import { DishForm } from '@/components/menu/dish-form';
 import { RecipePicker } from '@/components/menu/recipe-picker';
 import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -72,7 +72,7 @@ export default function AddDishScreen() {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center gap-6 p-6`}
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-6 pb-6 pt-4`}
     >
       <Stack.Screen options={{ title: strings.addTitle }} />
       <HStack space="md" className="items-center">

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { CollapsibleRow } from '@/components/recipes/collapsible-row';
 import { FieldError, FormField } from '@/components/recipes/form-field';
 import { IngredientRow } from '@/components/recipes/ingredient-row';
@@ -150,7 +150,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
       <ScrollView
         ref={scrollView}
         className="flex-1"
-        contentContainerClassName={`mx-auto w-full ${PAGE_WIDTH_CLASS} gap-4 p-4`}
+        contentContainerClassName={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} gap-4 py-4`}
         keyboardShouldPersistTaps="handled"
       >
         {review ? (
@@ -322,7 +322,10 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel }: RecipeFor
       </ScrollView>
       {/* Fixed, so saving is always one tap away however long the recipe is. */}
       <VStack className="border-t border-border bg-card">
-        <VStack space="sm" className={`w-full self-center px-4 py-3 ${PAGE_WIDTH_CLASS}`}>
+        <VStack
+          space="sm"
+          className={`w-full self-center py-3 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
+        >
           <FieldError message={showErrors ? form.fixErrors : photoError} />
           <HStack space="md">
             <Button variant="outline" className="min-h-12" isDisabled={saving} onPress={cancel}>

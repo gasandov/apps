@@ -3,7 +3,12 @@ import { useMemo, useState } from 'react';
 import { FlatList, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { Icon } from '@/components/icon';
-import { PAGE_WIDTH_CLASS, pageWidth } from '@/components/page-width';
+import {
+  GRID_PADDING_CLASS,
+  PAGE_PADDING_CLASS,
+  PAGE_WIDTH_CLASS,
+  pageWidth,
+} from '@/components/page-width';
 import { RecipeCard } from '@/components/recipes/recipe-card';
 import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
 import { SafeAreaView } from '@/components/safe-area-view';
@@ -132,7 +137,7 @@ export default function RecipesScreen() {
         keyExtractor={(recipe) => recipe.id}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={header}
-        contentContainerClassName={`w-full self-center px-4 pb-28 ${PAGE_WIDTH_CLASS}`}
+        contentContainerClassName={`w-full self-center ${GRID_PADDING_CLASS} pb-28 ${PAGE_WIDTH_CLASS}`}
         renderItem={({ item }) => {
           const row = recipes[item.id];
           return (
@@ -151,12 +156,12 @@ export default function RecipesScreen() {
         }}
       />
       {/* Floating so it stays within thumb reach however far the list is scrolled. */}
-      {/* Centered like the grid, with the grid's side padding (list px-4 + header px-1.5),
-          so the button lines up with the search bar's right edge at any width. */}
+      {/* Centered like the grid, with the page's side padding, so the button lines up
+          with the search bar's right edge at any width. */}
       <View pointerEvents="box-none" className="absolute inset-x-0 bottom-4 items-center">
         <View
           pointerEvents="box-none"
-          className={`w-full flex-row items-center justify-end gap-3 px-[22px] ${PAGE_WIDTH_CLASS}`}
+          className={`w-full flex-row items-center justify-end gap-3 ${PAGE_PADDING_CLASS} ${PAGE_WIDTH_CLASS}`}
         >
           <Link href="/recipes/new" asChild>
             <Button

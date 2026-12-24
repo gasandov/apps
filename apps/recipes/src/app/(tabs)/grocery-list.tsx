@@ -6,7 +6,7 @@ import { AddExtraForm } from '@/components/grocery-list/add-extra-form';
 import { GroceryRow } from '@/components/grocery-list/grocery-row';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
 import { SafeAreaView } from '@/components/safe-area-view';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -78,7 +78,7 @@ export default function GroceryListScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView
-        contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} self-center px-6 pb-8 pt-6`}
+        contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center pb-8 pt-6`}
         keyboardShouldPersistTaps="handled"
       >
         <VStack space="lg">

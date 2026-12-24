@@ -10,10 +10,12 @@ import { MAX_MESSAGE_LENGTH } from '@/lib/chef/chat-history';
 type MessageBoxProps = Readonly<{
   disabled: boolean;
   onSend: (text: string) => void;
+  /** Side padding, to line up with the page or sheet around it. */
+  className: string;
 }>;
 
 /** The text field and send button at the bottom of the chat. */
-export function MessageBox({ disabled, onSend }: MessageBoxProps) {
+export function MessageBox({ disabled, onSend, className }: MessageBoxProps) {
   const [text, setText] = useState('');
   const canSend = !disabled && text.trim() !== '';
 
@@ -24,7 +26,10 @@ export function MessageBox({ disabled, onSend }: MessageBoxProps) {
   }
 
   return (
-    <HStack space="sm" className="items-center border-t border-border bg-background p-3">
+    <HStack
+      space="sm"
+      className={`items-center border-t border-border bg-background py-3 ${className}`}
+    >
       <Input className="min-h-11 flex-1">
         <InputField
           value={text}

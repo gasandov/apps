@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon } from '@/components/icon';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -26,7 +26,7 @@ export function ScreenHeader({ options }: Readonly<NativeStackHeaderProps>) {
     <View className="bg-background" style={{ paddingTop: top }}>
       <HStack
         space="md"
-        className={`min-h-16 w-full items-center self-center px-4 ${PAGE_WIDTH_CLASS}`}
+        className={`w-full items-center self-center pb-2.5 pt-6 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
       >
         <Button
           variant="outline"
