@@ -22,7 +22,7 @@ export const CLOSE = {
   too_many: 4004,
   /** The room could not check who has access, or whether it may write. Try again. */
   unchecked: 4005,
-  /** One message was too long. Send the changes in smaller parts. */
+  /** One message was too long, or had too many cells. Send the changes in smaller parts. */
   message_too_large: 4006,
   /** A value that TinyBase could not load again. Its own client never sends one. */
   invalid: 4007,

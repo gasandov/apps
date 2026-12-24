@@ -31,7 +31,7 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - About 1,100 full recipes per space.
 - 10 open connections and 200 connection tickets a day per device.
 
-**Proposed, not approved yet:** 60,000 written rows a day for all spaces together, out of the 100,000 that the free plan shares with CHEF and imports.
+**Proposed, not approved yet:** 60,000 written rows a day for all spaces together, out of the 100,000 that the free plan shares with CHEF and imports. It protects those, not sync itself: thirty spaces that write all they may use it up, and then no space can save until 00:00 UTC.
 
 ## Consequences
 - Sync no longer requires an account, and the sync code can ship before any Google setup.

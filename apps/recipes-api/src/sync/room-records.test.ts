@@ -9,6 +9,7 @@ import {
   DAILY_ROWS,
   isReadable,
   MAX_MESSAGE,
+  MAX_NESTED,
   MAX_RECORD,
   MAX_ROOM,
   MAX_BUCKET,
@@ -309,6 +310,13 @@ describe('room limits', () => {
     expect(isReadable(`\n[${'x'.repeat(MAX_MESSAGE - 2)}`)).toBe(true);
     expect(isReadable(`\n[${'x'.repeat(MAX_MESSAGE - 1)}`)).toBe(false);
     expect(isReadable('\nmessage\n0\n2\n["id",1')).toBe(false);
+  });
+
+  it('refuses a message of too many small parts, but not the densest a device can send', () => {
+    const cells = (one: string) => `\n["id",3,{${one.repeat((MAX_MESSAGE - 100) / one.length)}}]`;
+    expect(isReadable(cells('"a":[1,"P9dl0np---0uDPkG"],'))).toBe(true);
+    expect(isReadable(cells('"a":[],'))).toBe(false);
+    expect(isReadable(`\n[${'{},'.repeat(MAX_NESTED)}`)).toBe(false);
   });
 
   it('stops when there are no rows left, counting those written before a restart', async () => {

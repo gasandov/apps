@@ -12,8 +12,9 @@ export const DAILY_ROWS = 2_000;
 /**
  * Sizes are estimates of the memory a room needs, from measurements: many small cells cost far more
  * than their text, and text is copied when a new device downloads everything. A room at the limit
- * holds about 1,100 full recipes (12 ingredients and 8 steps) and works within 104 of its 128 MB.
- * It also stays below the 16 MB that TinyBase's client accepts when it downloads everything.
+ * holds about 1,100 full recipes (12 ingredients and 8 steps) and works within 104 of its 128 MB, or
+ * within 120 if any text has an emoji or the like: those make the whole download take double. With
+ * 900 recipes, both fit in 104. It also stays below the 16 MB that TinyBase's client accepts.
  */
 const CELL_WEIGHT = 200;
 const RECORD_WEIGHT = 450;
@@ -32,6 +33,12 @@ export const MAX_RECORD = 500_000;
  * read it, so a device with more to send must do it in parts.
  */
 export const MAX_MESSAGE = 2_000_000;
+/**
+ * Objects and arrays in one message. A long message of nothing but `{}` needs far more memory than
+ * any real one, enough to stop the room. Real ones have a time of 16 characters in each cell, so
+ * even the longest stays well below this.
+ */
+export const MAX_NESTED = 100_000;
 /** Extra room for deletions and edits of what is already there, so a full space can be tidied up. */
 const TIDY_MARGIN = 1.05;
 
@@ -54,7 +61,21 @@ export class RoomLimitError extends Error {
  * message has a JSON array after its first line, which says who it is for.
  */
 export function isReadable(message: string): boolean {
-  return message.length <= MAX_MESSAGE && message[message.indexOf('\n') + 1] === '[';
+  return (
+    message.length <= MAX_MESSAGE &&
+    message[message.indexOf('\n') + 1] === '[' &&
+    countNested(message) <= MAX_NESTED
+  );
+}
+
+/** Counts opening brackets, also those inside text: close enough, and nothing is parsed yet. */
+function countNested(message: string): number {
+  let count = 0;
+  for (const bracket of ['[', '{']) {
+    for (let at = message.indexOf(bracket); at !== -1; at = message.indexOf(bracket, at + 1))
+      count++;
+  }
+  return count;
 }
 
 const encoder = new TextEncoder();
