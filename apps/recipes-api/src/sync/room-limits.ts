@@ -12,14 +12,14 @@ export const DAILY_ROWS = 2_000;
 /**
  * Sizes are estimates of the memory a room needs, from measurements: many small cells cost far more
  * than their text, and text is copied when a new device downloads everything. A room at the limit
- * holds about 1,100 full recipes (12 ingredients and 8 steps) and works within 104 of its 128 MB, or
- * within 120 if any text has an emoji or the like: those make the whole download take double. With
- * 900 recipes, both fit in 104. It also stays below the 16 MB that TinyBase's client accepts.
+ * holds about 900 full recipes (12 ingredients and 8 steps) and works within 104 of its 128 MB, even
+ * if a text has an emoji or the like, which makes the whole download take double. It also stays below
+ * the 16 MB that TinyBase's client accepts.
  */
 const CELL_WEIGHT = 200;
 const RECORD_WEIGHT = 450;
 const TEXT_WEIGHT = 4;
-export const MAX_ROOM = 60_000_000;
+export const MAX_ROOM = 49_500_000;
 /** Records spread evenly, so only a hostile client gets here. */
 export const MAX_BUCKET = 6_000_000;
 /**

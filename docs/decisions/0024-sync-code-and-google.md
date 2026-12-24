@@ -28,7 +28,7 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 **Limits**, approved by the owner on 2026-12-24 (how they work: [hosting.md](../hosting.md#sync-rooms-durable-objects)):
 
 - 2,000 written rows a day per space.
-- About 1,100 full recipes per space.
+- About 900 full recipes per space, so that it fits in a room's memory with room to spare. Raise it only after measuring on Cloudflare.
 - 10 open connections and 200 connection tickets a day per device.
 - 60,000 written rows a day for all spaces together, out of the 100,000 that the free plan shares with CHEF and imports. It protects those, not sync itself: thirty spaces that write all they may use it up, and then no space can save until 00:00 UTC.
 
