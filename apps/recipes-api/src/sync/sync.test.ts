@@ -3,19 +3,22 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceCounter } from '../guard/device-counter';
 import { isRecord } from '../guard/parse';
 import {
+  accessFor,
   admit,
-  CLOSE_REVOKED,
+  CLOSE,
+  cutOffExtra,
   cutOffRevoked,
+  MAX_CONNECTIONS,
   isLive,
   SYNC_DEVICE_HEADER,
   type SpaceRooms,
 } from './connections';
-import type { Database } from './database';
+import type { Database, Statement } from './database';
 import { ipCounterName } from './guard';
 import { createSyncRoutes, type SyncBindings } from './routes';
 import { formatCode, hashSecret, newCode, newToken, parseCode, tokenFromHeader } from './secrets';
 import { createTestDatabase } from './test-database';
-import { TICKET_TTL_MS } from './tickets';
+import { DAILY_TICKETS, TICKET_TTL_MS } from './tickets';
 
 const DEVICE = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
 
@@ -35,7 +38,7 @@ interface Connection {
 function createTestRooms(db: Database) {
   const sockets = new Map<unknown, RoomSocket[]>();
   const connections: Connection[] = [];
-  const hooks = { beforeAccept: async () => {}, failCloses: 0 };
+  const hooks = { beforeAccept: async () => {}, failCloses: 0, hangCloses: false };
   const rooms: SpaceRooms = {
     idFromName: (name) => name,
     get: (id) => {
@@ -44,7 +47,8 @@ function createTestRooms(db: Database) {
       return {
         fetch: async (request) => {
           await hooks.beforeAccept();
-          let attachment: unknown;
+          const syncDevice = request.headers.get(SYNC_DEVICE_HEADER) ?? '';
+          let attachment: unknown = accessFor(syncDevice, 'client');
           let closed: number | undefined;
           const socket: RoomSocket = {
             readyState: 1,
@@ -55,11 +59,11 @@ function createTestRooms(db: Database) {
           inRoom.push(socket);
           const spaceId = new URL(request.url).pathname.slice(1);
           connections.push({ spaceId: String(id), closedWith: () => closed });
-          const syncDevice = request.headers.get(SYNC_DEVICE_HEADER) ?? '';
-          const admitted = await admit(db, { syncDevice, spaceId }, socket, [...inRoom]);
+          const admitted = await admit(db, spaceId, socket, [...inRoom]);
           return new Response(null, { status: admitted ? 200 : 401 });
         },
         closeRevoked: async (spaceId) => {
+          if (hooks.hangCloses) await new Promise(() => {});
           if (hooks.failCloses-- > 0) throw new Error('Room unavailable');
           await cutOffRevoked(db, spaceId, [...inRoom]);
         },
@@ -336,6 +340,22 @@ describe('sync tickets', () => {
     expect((await api.connect(other)).status).toBe(200);
   });
 
+  it('limits the tickets of a device each day, without writing anything once it is over', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 24, 23) });
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    for (let i = 0; i < DAILY_TICKETS; i++) await api.ticket(first.token);
+    const before = api.rows('SELECT * FROM sync_tickets');
+    const refused = await api.askTicket(first.token);
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: 'daily_limit' });
+    expect(api.rows('SELECT * FROM sync_tickets')).toEqual(before);
+    expect((await api.askTicket(second.token)).status).toBe(201);
+    vi.advanceTimersByTime(60 * 60_000);
+    expect((await api.askTicket(first.token)).status).toBe(201);
+  });
+
   it('stores only the hash of a ticket', async () => {
     const api = setup();
     const { token } = await secrets(await api.create());
@@ -366,6 +386,7 @@ describe('sync tickets', () => {
     for (const ticket of [beforeRejoin, beforeReplace, beforeLeave]) {
       expect((await api.connect(ticket)).status).toBe(401);
     }
+    // The entries went with the devices.
     expect(api.rows('SELECT * FROM sync_tickets')).toHaveLength(0);
     expect(api.connections).toHaveLength(0);
   });
@@ -388,11 +409,11 @@ describe('isLive', () => {
   });
 
   it('is true only for an open connection that was not cut off', () => {
-    expect(isLive(socket(1, { syncDevice: 'a' }))).toBe(true);
+    expect(isLive(socket(1, accessFor('a', 'client')))).toBe(true);
     expect(isLive(socket(1, null))).toBe(true);
     expect(isLive(socket(1, { cutOff: true }))).toBe(false);
-    expect(isLive(socket(2, { syncDevice: 'a' }))).toBe(false);
-    expect(isLive(socket(3, { syncDevice: 'a' }))).toBe(false);
+    expect(isLive(socket(2, accessFor('a', 'client')))).toBe(false);
+    expect(isLive(socket(3, accessFor('a', 'client')))).toBe(false);
   });
 });
 
@@ -418,8 +439,8 @@ describe('open connections', () => {
     const { api, second, sockets } = await threeDevices();
     const secondTab = await api.online(second.token);
     await api.disconnect(second.token);
-    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
-    expect(secondTab.closedWith()).toBe(CLOSE_REVOKED);
+    expect(sockets.second.closedWith()).toBe(CLOSE.revoked);
+    expect(secondTab.closedWith()).toBe(CLOSE.revoked);
     expect(sockets.first.closedWith()).toBeUndefined();
     expect(sockets.stranger.closedWith()).toBeUndefined();
   });
@@ -427,7 +448,7 @@ describe('open connections', () => {
   it('closes every device but the caller when the code is replaced', async () => {
     const { api, first, sockets } = await threeDevices();
     await api.replace(first.token);
-    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
+    expect(sockets.second.closedWith()).toBe(CLOSE.revoked);
     expect(sockets.first.closedWith()).toBeUndefined();
     expect(sockets.stranger.closedWith()).toBeUndefined();
   });
@@ -435,7 +456,7 @@ describe('open connections', () => {
   it('closes the old connection of a device that joins again', async () => {
     const { api, first, sockets } = await threeDevices();
     const again = await secrets(await api.join(first.code, deviceId(2)));
-    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
+    expect(sockets.second.closedWith()).toBe(CLOSE.revoked);
     expect(sockets.first.closedWith()).toBeUndefined();
     expect(sockets.stranger.closedWith()).toBeUndefined();
     expect((await api.online(again.token)).closedWith()).toBeUndefined();
@@ -448,14 +469,72 @@ describe('open connections', () => {
       await api.disconnect(second.token);
     };
     expect((await api.connect(ticket)).status).toBe(401);
-    expect(api.connections.at(-1)?.closedWith()).toBe(CLOSE_REVOKED);
+    expect(api.connections.at(-1)?.closedWith()).toBe(CLOSE.revoked);
+  });
+
+  it('replies with the new code or token even if the room never answers', async () => {
+    const { api, first } = await threeDevices();
+    api.hooks.hangCloses = true;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const afterTwoSeconds = async (reply: Response | Promise<Response>) => {
+      await vi.waitFor(() => expect(vi.getTimerCount()).toBe(1));
+      await vi.advanceTimersByTimeAsync(2_000);
+      return secrets(await reply);
+    };
+    const joined = await afterTwoSeconds(api.join(first.code, deviceId(2)));
+    const replaced = await afterTwoSeconds(api.replace(first.token));
+    vi.useRealTimers();
+    log.mockRestore();
+    expect(joined.token).toMatch(/^[0-9a-f]{64}$/);
+    expect(parseCode(replaced.code)).toBeDefined();
+  });
+
+  it('refuses a connection if the database does not answer in time', async () => {
+    const closed: number[] = [];
+    let attachment: unknown = accessFor('device', 'client');
+    const socket: RoomSocket = {
+      readyState: 1,
+      serializeAttachment: (value) => (attachment = value),
+      deserializeAttachment: () => attachment,
+      close: (code) => closed.push(code),
+    };
+    const never: Statement = { bind: () => never, all: () => new Promise(() => {}) };
+    const db: Database = { prepare: () => never, batch: () => new Promise(() => {}) };
+    vi.useFakeTimers();
+    const refused = expect(admit(db, 'space', socket, [socket])).rejects.toThrow('longer');
+    await vi.advanceTimersByTimeAsync(5_000);
+    await refused;
+    vi.useRealTimers();
+    expect(closed).toEqual([CLOSE.unchecked]);
+    expect(isLive(socket)).toBe(false);
+  });
+
+  it('closes the oldest connections of a device that has too many', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const closed: string[] = [];
+    const connect = (device: string, name: string): RoomSocket => {
+      vi.advanceTimersByTime(1);
+      let attachment: unknown = accessFor(device, name);
+      return {
+        readyState: 1,
+        serializeAttachment: (value) => (attachment = value),
+        deserializeAttachment: () => attachment,
+        close: (code) => closed.push(`${name} ${code}`),
+      };
+    };
+    const other = connect('b', 'other');
+    const own = Array.from({ length: MAX_CONNECTIONS + 1 }, (_, i) => connect('a', `tab ${i}`));
+    vi.useRealTimers();
+    cutOffExtra('a', [other, ...own].reverse());
+    expect(closed).toEqual([`tab 0 ${CLOSE.too_many}`]);
   });
 
   it('tries again if the room fails, and catches up on the next connection', async () => {
     const { api, first, second, sockets } = await threeDevices();
     api.hooks.failCloses = 1;
     await api.disconnect(second.token);
-    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
+    expect(sockets.second.closedWith()).toBe(CLOSE.revoked);
 
     const third = await secrets(await api.join(first.code, deviceId(4)));
     const missed = await api.online(third.token);
@@ -466,7 +545,7 @@ describe('open connections', () => {
     log.mockRestore();
     expect(missed.closedWith()).toBeUndefined();
     await api.online(first.token);
-    expect(missed.closedWith()).toBe(CLOSE_REVOKED);
+    expect(missed.closedWith()).toBe(CLOSE.revoked);
   });
 });
 

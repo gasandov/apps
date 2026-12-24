@@ -10,7 +10,10 @@ declare module 'cloudflare:workers' {
 
   export interface RoomStorage {
     readonly sql: {
-      exec(query: string, ...values: (string | number)[]): { toArray(): Record<string, unknown>[] };
+      exec(
+        query: string,
+        ...values: (string | number)[]
+      ): Iterable<Record<string, unknown>> & { toArray(): Record<string, unknown>[] };
     };
     /** Runs `action` in one transaction: if it throws, nothing it wrote is kept. */
     transactionSync<T>(action: () => T): T;

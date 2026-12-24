@@ -8,26 +8,32 @@ import { syncGuard, type SyncLimitBindings } from './guard';
 import { formatCode, parseCode, tokenFromHeader } from './secrets';
 import { createSpace, disconnectDevice, joinSpace, replaceCode } from './spaces';
 import { issueTicket, redeemTicket } from './tickets';
+import { within } from './time-limit';
 
 export interface SyncBindings extends GuardBindings, SyncLimitBindings {
   readonly DB: Database;
   readonly SYNC_SPACE: SpaceRooms;
 }
 
+/** How long a reply waits for connections to close. */
+const CLOSING_MS = 2_000;
+
 /**
- * Waits for a change that may remove devices, then closes their open connections. `waitUntil`
- * lets it finish if the caller hangs up halfway, which would leave a removed device connected.
+ * Waits for a change that may remove devices, then closes their open connections. The caller waits
+ * only a moment for that: the change is done, and the reply may hold a code that is shown once.
+ * `waitUntil` lets it finish after the reply, or if the caller hangs up halfway.
  */
-function thenCloseRevoked<T extends { spaceId: string }>(
+async function thenCloseRevoked<T extends { spaceId: string }>(
   { env, executionCtx }: Pick<Context<{ Bindings: SyncBindings }>, 'env' | 'executionCtx'>,
   change: Promise<T | undefined>,
 ): Promise<T | undefined> {
-  const work = change.then(async (result) => {
+  const closing = change.then(async (result) => {
     if (result) await closeRevoked(env.SYNC_SPACE, result.spaceId);
-    return result;
   });
-  executionCtx.waitUntil(work);
-  return work;
+  executionCtx.waitUntil(closing);
+  const result = await change;
+  await within(CLOSING_MS, closing).catch(() => console.warn('Still closing revoked connections'));
+  return result;
 }
 
 /** Reads the code from the body. It runs before the guard, so a typo doesn't use up an attempt. */
@@ -80,8 +86,11 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
   // is exchanged for a ticket first.
   routes.post('/ticket', async (c) => {
     const token = tokenFromHeader(c.req.header('Authorization'));
-    const ticket = token && (await issueTicket(c.env.DB, token));
-    return ticket ? c.json({ ticket }, 201) : c.json({ error: 'invalid_token' }, 401);
+    const issued = token
+      ? await issueTicket(c.env.DB, token)
+      : ({ error: 'invalid_token' } as const);
+    if ('ticket' in issued) return c.json(issued, 201);
+    return c.json(issued, issued.error === 'daily_limit' ? 429 : 401);
   });
 
   // The ticket alone decides the room: nothing else in the request is looked at.

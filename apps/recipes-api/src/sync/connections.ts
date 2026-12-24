@@ -2,12 +2,26 @@ import type { RoomSocket } from 'cloudflare:workers';
 import { isRecord } from '../guard/parse';
 import type { Database } from './database';
 import type { TicketOwner } from './tickets';
+import { within } from './time-limit';
 
 /** Set by the Worker after it checked the ticket: the `sync_devices` entry behind a connection. */
 export const SYNC_DEVICE_HEADER = 'X-Sync-Device';
 
-/** Close code for "this device no longer has access". */
-export const CLOSE_REVOKED = 4001;
+/** Why the room closed a connection. The app reads these codes, so don't reuse or renumber them. */
+export const CLOSE = {
+  /** This device no longer has access. */
+  revoked: 4001,
+  /** The space used up its writes for today. Try again after 00:00 UTC. */
+  daily_rows: 4002,
+  /** The change does not fit in the space. Sending it again won't help until something is deleted. */
+  too_large: 4003,
+  /** The device opened too many connections, and this was its oldest. */
+  too_many: 4004,
+  /** The room could not check who has access. Try again. */
+  unchecked: 4005,
+  /** One message was too long. Send the changes in smaller parts. */
+  message_too_large: 4006,
+} as const;
 
 // Minimal shapes of the Durable Object types we use.
 export interface SpaceRoom {
@@ -51,12 +65,39 @@ export async function closeRevoked(rooms: SpaceRooms, spaceId: string): Promise<
   }
 }
 
+/** Connections one device may have open, for example in several tabs. */
+export const MAX_CONNECTIONS = 10;
+
+/** How long to wait for the database before giving up on a check. */
+const DATABASE_MS = 5_000;
+
+/** What the room keeps with a connection, also while it sleeps. */
+interface Attachment {
+  readonly syncDevice: string;
+  /** TinyBase's name for the connection. */
+  readonly clientId: string;
+  readonly since: number;
+}
+
+/** A new connection's attachment, in the shape TinyBase wants. */
+export function accessFor(syncDevice: string, clientId: string): { context: Attachment } {
+  return { context: { syncDevice, clientId, since: Date.now() } };
+}
+
+function attachmentOf(socket: RoomSocket): Attachment | undefined {
+  const attachment = socket.deserializeAttachment();
+  const context = isRecord(attachment) ? attachment.context : undefined;
+  return isRecord(context) &&
+    typeof context.syncDevice === 'string' &&
+    typeof context.clientId === 'string' &&
+    typeof context.since === 'number'
+    ? { syncDevice: context.syncDevice, clientId: context.clientId, since: context.since }
+    : undefined;
+}
+
 /** The device behind a connection, or undefined once it was cut off. */
 export function deviceOf(socket: RoomSocket): string | undefined {
-  const attachment = socket.deserializeAttachment();
-  return isRecord(attachment) && typeof attachment.syncDevice === 'string'
-    ? attachment.syncDevice
-    : undefined;
+  return attachmentOf(socket)?.syncDevice;
 }
 
 /** `WebSocket.OPEN`, which Node's types don't know as a constant here. */
@@ -72,9 +113,9 @@ export function isLive(socket: RoomSocket): boolean {
  * Closes a connection and marks it. The runtime keeps listing and reading a closed socket until the
  * other side answers, which a hostile client may never do, so the room must be able to skip it.
  */
-export function cutOff(socket: RoomSocket): void {
+export function cutOff(socket: RoomSocket, reason: keyof typeof CLOSE): void {
   socket.serializeAttachment({ cutOff: true });
-  socket.close(CLOSE_REVOKED, 'revoked');
+  socket.close(CLOSE[reason], reason);
 }
 
 /**
@@ -88,13 +129,13 @@ export async function cutOffRevoked(
 ): Promise<void> {
   const open = sockets.filter((socket) => deviceOf(socket) !== undefined);
   if (open.length === 0) return;
-  const { results } = await db
-    .prepare('SELECT id FROM sync_devices WHERE space_id = ?')
-    .bind(spaceId)
-    .all();
+  const { results } = await within(
+    DATABASE_MS,
+    db.prepare('SELECT id FROM sync_devices WHERE space_id = ?').bind(spaceId).all(),
+  );
   const allowed = new Set(results.map((row) => (isRecord(row) ? row.id : undefined)));
   for (const socket of open) {
-    if (!allowed.has(deviceOf(socket))) cutOff(socket);
+    if (!allowed.has(deviceOf(socket))) cutOff(socket, 'revoked');
   }
 }
 
@@ -106,17 +147,23 @@ export async function cutOffRevoked(
  */
 export async function admit(
   db: Database,
-  { syncDevice, spaceId }: TicketOwner,
+  spaceId: string,
   socket: RoomSocket,
   sockets: readonly RoomSocket[],
 ): Promise<boolean> {
-  // The runtime keeps the attachment while the room sleeps.
-  socket.serializeAttachment({ syncDevice });
   try {
     await cutOffRevoked(db, spaceId, sockets);
   } catch (error) {
-    cutOff(socket);
+    cutOff(socket, 'unchecked');
     throw error;
   }
   return deviceOf(socket) !== undefined;
+}
+
+/** Closes a device's oldest connections if it has too many: they are the likeliest to be dead. */
+export function cutOffExtra(syncDevice: string, sockets: readonly RoomSocket[]): void {
+  const own = sockets.filter((socket) => deviceOf(socket) === syncDevice);
+  const since = (socket: RoomSocket) => attachmentOf(socket)?.since ?? 0;
+  own.sort((a, b) => since(b) - since(a));
+  for (const socket of own.slice(MAX_CONNECTIONS)) cutOff(socket, 'too_many');
 }

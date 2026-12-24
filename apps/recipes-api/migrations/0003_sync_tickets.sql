@@ -4,5 +4,8 @@
 CREATE TABLE sync_tickets (
   sync_device TEXT PRIMARY KEY REFERENCES sync_devices (id) ON DELETE CASCADE,
   ticket_hash TEXT NOT NULL UNIQUE,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  -- How many the device got on `day` (UTC), for the daily limit.
+  day TEXT NOT NULL,
+  issued INTEGER NOT NULL
 ) WITHOUT ROWID;
