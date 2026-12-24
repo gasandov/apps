@@ -4,6 +4,8 @@ import {
   type PersistedContent,
 } from 'tinybase/persisters/with-schemas';
 
+import { isRecord } from '@apps/shared';
+
 import { type AppSchemas, type AppStore, createAppStore } from './create-store';
 
 /**
@@ -24,10 +26,6 @@ type Content = PersistedContent<AppSchemas, Persists.MergeableStoreOnly, true>;
 /** Changes when any value or time stamp in the store does. Quick, whatever the store's size. */
 export function contentHash(store: AppStore): string {
   return store.getMergeableContentHashes().join(':');
-}
-
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function restoreDeleted(value: unknown): unknown {
