@@ -77,9 +77,11 @@ export function createDeviceStorage(
     return saved;
   }
 
-  const queueSave = createSaveQueue(writeAndFollowUp, (saved) =>
-    report(saved ? 'ok' : 'saveFailed'),
-  );
+  const queueSave = createSaveQueue(writeAndFollowUp, (saved) => {
+    // A save also reads what other tabs saved. If only that failed, nothing can be lost.
+    const nothingToLose = saved || backend.hasUnsavedChanges?.() === false;
+    report(nothingToLose ? 'ok' : 'saveFailed');
+  });
 
   /** Saves after every change, whether made here or somewhere else. */
   function startSaving(): () => void {

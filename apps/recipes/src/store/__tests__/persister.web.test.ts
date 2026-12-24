@@ -144,9 +144,20 @@ describe('several tabs', () => {
     const id = addRecipe(fresh.store, pastaInput(), testDeps());
     await settle();
     expect(listRecipeIds(stale.store)).toEqual([]);
-    browser.showTabs();
+    browser.setVisible(true);
     await settle();
     expect(listRecipeIds(stale.store)).toEqual([id]);
+  });
+
+  it('leave hidden tabs alone until they are shown', async () => {
+    const [hidden, other] = [await startTab(), await startTab()];
+    browser.setVisible(false);
+    const id = addRecipe(other.store, pastaInput(), testDeps());
+    await settle();
+    expect(listRecipeIds(hidden.store)).toEqual([]);
+    browser.setVisible(true);
+    await settle();
+    expect(listRecipeIds(hidden.store)).toEqual([id]);
   });
 
   it('do not overwrite a saved copy they cannot read', async () => {
@@ -260,6 +271,17 @@ describe('moving the old localStorage entry', () => {
     expect(browser.indexedDb.writes).toBe(0);
   });
 
+  it('counts an entry it is not allowed to read as unreadable, not as missing', async () => {
+    const ids = await saveOldEntry();
+    browser.setLocalStorageBlocked(true);
+    const tab = await startTab();
+    expect(tab.statuses).toEqual(['memoryOnly']);
+    expect(tab.prepare).not.toHaveBeenCalled();
+    expect(browser.indexedDb.writes).toBe(0);
+    browser.setLocalStorageBlocked(false);
+    expect((await savedRecipeIds()).sort()).toEqual(ids);
+  });
+
   it('still shows the old recipes when the browser refuses IndexedDB', async () => {
     const ids = await saveOldEntry();
     browser.indexedDb.openError = 'SecurityError';
@@ -267,6 +289,169 @@ describe('moving the old localStorage entry', () => {
     expect(tab.statuses).toEqual(['refused']);
     expect(listRecipeIds(tab.store).sort()).toEqual(ids);
     expect(browser.oldStorage.size).toBe(1);
+  });
+});
+
+describe('one failure that passes', () => {
+  it('is retried without a notice', async () => {
+    const tab = await startTab();
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    browser.indexedDb.failingStarts = 1;
+    const id = addRecipe(tab.store, pastaInput(), testDeps());
+    await settle();
+    expect(tab.statuses).not.toContain('saveFailed');
+    await expect(savedRecipeIds()).resolves.toEqual([id]);
+  });
+
+  it('gives no notice in a tab with nothing unsaved, even if the retry fails too', async () => {
+    const [idle, other] = [await startTab(), await startTab()];
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    addRecipe(other.store, pastaInput(), testDeps());
+    await settle();
+    browser.indexedDb.failingStarts = Infinity;
+    await expect(idle.storage.save()).resolves.toBe(false);
+    expect(idle.statuses).not.toContain('saveFailed');
+    // With something to lose, there is a notice.
+    idle.store.setValue('showDinner', true);
+    await settle();
+    expect(idle.statuses.at(-1)).toBe('saveFailed');
+  });
+});
+
+describe('changes a closing tab had no time to save', () => {
+  // The writes that stay stuck must not keep real time limits running.
+  beforeEach(() => jest.useFakeTimers({ doNotFake: ['setImmediate', 'queueMicrotask', 'Date'] }));
+  afterEach(() => jest.useRealTimers());
+
+  /** Closes the tab in the middle of saving: the write never happens. */
+  async function closeWhileSaving(...tabs: Awaited<ReturnType<typeof startTab>>[]) {
+    browser.leavePages();
+    tabs.forEach(({ storage }) => storage.close());
+    await settle();
+    browser.indexedDb.stuckWrites = false;
+  }
+
+  it('come back on the next launch, deletions included, and leave nothing behind', async () => {
+    const tab = await startTab();
+    const deps = testDeps();
+    const [deleted, kept] = [
+      addRecipe(tab.store, pastaInput(), deps),
+      addRecipe(tab.store, pastaInput({ title: 'No cabe dos veces' }), deps),
+    ];
+    await settle();
+    browser.indexedDb.stuckWrites = true;
+    deleteRecipe(tab.store, deleted);
+    const added = addRecipe(tab.store, pastaInput(), deps);
+    await closeWhileSaving(tab);
+    expect([...browser.oldStorage.values()].join()).not.toContain('No cabe dos veces');
+
+    const next = await startTab();
+    expect(listRecipeIds(next.store).sort()).toEqual([added, kept].sort());
+    expect(contentHash(next.store)).toBe(contentHash(tab.store));
+    expect(next.statuses).toEqual(['ok']);
+    expect(browser.oldStorage.size).toBe(0);
+    expect((await savedRecipeIds()).sort()).toEqual([added, kept].sort());
+  });
+
+  it('include a newer time stamp on a value that stays the same', async () => {
+    const tab = await startTab();
+    const id = addRecipe(tab.store, pastaInput({ title: 'Igual' }), testDeps());
+    await settle();
+    browser.indexedDb.stuckWrites = true;
+    const other = createMergeableStore('other', () => Date.now() + 20_000);
+    other.setCell('recipes', id, 'title', 'Igual');
+    tab.store.applyMergeableChanges(other.getMergeableContent());
+    await closeWhileSaving(tab);
+    expect(contentHash((await startTab()).store)).toBe(contentHash(tab.store));
+  });
+
+  it('never undo something newer', async () => {
+    const tab = await startTab();
+    const id = addRecipe(tab.store, pastaInput(), testDeps());
+    await settle();
+    browser.indexedDb.stuckWrites = true;
+    tab.store.setCell('recipes', id, 'title', 'Vieja');
+    await closeWhileSaving(tab);
+    const [leftover] = [...browser.oldStorage];
+    const next = await startTab();
+    next.store.setCell('recipes', id, 'title', 'Nueva');
+    await settle();
+    next.storage.close();
+    browser.oldStorage.set(...(leftover ?? ['', '']));
+
+    const last = await startTab();
+    expect(titleOf(last, id)).toBe('Nueva');
+    expect(browser.oldStorage.size).toBe(0);
+  });
+
+  it('are all kept when two tabs close together', async () => {
+    const [one, two] = [await startTab(), await startTab()];
+    browser.indexedDb.stuckWrites = true;
+    const ids = [
+      addRecipe(one.store, pastaInput(), depsOf('one')),
+      addRecipe(two.store, pastaInput(), depsOf('two')),
+    ];
+    await closeWhileSaving(one, two);
+    expect(browser.oldStorage.size).toBe(2);
+    expect((await savedRecipeIds()).sort()).toEqual(ids);
+    expect(browser.oldStorage.size).toBe(0);
+  });
+
+  it('are cleaned up by the same page if it comes back', async () => {
+    const tab = await startTab();
+    browser.indexedDb.stuckWrites = true;
+    const id = addRecipe(tab.store, pastaInput(), testDeps());
+    await settle();
+    browser.leavePages();
+    browser.setVisible(false);
+    expect(browser.oldStorage.size).toBe(1); // The second event had nothing to add.
+    tab.store.setCell('recipes', id, 'title', 'Más nueva');
+    browser.leavePages();
+    expect(browser.oldStorage.size).toBe(1); // Replaced by the newer copy.
+    browser.indexedDb.release();
+    browser.setVisible(true);
+    await settle();
+    expect(browser.oldStorage.size).toBe(0);
+    await expect(savedRecipeIds()).resolves.toEqual([id]);
+  });
+
+  it('can be taken by another open tab while their own is only hidden', async () => {
+    const [hidden, other] = [await startTab(), await startTab()];
+    browser.indexedDb.stuckWrites = true;
+    const id = addRecipe(hidden.store, pastaInput(), testDeps());
+    await settle();
+    browser.leavePages();
+    browser.indexedDb.stuckWrites = false; // Only the hidden tab's write stays stuck.
+    await expect(other.storage.save()).resolves.toBe(true);
+    expect(listRecipeIds(other.store)).toEqual([id]);
+    expect(browser.oldStorage.size).toBe(0);
+    hidden.store.setCell('recipes', id, 'title', 'Después');
+    browser.leavePages();
+    hidden.storage.close();
+    const next = await startTab();
+    expect(titleOf(next, id)).toBe('Después');
+  });
+
+  it('are not written when everything is saved, or when they do not fit', async () => {
+    const tab = await startTab();
+    browser.leavePages();
+    expect(browser.oldStorage.size).toBe(0);
+    browser.setLocalStorageFull(true);
+    const id = addRecipe(tab.store, pastaInput(), testDeps());
+    browser.leavePages();
+    await settle();
+    expect(browser.oldStorage.size).toBe(0);
+    await expect(savedRecipeIds()).resolves.toEqual([id]);
+  });
+
+  it('do not stop the app if they cannot be read, and are left alone', async () => {
+    browser.oldStorage.set('recipes-unsaved:x', '[[{"recipes":');
+    const tab = await startTab();
+    const id = addRecipe(tab.store, pastaInput(), testDeps());
+    await settle();
+    expect(tab.statuses.at(-1)).toBe('ok');
+    expect(browser.oldStorage.get('recipes-unsaved:x')).toBe('[[{"recipes":');
+    await expect(savedRecipeIds()).resolves.toEqual([id]);
   });
 });
 

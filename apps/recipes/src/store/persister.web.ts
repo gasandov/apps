@@ -4,9 +4,16 @@ import { withTimeLimit } from '@/lib/time-limit';
 import { newId } from '@/lib/uuid';
 
 import type { AppStore } from './create-store';
-import { contentCovers, contentHash, exportContent, mergeContent } from './mergeable-content';
+import {
+  contentCovers,
+  contentHash,
+  exportContent,
+  exportUnsaved,
+  mergeContent,
+} from './mergeable-content';
 import { type OtherTabs, watchOtherTabs } from './other-tabs.web';
 import type { StorageBackend } from './storage-backend';
+import { addUnsavedCopy, listUnsavedCopies, type LocalCopy } from './unsaved-copies.web';
 
 const DB_NAME = 'recipes-store';
 const OBJECT_STORE = 'store';
@@ -25,12 +32,18 @@ export const LOAD_LIMIT_MS = 15_000;
 
 type Saved = Readonly<{ version: string; content: string }>;
 
-/** The old entry, if there is one and the browser lets us read it. */
-function readOldEntry(): string | undefined {
+/** The old entry, if there is one. Throws if the browser doesn't let us read it. */
+function readOldEntry(): LocalCopy | undefined {
+  const text = localStorage.getItem(OLD_STORAGE_KEY);
+  return text === null ? undefined : { key: OLD_STORAGE_KEY, text };
+}
+
+/** Everything in localStorage that belongs in IndexedDB, or why it can't be read. */
+function readLocalCopies() {
   try {
-    return localStorage.getItem(OLD_STORAGE_KEY) ?? undefined;
-  } catch {
-    return undefined;
+    return { oldEntry: readOldEntry(), unsaved: listUnsavedCopies() };
+  } catch (error) {
+    return { error };
   }
 }
 
@@ -46,11 +59,16 @@ function readOldEntry(): string | undefined {
 export function createStorageBackend(store: AppStore): StorageBackend {
   const database = createDatabase(DB_NAME, OBJECT_STORE);
   let otherTabs: OtherTabs | undefined;
-  /** The store holds all of this saved version, whose content has `seenHash`. */
+  /** The store holds all of this saved version, whose content is `seenText`, with `seenHash`. */
   let seenVersion: string | undefined;
+  let seenText: string | undefined;
   let seenHash: string | undefined;
-  /** The old localStorage entry, until it is safely in IndexedDB. */
-  let oldEntry: string | undefined;
+  /** What was merged from localStorage, until it is safely in IndexedDB. */
+  let moving: LocalCopy[] = [];
+  /** Copies that can't be read. They stay where they are. */
+  const unreadableCopies = new Set<string>();
+  /** This tab's own unsaved copy, and the hash the store had then. */
+  let ownCopy: Readonly<{ key: string; hash: string }> | undefined;
 
   function readSavedVersion(signal: AbortSignal): Promise<unknown> {
     return database.run<unknown>(
@@ -86,13 +104,14 @@ export function createStorageBackend(store: AppStore): StorageBackend {
     const saved = await readSaved(signal);
     signal.throwIfAborted();
     seenHash = saved && (await mergeContent(store, saved.content));
+    seenText = saved?.content;
     seenVersion = saved?.version;
   }
 
   /** Writes the store. False, writing nothing, if there is a saved version not merged yet. */
   async function write(signal: AbortSignal): Promise<boolean> {
     const expected = seenVersion;
-    const { text, hash } = await exportContent(store);
+    const { text, hash } = exportContent(store);
     const version = newId();
     const written = await database.run(
       'readwrite',
@@ -115,6 +134,7 @@ export function createStorageBackend(store: AppStore): StorageBackend {
     signal.throwIfAborted();
     if (written) {
       seenVersion = version;
+      seenText = text;
       seenHash = hash;
       otherTabs?.announce();
     }
@@ -139,53 +159,111 @@ export function createStorageBackend(store: AppStore): StorageBackend {
     }
   }
 
-  /** Deletes the old entry once the saved content, read back, holds all of it. */
-  async function finishMigration(signal: AbortSignal): Promise<void> {
-    if (oldEntry === undefined) {
+  /** Merges in the changes that closed tabs had no time to save. */
+  async function takeUnsavedCopies(copies: readonly LocalCopy[]): Promise<void> {
+    for (const copy of copies) {
+      const isKnown =
+        copy.key === ownCopy?.key ||
+        unreadableCopies.has(copy.key) ||
+        moving.some(({ key }) => key === copy.key);
+      if (!isKnown) {
+        try {
+          await mergeContent(store, copy.text, false);
+          moving = [...moving, copy];
+        } catch (error) {
+          // A few last changes are no reason to stop saving everything else.
+          console.error('Unsaved changes of a closed tab could not be read', error);
+          unreadableCopies.add(copy.key);
+        }
+      }
+    }
+  }
+
+  /** Deletes what was merged from localStorage once the saved content, read back, holds it all. */
+  async function finishMoving(signal: AbortSignal): Promise<void> {
+    if (moving.length === 0) {
       return;
     }
     const saved = await readSaved(signal);
     signal.throwIfAborted();
-    if (saved === undefined || !contentCovers(saved.content, oldEntry)) {
-      throw new Error('The recipes moved to IndexedDB do not match the old ones.');
+    for (const { key, text } of moving) {
+      if (saved === undefined || !contentCovers(saved.content, text)) {
+        throw new Error('The recipes moved to IndexedDB do not match the ones in localStorage.');
+      }
+      // A tab still running the old version may have changed the old entry. Then
+      // it stays, and the next launch merges it.
+      if (localStorage.getItem(key) === text) {
+        localStorage.removeItem(key);
+      }
     }
-    // A tab still running the old version may have changed it. Then it stays,
-    // and the next launch merges it.
-    if (readOldEntry() === oldEntry) {
-      localStorage.removeItem(OLD_STORAGE_KEY);
+    moving = [];
+  }
+
+  async function save(signal: AbortSignal): Promise<void> {
+    const ownCopyBefore = ownCopy;
+    await takeUnsavedCopies(readLocalCopies().unsaved ?? []);
+    await synchronize(signal);
+    await finishMoving(signal);
+    // Only the copy made before this save: a later one may hold newer changes.
+    if (ownCopyBefore !== undefined && ownCopy === ownCopyBefore) {
+      localStorage.removeItem(ownCopyBefore.key);
+      ownCopy = undefined;
     }
-    oldEntry = undefined;
+  }
+
+  /** Keeps what isn't saved yet in localStorage, as this page may be closing. */
+  function keepUnsavedCopy() {
+    const hash = contentHash(store);
+    if (hash === seenHash || hash === ownCopy?.hash) {
+      return;
+    }
+    try {
+      const key = addUnsavedCopy(exportUnsaved(store, seenText));
+      if (ownCopy !== undefined) {
+        localStorage.removeItem(ownCopy.key);
+      }
+      ownCopy = { key, hash };
+    } catch (error) {
+      // Full or blocked: the save already on its way is all there is.
+      console.error('Unsaved changes could not be kept', error);
+    }
   }
 
   return {
     load: () =>
       withTimeLimit(LOAD_LIMIT_MS, async (signal) => {
-        // Before IndexedDB: another tab may be moving it there right now.
-        const old = readOldEntry();
-        let refused: unknown;
+        // Before IndexedDB: another tab may be moving them there right now.
+        const local = readLocalCopies();
+        const { oldEntry } = local;
         try {
           await mergeSaved(signal);
         } catch (error) {
-          if (!(error instanceof StorageRefusedError)) {
-            throw error;
+          if (error instanceof StorageRefusedError && oldEntry !== undefined) {
+            await mergeContent(store, oldEntry.text); // The old recipes can still be shown.
           }
-          refused = error; // The old recipes can still be shown.
+          throw error;
         }
-        if (old !== undefined) {
-          await mergeContent(store, old);
-          oldEntry = old;
+        if (local.unsaved === undefined) {
+          throw local.error; // There may be recipes in there.
         }
-        if (refused !== undefined) {
-          throw refused;
+        if (oldEntry !== undefined) {
+          await mergeContent(store, oldEntry.text);
+          moving = [oldEntry];
         }
+        await takeUnsavedCopies(local.unsaved);
       }),
     save: () =>
-      withTimeLimit(SAVE_LIMIT_MS, async (signal) => {
-        await synchronize(signal);
-        await finishMigration(signal);
-      }),
+      withTimeLimit(SAVE_LIMIT_MS, (signal) =>
+        // One more try, on a new connection: browsers sometimes drop the old one.
+        save(signal).catch((error: unknown) => {
+          signal.throwIfAborted();
+          console.warn('Device storage error; trying again', error);
+          return save(signal);
+        }),
+      ),
+    hasUnsavedChanges: () => moving.length > 0 || seenHash !== contentHash(store),
     watch(onChange) {
-      const tabs = watchOtherTabs(DB_NAME, onChange);
+      const tabs = watchOtherTabs(DB_NAME, { onChange, onLeave: keepUnsavedCopy });
       otherTabs = tabs;
       return () => {
         otherTabs = undefined;

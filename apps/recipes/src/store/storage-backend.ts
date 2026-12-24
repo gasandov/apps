@@ -13,6 +13,8 @@ export type StorageBackend = Readonly<{
   load: () => Promise<void>;
   /** Saves all of the store. Rejects unless everything is really saved. */
   save: () => Promise<void>;
+  /** Whether the store holds anything that isn't saved. Without it, assume so after a failure. */
+  hasUnsavedChanges?: () => boolean;
   /**
    * Calls `onChange` when something else, such as another tab, may have changed
    * the saved data. The next `save` then merges it in. Returns a way to stop.

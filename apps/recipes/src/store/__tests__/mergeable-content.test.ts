@@ -4,13 +4,17 @@ import { createMergeableStore } from 'tinybase/with-schemas';
 import { installGlobals } from '@/test-utils/fake-indexed-db';
 
 import { createAppStore } from '../create-store';
-import { contentCovers, contentHash, exportContent, mergeContent } from '../mergeable-content';
+import {
+  contentCovers,
+  contentHash,
+  exportContent,
+  exportUnsaved,
+  mergeContent,
+} from '../mergeable-content';
 import { addRecipe, deleteRecipe, listRecipeIds } from '../recipes';
 import { pastaInput, testDeps } from './helpers';
 
-async function textOf(store: ReturnType<typeof createAppStore>) {
-  return (await exportContent(store)).text;
-}
+const textOf = (store: ReturnType<typeof createAppStore>) => exportContent(store).text;
 
 describe('exportContent and mergeContent', () => {
   it('copy everything, deletions included, and end with the same hash', async () => {
@@ -18,7 +22,7 @@ describe('exportContent and mergeContent', () => {
     const deps = testDeps();
     const kept = addRecipe(store, pastaInput({ title: 'Piñata' }), deps);
     deleteRecipe(store, addRecipe(store, pastaInput(), deps));
-    const { text, hash } = await exportContent(store);
+    const { text, hash } = exportContent(store);
 
     const copy = createAppStore();
     await expect(mergeContent(copy, text)).resolves.toBe(hash);
@@ -31,7 +35,7 @@ describe('exportContent and mergeContent', () => {
     const [one, two] = [createAppStore(), createAppStore()];
     addRecipe(one, pastaInput({ title: 'Uno' }), { ...testDeps(), newId: () => 'one' });
     addRecipe(two, pastaInput({ title: 'Dos' }), { ...testDeps(), newId: () => 'two' });
-    const [textOne, textTwo] = [await textOf(one), await textOf(two)];
+    const [textOne, textTwo] = [textOf(one), textOf(two)];
     await mergeContent(one, textTwo);
     await mergeContent(two, textOne);
     expect(listRecipeIds(one)).toHaveLength(2);
@@ -43,7 +47,7 @@ describe('exportContent and mergeContent', () => {
     addRecipe(saved, pastaInput(), testDeps());
     const store = createAppStore();
     store.setValue('showDinner', true);
-    await mergeContent(store, await textOf(saved));
+    await mergeContent(store, textOf(saved));
     expect(store.getValue('showDinner')).toBe(true);
     expect(listRecipeIds(store)).toHaveLength(1);
   });
@@ -90,29 +94,64 @@ describe('exportContent and mergeContent', () => {
   });
 });
 
+describe('exportUnsaved', () => {
+  it('has just what changed, and gives the full store back when merged', async () => {
+    const store = createAppStore();
+    const deps = testDeps();
+    const [edited, deleted] = [
+      addRecipe(store, pastaInput(), deps),
+      addRecipe(store, pastaInput({ title: 'Se borra' }), deps),
+    ];
+    addRecipe(store, pastaInput({ title: 'Sin cambios' }), deps);
+    const saved = textOf(store);
+    store.setCell('recipes', edited, 'title', 'Nuevo título');
+    deleteRecipe(store, deleted);
+    store.setValue('showDinner', true);
+    const unsaved = exportUnsaved(store, saved);
+    expect(unsaved).toContain('Nuevo título');
+    expect(unsaved).not.toContain('Sin cambios');
+
+    const reopened = createAppStore();
+    await mergeContent(reopened, saved);
+    await mergeContent(reopened, unsaved, false);
+    expect(contentHash(reopened)).toBe(contentHash(store));
+    expect(reopened.getContent()).toEqual(store.getContent());
+    expect(contentCovers(textOf(reopened), unsaved)).toBe(true);
+    expect(contentCovers(saved, unsaved)).toBe(false);
+  });
+
+  it('has everything when nothing was saved', async () => {
+    const store = createAppStore();
+    addRecipe(store, pastaInput(), testDeps());
+    const reopened = createAppStore();
+    await mergeContent(reopened, exportUnsaved(store, undefined), false);
+    expect(reopened.getContent()).toEqual(store.getContent());
+  });
+});
+
 describe('contentCovers', () => {
   it('is true for the same content and for newer content', async () => {
     const store = createAppStore();
     const id = addRecipe(store, pastaInput(), testDeps());
-    const old = await textOf(store);
+    const old = textOf(store);
     expect(contentCovers(old, old)).toBe(true);
     store.setCell('recipes', id, 'title', 'Otro título');
-    const newer = await textOf(store);
+    const newer = textOf(store);
     expect(contentCovers(newer, old)).toBe(true);
     expect(contentCovers(old, newer)).toBe(false);
     deleteRecipe(store, id);
-    const deleted = await textOf(store);
+    const deleted = textOf(store);
     expect(contentCovers(deleted, newer)).toBe(true);
     expect(contentCovers(newer, deleted)).toBe(false); // The deletion would be lost.
   });
 
   it('is false when a recipe or a setting is missing', async () => {
     const store = createAppStore();
-    const empty = await textOf(store);
+    const empty = textOf(store);
     store.setValue('showDinner', true);
-    const withSetting = await textOf(store);
+    const withSetting = textOf(store);
     expect(contentCovers(empty, withSetting)).toBe(false);
     addRecipe(store, pastaInput(), testDeps());
-    expect(contentCovers(withSetting, await textOf(store))).toBe(false);
+    expect(contentCovers(withSetting, textOf(store))).toBe(false);
   });
 });

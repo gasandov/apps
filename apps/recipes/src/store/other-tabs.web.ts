@@ -1,31 +1,44 @@
+type TabEvents = Readonly<{
+  /** Another tab saved something, or this one is shown again and may have missed that. */
+  onChange: () => void;
+  /** The user leaves the page, which may never run again. Only what is done at once counts. */
+  onLeave: () => void;
+}>;
+
 export type OtherTabs = Readonly<{
   /** Tells the other open tabs that there is something new to read. */
   announce: () => void;
   close: () => void;
 }>;
 
-/**
- * Calls `onChange` when another tab says it saved something, and when this tab
- * is shown again, as a sleeping tab may have missed that.
- */
-export function watchOtherTabs(channelName: string, onChange: () => void): OtherTabs {
+/** Keeps this tab up to date with the others while it is in view. */
+export function watchOtherTabs(channelName: string, { onChange, onLeave }: TabEvents): OtherTabs {
   // Without it (old browsers), tabs still catch up when shown and before saving.
   const channel =
     typeof BroadcastChannel === 'undefined' ? undefined : new BroadcastChannel(channelName);
-  channel?.addEventListener('message', onChange);
+  channel?.addEventListener('message', () => {
+    // A hidden tab would read everything for nobody. It catches up when shown.
+    if (document.visibilityState === 'visible') {
+      onChange();
+    }
+  });
 
   function onVisibilityChange() {
     if (document.visibilityState === 'visible') {
       onChange();
+    } else {
+      onLeave(); // Phones may close a hidden page without any other event.
     }
   }
   document.addEventListener('visibilitychange', onVisibilityChange);
+  window.addEventListener('pagehide', onLeave);
 
   return {
     announce: () => channel?.postMessage('saved'),
     close() {
       channel?.close();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', onLeave);
     },
   };
 }

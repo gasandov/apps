@@ -110,6 +110,10 @@ class FakeConnection {
     if (this.closed) {
       throw new DOMException('The connection is closed.', 'InvalidStateError');
     }
+    if (this.fake.failingStarts > 0) {
+      this.fake.failingStarts--;
+      throw new DOMException('Connection lost.', 'UnknownError');
+    }
     const transaction = new FakeTransaction(this.fake, this.stored, mode);
     this.fake.schedule(transaction);
     return transaction;
@@ -121,6 +125,8 @@ class FakeConnection {
 }
 
 export class FakeIndexedDb {
+  /** How many of the next transactions fail to start, as when the browser drops a connection. */
+  failingStarts = 0;
   /** Every write fails when it ends, as with a full disk. */
   diskFull = false;
   /** Opening fails with an error of this name. */

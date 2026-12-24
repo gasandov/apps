@@ -38,28 +38,56 @@ export function createFakeBrowser() {
   const shownListeners = new Set<() => void>();
   FakeChannel.open = [];
   FakeChannel.asleep = false;
+  const leaveListeners = new Set<() => void>();
+  const page = { visibilityState: 'visible' };
+  let isFull = false;
+  let isBlocked = false;
+  const check = (allowed: boolean, name: string) => {
+    if (!allowed) {
+      throw new DOMException('Test failure', name);
+    }
+  };
   const restore = installGlobals({
     indexedDB: indexedDb,
     BroadcastChannel: FakeChannel,
     localStorage: {
-      length: 0,
-      getItem: (key: string) => oldStorage.get(key) ?? null,
-      setItem: (key: string, value: string) => oldStorage.set(key, value),
+      get length() {
+        return oldStorage.size;
+      },
+      key: (index: number) => [...oldStorage.keys()][index] ?? null,
+      getItem: (key: string) => {
+        check(!isBlocked, 'SecurityError');
+        return oldStorage.get(key) ?? null;
+      },
+      setItem: (key: string, value: string) => {
+        check(!isFull, 'QuotaExceededError');
+        oldStorage.set(key, value);
+      },
       removeItem: (key: string) => oldStorage.delete(key),
     },
-    document: {
-      visibilityState: 'visible',
+    document: Object.assign(page, {
       addEventListener: (_type: string, listener: () => void) => shownListeners.add(listener),
       removeEventListener: (_type: string, listener: () => void) => shownListeners.delete(listener),
-    },
+    }),
+    window: Object.assign(Object.create(globalThis), {
+      addEventListener: (_type: string, listener: () => void) => leaveListeners.add(listener),
+      removeEventListener: (_type: string, listener: () => void) => leaveListeners.delete(listener),
+    }),
   });
   return {
     indexedDb,
     oldStorage,
     restore,
     setAsleep: (asleep: boolean) => (FakeChannel.asleep = asleep),
-    /** The user goes back to a tab. */
-    showTabs: () => shownListeners.forEach((listener) => listener()),
+    /** Hides or shows every tab. */
+    setVisible(visible: boolean) {
+      page.visibilityState = visible ? 'visible' : 'hidden';
+      shownListeners.forEach((listener) => listener());
+    },
+    /** `pagehide`: every tab is closing, or going to the back/forward cache. */
+    leavePages: () => leaveListeners.forEach((listener) => listener()),
+    setLocalStorageFull: (full: boolean) => (isFull = full),
+    setLocalStorageBlocked: (blocked: boolean) => (isBlocked = blocked),
   };
 }
 

@@ -13,8 +13,7 @@ import { type AppSchemas, type AppStore, createAppStore } from './create-store';
  * included. It is what TinyBase's localStorage persister wrote before, so the
  * old entry reads the same way.
  *
- * Reading and merging go through a TinyBase persister made for that one call.
- * The store's own `applyMergeableChanges` is meant for data from other devices:
+ * Merging goes through a TinyBase persister made for that one call. The store's own `applyMergeableChanges` is meant for data from other devices:
  * it skips changes stamped in the future, so a wrong clock would lose recipes.
  */
 
@@ -57,69 +56,76 @@ function parseContent(text: string): Content {
   return content;
 }
 
-/** Runs one load or save with a persister of its own, and rejects if TinyBase reports an error. */
-async function runOnce(
-  store: AppStore,
-  method: 'load' | 'save',
-  read: () => Content | undefined,
-  write: (content: Content) => void,
-): Promise<void> {
-  const errors: unknown[] = [];
-  const persister = createCustomPersister(
-    store,
-    async () => read(),
-    async (getContent) => write(getContent()),
-    () => undefined,
-    () => undefined,
-    (error) => errors.push(error),
-    Persists.MergeableStoreOnly,
-  );
-  await persister[method]();
-  await persister.destroy();
-  if (errors.length > 0) {
-    throw errors[0];
-  }
+/** JSON text of the content, or of a part of it. */
+function toText(content: unknown): string {
+  return JSON.stringify(content, (_id, value: unknown) => (value === undefined ? DELETED : value));
 }
 
 /** The store's content now, with its hash. */
-export async function exportContent(
-  store: AppStore,
-): Promise<Readonly<{ text: string; hash: string }>> {
-  let text = '';
-  let hash = '';
-  await runOnce(
-    store,
-    'save',
-    () => undefined,
-    (content) => {
-      text = JSON.stringify(content, (_id, value: unknown) =>
-        value === undefined ? DELETED : value,
-      );
-      hash = contentHash(store);
-    },
+export function exportContent(store: AppStore): Readonly<{ text: string; hash: string }> {
+  return { text: toText(store.getMergeableContent()), hash: contentHash(store) };
+}
+
+/** The part of a stamp, `[thing, time, hash]`, that isn't the same in `saved`; undefined if none. */
+function changedPart(now: unknown, saved: unknown): unknown {
+  const [thing, time, hash]: unknown[] = Array.isArray(now) ? now : [];
+  const [savedThing, savedTime, savedHash]: unknown[] = Array.isArray(saved) ? saved : [];
+  if (time === savedTime && hash === savedHash) {
+    return undefined;
+  }
+  if (!isRecord(thing)) {
+    return now;
+  }
+  const savedChildren = isRecord(savedThing) ? savedThing : {};
+  const children = Object.entries(thing)
+    .map(([id, child]) => [id, changedPart(child, savedChildren[id])] as const)
+    .filter(([, child]) => child !== undefined);
+  return [Object.fromEntries(children), time, hash];
+}
+
+/**
+ * What the store has and `savedText` doesn't: usually very little, even in a
+ * big store. For `mergeContent` it is not `whole`.
+ */
+export function exportUnsaved(store: AppStore, savedText: string | undefined): string {
+  const saved: unknown = savedText === undefined ? [] : JSON.parse(savedText);
+  const savedParts: unknown[] = Array.isArray(saved) ? saved : [];
+  return toText(
+    store
+      .getMergeableContent()
+      .map((part, index) => changedPart(part, savedParts[index]) ?? [{}, '', 0]),
   );
-  return { text, hash };
 }
 
 /**
  * Merges saved content into the store: for each value, the newest one stays.
  * Returns the saved content's hash. Rejects, changing nothing, if the text
- * can't be read.
+ * can't be read. `whole` is false for what `exportUnsaved` returns.
  */
-export async function mergeContent(store: AppStore, text: string): Promise<string> {
+export async function mergeContent(store: AppStore, text: string, whole = true): Promise<string> {
   const content = parseContent(text);
   const [tables, values] = content;
   // TinyBase replaces the whole store with content in its plain form, which is
-  // twice as fast but only safe in a store nobody has changed. The final 1
-  // makes it merge instead; its types leave that form out, hence the cast.
-  const isUntouched = contentHash(store) === contentHash(createAppStore());
-  const toLoad = isUntouched ? content : ([tables, values, 1] as unknown as Content);
-  await runOnce(
+  // twice as fast but only safe with whole content in a store nobody has
+  // changed. The final 1 makes it merge instead; its types leave that form out,
+  // hence the cast.
+  const canReplace = whole && contentHash(store) === contentHash(createAppStore());
+  const toLoad = canReplace ? content : ([tables, values, 1] as unknown as Content);
+  const errors: unknown[] = [];
+  const persister = createCustomPersister(
     store,
-    'load',
-    () => toLoad,
+    async () => toLoad,
+    async () => undefined,
     () => undefined,
+    () => undefined,
+    (error) => errors.push(error),
+    Persists.MergeableStoreOnly,
   );
+  await persister.load();
+  await persister.destroy();
+  if (errors.length > 0) {
+    throw errors[0];
+  }
   return `${tables[2]}:${values[2]}`;
 }
 
