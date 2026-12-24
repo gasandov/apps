@@ -2,6 +2,7 @@ node_modules/
 dist/
 build/
 .expo/
+.wrangler/
 .env
 .env.*
 !.env.example

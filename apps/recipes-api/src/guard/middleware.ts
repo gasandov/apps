@@ -1,5 +1,5 @@
 import { createMiddleware } from 'hono/factory';
-import { parseLimit, type AiFeature } from './limits';
+import { parseLimit, type AiFeature, type CountedFeature } from './limits';
 import { parseConsumeReply } from './parse';
 import { verifyTurnstile } from './turnstile';
 
@@ -27,6 +27,52 @@ export function isDeviceId(value: string | undefined): value is string {
   return value !== undefined && UUID.test(value);
 }
 
+interface HeaderReader {
+  header(name: string): string | undefined;
+}
+
+type CallerCheck =
+  | { readonly deviceId: string; readonly ip: string | undefined }
+  | { readonly error: 'invalid_device_id'; readonly status: 400 }
+  | { readonly error: 'bot_check_failed'; readonly status: 403 };
+
+/** Checks the device ID and the Turnstile token of a request open to guests. */
+export async function checkCaller(
+  req: HeaderReader,
+  turnstileSecret: string,
+  fetcher: typeof fetch,
+): Promise<CallerCheck> {
+  const deviceId = req.header(DEVICE_ID_HEADER);
+  if (!isDeviceId(deviceId)) return { error: 'invalid_device_id', status: 400 };
+
+  const token = req.header(TURNSTILE_HEADER);
+  const ip = req.header('CF-Connecting-IP');
+  if (!token || !(await verifyTurnstile(token, turnstileSecret, ip, fetcher))) {
+    return { error: 'bot_check_failed', status: 403 };
+  }
+  return { deviceId, ip };
+}
+
+/**
+ * Counts one use of a feature on the named daily counter. Undefined if the counter fails.
+ * With `peek: true` it only reads what is left: `allowed` is then always true, so check `remaining`.
+ */
+export async function consumeDaily(
+  counters: GuardBindings['DEVICE_COUNTER'],
+  name: string,
+  feature: CountedFeature,
+  limit: number,
+  { peek = false }: Readonly<{ peek?: boolean }> = {},
+) {
+  const res = await counters.get(counters.idFromName(name)).fetch(
+    new Request('https://counter/consume', {
+      method: 'POST',
+      body: JSON.stringify({ feature, limit, peek }),
+    }),
+  );
+  return parseConsumeReply(await res.json());
+}
+
 /**
  * Guard for every AI route: valid device ID, passing Turnstile check, then the per-device daily limit.
  * Replies 400 (bad ID), 403 (bot check failed) or 429 (limit reached); the app shows the Spanish text.
@@ -38,16 +84,8 @@ export function guestGuard(
   { count = true }: Readonly<{ count?: boolean }> = {},
 ) {
   return createMiddleware<{ Bindings: GuardBindings }>(async (c, next) => {
-    const deviceId = c.req.header(DEVICE_ID_HEADER);
-    if (!deviceId || !UUID.test(deviceId)) {
-      return c.json({ error: 'invalid_device_id' }, 400);
-    }
-
-    const token = c.req.header(TURNSTILE_HEADER);
-    const ip = c.req.header('CF-Connecting-IP');
-    if (!token || !(await verifyTurnstile(token, c.env.TURNSTILE_SECRET, ip, fetcher))) {
-      return c.json({ error: 'bot_check_failed' }, 403);
-    }
+    const caller = await checkCaller(c.req, c.env.TURNSTILE_SECRET, fetcher);
+    if ('error' in caller) return c.json({ error: caller.error }, caller.status);
 
     // Checks that do not use up the limit (e.g. transcription only) stop after the bot check.
     if (!count) return next();
@@ -56,14 +94,7 @@ export function guestGuard(
       feature === 'chef' ? c.env.CHEF_DAILY_LIMIT : c.env.IMPORT_DAILY_LIMIT,
       feature,
     );
-    const counter = c.env.DEVICE_COUNTER.get(c.env.DEVICE_COUNTER.idFromName(deviceId));
-    const res = await counter.fetch(
-      new Request('https://counter/consume', {
-        method: 'POST',
-        body: JSON.stringify({ feature, limit }),
-      }),
-    );
-    const reply = parseConsumeReply(await res.json());
+    const reply = await consumeDaily(c.env.DEVICE_COUNTER, caller.deviceId, feature, limit);
     if (!reply) return c.json({ error: 'counter_unavailable' }, 503);
     const { allowed, remaining } = reply;
     if (!allowed) {

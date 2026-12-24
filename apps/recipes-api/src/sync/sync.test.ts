@@ -1,399 +1,500 @@
-import { describe, expect, it } from 'vitest';
-import { roomName, shouldClose, type SpaceConnections } from './connections';
-import { generateTicket, isTicket, TICKET_TTL_MS, ticketExpiry } from './tickets';
-import { limitKeys, windowStart } from './limits';
-import { createSyncRoutes, parseJoinBody, readBearer } from './routes';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DeviceCounter } from '../guard/device-counter';
+import { isRecord } from '../guard/parse';
 import {
-  encodeBase32,
-  formatSyncCode,
-  generateDeviceToken,
-  generatePlainSyncCode,
-  normalizeSyncCode,
-  sha256Hex,
-} from './secrets';
-import type { DeviceAccess, NewDevice, NewSpace, NewTicket, SyncStore } from './store';
+  admit,
+  CLOSE_REVOKED,
+  cutOffRevoked,
+  SYNC_DEVICE_HEADER,
+  type RoomSocket,
+  type SpaceRooms,
+} from './connections';
+import type { Database } from './database';
+import { ipCounterName } from './guard';
+import { createSyncRoutes, type SyncBindings } from './routes';
+import { formatCode, hashSecret, newCode, newToken, parseCode, tokenFromHeader } from './secrets';
+import { createTestDatabase } from './test-database';
+import { TICKET_TTL_MS } from './tickets';
 
-describe('sync codes', () => {
-  it('has 26 characters of 128 random bits, shown in groups of 5', () => {
-    const plain = generatePlainSyncCode(() => new Uint8Array(16).fill(255));
-    expect(plain).toHaveLength(26);
-    expect(formatSyncCode(plain)).toMatch(/^([0-9A-Z]{5}-){5}[0-9A-Z]$/);
-    expect(generatePlainSyncCode()).not.toBe(generatePlainSyncCode());
+const DEVICE = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
+
+function deviceId(number: number): string {
+  return `3f2b8c1e-9a4d-4e6f-8b7a-${String(number).padStart(12, '0')}`;
+}
+
+interface Connection {
+  readonly spaceId: string;
+  readonly closedWith: () => number | undefined;
+}
+
+/**
+ * Test only: rooms that keep fake sockets but use the real access checks. Node can't make a 101
+ * response, so an opened connection answers 200. `beforeAccept` runs between ticket and room.
+ */
+function createTestRooms(db: Database) {
+  const sockets = new Map<unknown, RoomSocket[]>();
+  const connections: Connection[] = [];
+  const hooks = { beforeAccept: async () => {}, failCloses: 0 };
+  const rooms: SpaceRooms = {
+    idFromName: (name) => name,
+    get: (id) => {
+      const inRoom = sockets.get(id) ?? [];
+      sockets.set(id, inRoom);
+      return {
+        fetch: async (request) => {
+          await hooks.beforeAccept();
+          let attachment: unknown;
+          let closed: number | undefined;
+          const socket: RoomSocket = {
+            serializeAttachment: (value) => (attachment = value),
+            deserializeAttachment: () => attachment,
+            close: (code) => (closed = code),
+          };
+          inRoom.push(socket);
+          const spaceId = new URL(request.url).pathname.slice(1);
+          connections.push({ spaceId: String(id), closedWith: () => closed });
+          const syncDevice = request.headers.get(SYNC_DEVICE_HEADER) ?? '';
+          const admitted = await admit(db, { syncDevice, spaceId }, socket, [...inRoom]);
+          return new Response(null, { status: admitted ? 200 : 401 });
+        },
+        closeRevoked: async (spaceId) => {
+          if (hooks.failCloses-- > 0) throw new Error('Room unavailable');
+          await cutOffRevoked(db, spaceId, [...inRoom]);
+        },
+      };
+    },
+  };
+  return { rooms, connections, hooks };
+}
+
+function setup(vars: Partial<SyncBindings> = {}, turnstileOk = true) {
+  const { db, rows } = createTestDatabase();
+  const { rooms, connections, hooks } = createTestRooms(db);
+  const counters = new Map<unknown, DeviceCounter>();
+  const env: SyncBindings = {
+    DB: db,
+    SYNC_SPACE: rooms,
+    TURNSTILE_SECRET: 'secret',
+    DEVICE_COUNTER: {
+      idFromName: (name) => name,
+      get: (id) => {
+        const stored = new Map<string, unknown>();
+        const counter =
+          counters.get(id) ??
+          new DeviceCounter({
+            storage: {
+              get: async <T>(key: string) => stored.get(key) as T | undefined, // test fake: values are DayCount
+              put: async (key, value) => {
+                stored.set(key, value);
+              },
+            },
+          });
+        counters.set(id, counter);
+        return counter;
+      },
+    },
+    ...vars,
+  };
+  const routes = createSyncRoutes(async () => Response.json({ success: turnstileOk }));
+  const context = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} };
+  const request = (path: string, init: RequestInit) => routes.request(path, init, env, context);
+
+  function open(path: string, body?: unknown, device = DEVICE, ip = '203.0.113.7') {
+    const headers = { 'X-Device-Id': device, 'X-Turnstile-Token': 't', 'CF-Connecting-IP': ip };
+    return request(path, { method: 'POST', headers, body: JSON.stringify(body) });
+  }
+  function withToken(method: string, path: string, token: string) {
+    return request(path, { method, headers: { Authorization: `Bearer ${token}` } });
+  }
+  async function ticket(token: string): Promise<string> {
+    const body: unknown = await (await withToken('POST', '/ticket', token)).json();
+    return isRecord(body) ? String(body.ticket) : '';
+  }
+  const connect = (used: string, query = '') =>
+    request(`/ws?ticket=${used}${query}`, { headers: { Upgrade: 'websocket' } });
+  /** Opens a connection and returns it, to see later whether it was closed. */
+  async function online(token: string): Promise<Connection> {
+    expect((await connect(await ticket(token))).status).toBe(200);
+    const connection = connections.at(-1);
+    if (!connection) throw new Error('Expected a connection');
+    return connection;
+  }
+  return {
+    rows,
+    create: (device?: string, ip?: string) => open('/spaces', undefined, device, ip),
+    join: (code: unknown, device?: string, ip?: string) => open('/devices', { code }, device, ip),
+    replace: (token: string) => withToken('POST', '/code', token),
+    disconnect: (token: string) => withToken('DELETE', '/device', token),
+    askTicket: (token: string) => withToken('POST', '/ticket', token),
+    ticket,
+    connect,
+    online,
+    connections,
+    hooks,
+    request,
+  };
+}
+
+async function secrets(res: Response): Promise<{ code: string; token: string }> {
+  const body: unknown = await res.json();
+  if (!isRecord(body)) throw new Error('Expected an object');
+  return { code: String(body.code), token: String(body.token) };
+}
+
+describe('codes and tokens', () => {
+  it('makes a different 28-symbol code each time, grouped for reading', () => {
+    const codes = new Set(Array.from({ length: 200 }, newCode));
+    expect(codes.size).toBe(200);
+    for (const code of codes) {
+      expect(formatCode(code)).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}$/);
+      expect(parseCode(formatCode(code))).toBe(code);
+    }
   });
 
-  it('encodes known bytes', () => {
-    expect(encodeBase32(new Uint8Array([0, 0, 0, 0, 0]))).toBe('00000000');
-    expect(encodeBase32(new Uint8Array([255]))).toBe('ZW');
+  it('forgives how a person types a code', () => {
+    const code = `01${'A'.repeat(26)}`;
+    expect(parseCode(` oL${'a'.repeat(2)} ${'a'.repeat(4)}-${'a'.repeat(20)}\n`)).toBe(code);
+    expect(parseCode(code.slice(1))).toBeUndefined();
+    expect(parseCode(`${code}A`)).toBeUndefined();
+    expect(parseCode(`U${code.slice(1)}`)).toBeUndefined();
   });
 
-  it('reads what a person types, whatever the case, spacing and look-alike letters', () => {
-    const plain = generatePlainSyncCode(() => new Uint8Array(16).fill(1));
-    expect(normalizeSyncCode(formatSyncCode(plain).toLowerCase())).toBe(plain);
-    expect(normalizeSyncCode(` ${formatSyncCode(plain)} `)).toBe(plain);
-    expect(normalizeSyncCode('O'.repeat(26))).toBe('0'.repeat(26));
-    expect(normalizeSyncCode('l'.repeat(26))).toBe('1'.repeat(26));
+  it('reads only well-formed bearer tokens', () => {
+    const token = newToken();
+    expect(tokenFromHeader(`Bearer ${token}`)).toBe(token);
+    expect(tokenFromHeader(token)).toBeUndefined();
+    expect(tokenFromHeader('Bearer nope')).toBeUndefined();
+    expect(tokenFromHeader(undefined)).toBeUndefined();
   });
 
-  it('rejects text that cannot be a code', () => {
-    expect(normalizeSyncCode('')).toBeNull();
-    expect(normalizeSyncCode('ABC')).toBeNull();
-    expect(normalizeSyncCode('U'.repeat(26))).toBeNull();
-  });
-
-  it('hashes to stable hex', async () => {
-    expect(await sha256Hex('abc')).toBe(
+  it('hashes with SHA-256', async () => {
+    expect(await hashSecret('abc')).toBe(
       'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
     );
   });
-
-  it('makes distinct URL-safe tokens', () => {
-    const token = generateDeviceToken();
-    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    expect(token).not.toBe(generateDeviceToken());
-  });
 });
 
-describe('request parsing', () => {
-  it('reads join bodies and bearer headers', () => {
-    expect(parseJoinBody({ code: '0'.repeat(26) })).toBe('0'.repeat(26));
-    expect(parseJoinBody({ code: 'x' })).toBeNull();
-    expect(parseJoinBody({})).toBeNull();
-    expect(parseJoinBody(null)).toBeNull();
-    expect(readBearer('Bearer abc')).toBe('abc');
-    expect(readBearer('Basic abc')).toBeUndefined();
-    expect(readBearer(undefined)).toBeUndefined();
-  });
-
-  it('keys limits by device and, when known, by IP', () => {
-    expect(limitKeys('create', 'd1', undefined)).toHaveLength(1);
-    expect(limitKeys('join', 'd1', '1.2.3.4').map((k) => k.key)).toEqual([
-      'join:device:d1',
-      'join:ip:1.2.3.4',
-    ]);
-    expect(windowStart(Date.parse('2026-12-24T10:59:59Z'))).toBe(
-      Date.parse('2026-12-24T10:00:00Z'),
-    );
-  });
-});
-
-/** In-memory SyncStore with the same rules as the D1 one. */
-function fakeStore(): SyncStore {
-  const codes = new Map<string, string>(); // codeHash -> space
-  const devices = new Map<string, { spaceId: string; deviceId: string; revoked: boolean }>();
-  const hits = new Map<string, number>();
-  const tickets = new Map<string, NewTicket>();
-  const add = ({ spaceId, deviceId, tokenHash }: NewDevice) => {
-    for (const d of devices.values()) {
-      if (d.spaceId === spaceId && d.deviceId === deviceId) d.revoked = true;
-    }
-    devices.set(tokenHash, { spaceId, deviceId, revoked: false });
-  };
-  return {
-    async createSpace({ codeHash, ...device }: NewSpace) {
-      codes.set(codeHash, device.spaceId);
-      add(device);
-    },
-    async findSpaceByCodeHash(hash) {
-      return codes.get(hash);
-    },
-    async findSpaceByTokenHash(hash): Promise<DeviceAccess | undefined> {
-      const d = devices.get(hash);
-      return d && !d.revoked ? { spaceId: d.spaceId, deviceId: d.deviceId } : undefined;
-    },
-    async addDevice(device) {
-      add(device);
-    },
-    async replaceCode(spaceId, newCodeHash, keepTokenHash) {
-      for (const [hash, space] of codes) if (space === spaceId) codes.delete(hash);
-      codes.set(newCodeHash, spaceId);
-      for (const [hash, d] of devices)
-        if (d.spaceId === spaceId && hash !== keepTokenHash) d.revoked = true;
-    },
-    async revokeDevice(hash) {
-      const d = devices.get(hash);
-      if (d) d.revoked = true;
-    },
-    async createTicket(ticket) {
-      tickets.set(ticket.ticketHash, ticket);
-    },
-    async consumeTicket(hash, now) {
-      const ticket = tickets.get(hash);
-      tickets.delete(hash);
-      return ticket && ticket.expiresAt > now
-        ? { spaceId: ticket.spaceId, tokenHash: ticket.tokenHash }
-        : undefined;
-    },
-    async countHit(key, start) {
-      const k = `${key}@${start}`;
-      hits.set(k, (hits.get(k) ?? 0) + 1);
-      return hits.get(k) ?? 0;
-    },
-  };
-}
-
-/** Reads a string field of a JSON reply; fails the test when it is missing. */
-async function field(res: Response, key: string): Promise<string> {
-  const body: unknown = await res.json();
-  const value = typeof body === 'object' && body !== null ? Reflect.get(body, key) : undefined;
-  if (typeof value !== 'string') throw new Error(`reply has no "${key}"`);
-  return value;
-}
-
-/** A reply that holds both a code and a token, such as creating a space. */
-async function codeAndToken(res: Response): Promise<{ code: string; token: string }> {
-  const copy = res.clone();
-  return { code: await field(res, 'code'), token: await field(copy, 'token') };
-}
-
-const DEVICE_A = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
-const DEVICE_B = '4a2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6c';
-const okFetch: typeof fetch = async () => Response.json({ success: true });
-const badFetch: typeof fetch = async () => Response.json({ success: false });
-
-function setup(fetcher: typeof fetch = okFetch) {
-  const store = fakeStore();
-  const clock = { now: 0 };
-  const closed: string[] = []; // "device:<space>:<tokenHash>" and "others:<space>:<keepHash>"
-  const opened: { room: string; url: string; tokenHash: string | null }[] = [];
-  const connections: SpaceConnections = {
-    async closeDevice(space, hash) {
-      closed.push(`device:${space}:${hash}`);
-    },
-    async closeOthers(space, hash) {
-      closed.push(`others:${space}:${hash}`);
-    },
-  };
-  const namespace = {
-    idFromName: (name: string) => name,
-    get: (id: unknown) => ({
-      fetch: async (request: Request) => {
-        opened.push({
-          room: String(id),
-          url: request.url,
-          tokenHash: request.headers.get('X-Sync-Token-Hash'),
-        });
-        return new Response('room reached');
-      },
-      closeConnections: async () => {},
-    }),
-  };
-  const routes = createSyncRoutes({
-    fetcher,
-    getStore: () => store,
-    getConnections: () => connections,
-    now: () => clock.now,
-  });
-  const env = { SYNC_DB: {}, TURNSTILE_SECRET: 's', SYNC_SPACE: namespace };
-  const call = (
-    path: string,
-    init: RequestInit & { device?: string; bearer?: string; ip?: string } = {},
-  ) => {
-    const { device = DEVICE_A, bearer, ip, ...rest } = init;
-    const headers: Record<string, string> = {
-      'X-Device-Id': device,
-      'X-Turnstile-Token': 'tok',
-      'Content-Type': 'application/json',
-    };
-    if (bearer) headers.Authorization = `Bearer ${bearer}`;
-    if (ip) headers['CF-Connecting-IP'] = ip;
-    return routes.request(path, { method: 'POST', headers, ...rest }, env);
-  };
-  const openSocket = (ticket: string, extra = '') =>
-    routes.request(
-      `/ws?ticket=${ticket}${extra}`,
-      { headers: { Upgrade: 'websocket', 'Sec-WebSocket-Key': 'k' } },
-      env,
-    );
-  const plainGet = () => routes.request(`/ws?ticket=${'a'.repeat(32)}`, {}, env);
-  return { call, openSocket, plainGet, clock, closed, opened };
-}
-
-describe('sync routes', () => {
-  it('creates a space, then another device joins with the code', async () => {
-    const { call } = setup();
-    const created = await call('/spaces');
+describe('sync spaces', () => {
+  it('creates a space and lets a second device join it', async () => {
+    const api = setup();
+    const created = await api.create();
     expect(created.status).toBe(201);
-    const { code, token } = await codeAndToken(created);
-    expect(code).toMatch(/^([0-9A-Z]{5}-){5}[0-9A-Z]$/);
-
-    const joined = await call('/join', {
-      device: DEVICE_B,
-      body: JSON.stringify({ code: code.toLowerCase() }),
-    });
+    const { code } = await secrets(created);
+    const joined = await api.join(code.toLowerCase(), deviceId(2));
     expect(joined.status).toBe(201);
-    const tokenB = await field(joined, 'token');
-    expect(tokenB).not.toBe(token);
+    expect(api.rows('SELECT DISTINCT space_id FROM sync_devices')).toHaveLength(1);
+    expect(api.rows('SELECT id FROM sync_devices')).toHaveLength(2);
   });
 
-  it('refuses an unknown code, a bad body, a bad device ID and a failed bot check', async () => {
-    const { call } = setup();
-    expect((await call('/join', { body: JSON.stringify({ code: '0'.repeat(26) }) })).status).toBe(
-      404,
-    );
-    expect((await call('/join', { body: JSON.stringify({ code: 'nope' }) })).status).toBe(400);
-    expect((await call('/spaces', { device: 'not-a-uuid' })).status).toBe(400);
-    expect((await setup(badFetch).call('/spaces')).status).toBe(403);
+  it('stores hashes, never the code or the token', async () => {
+    const api = setup();
+    const { code, token } = await secrets(await api.create());
+    const plainCode = parseCode(code) ?? '';
+    const stored = JSON.stringify([
+      api.rows('SELECT * FROM sync_spaces'),
+      api.rows('SELECT * FROM sync_codes'),
+      api.rows('SELECT * FROM sync_devices'),
+    ]);
+    expect(stored).not.toContain(plainCode);
+    expect(stored).not.toContain(token);
+    expect(stored).toContain(await hashSecret(plainCode));
+    expect(stored).toContain(await hashSecret(token));
   });
 
-  it('limits creating spaces per device and per IP', async () => {
-    const { call } = setup();
-    for (let i = 0; i < 5; i++) expect((await call('/spaces')).status).toBe(201);
-    expect((await call('/spaces')).status).toBe(429);
-
-    const byIp = setup();
-    for (let i = 0; i < 10; i++) {
-      const device = `${i.toString(16).padStart(8, '0')}-9a4d-4e6f-8b7a-1c2d3e4f5a6b`;
-      expect((await byIp.call('/spaces', { device, ip: '9.9.9.9' })).status).toBe(201);
-    }
-    expect((await byIp.call('/spaces', { ip: '9.9.9.9' })).status).toBe(429);
+  it('refuses a malformed code and an unknown one', async () => {
+    const api = setup();
+    expect((await api.join('nope')).status).toBe(400);
+    expect((await api.join(undefined)).status).toBe(400);
+    const unknown = await api.join(newCode());
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: 'code_not_found' });
   });
 
-  it('replacing the code kills the old code and the other devices, not the caller', async () => {
-    const { call } = setup();
-    const { code, token } = await codeAndToken(await call('/spaces'));
-    const tokenB = await field(
-      await call('/join', { device: DEVICE_B, body: JSON.stringify({ code }) }),
-      'token',
-    );
+  it('replaces the code: the old one stops working and other devices are disconnected', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    const other = await secrets(await api.create());
 
-    const replaced = await call('/code/replace', { bearer: token });
+    const replaced = await api.replace(first.token);
     expect(replaced.status).toBe(200);
-    const newCode = await field(replaced, 'code');
-    expect(newCode).not.toBe(code);
+    const { code } = await secrets(replaced);
 
-    expect((await call('/join', { device: DEVICE_B, body: JSON.stringify({ code }) })).status).toBe(
-      404,
-    );
-    expect(
-      (await call('/join', { device: DEVICE_B, body: JSON.stringify({ code: newCode }) })).status,
-    ).toBe(201);
-    expect((await call('/code/replace', { bearer: tokenB })).status).toBe(401);
-    expect((await call('/code/replace', { bearer: token })).status).toBe(200);
+    expect((await api.join(first.code)).status).toBe(404);
+    expect((await api.disconnect(second.token)).status).toBe(401);
+    expect((await api.join(code, deviceId(2))).status).toBe(201);
+    expect((await api.replace(first.token)).status).toBe(200);
+    // Another space is not touched.
+    expect((await api.join(other.code, deviceId(2))).status).toBe(201);
+    expect((await api.disconnect(other.token)).status).toBe(204);
   });
 
-  it('a disconnected device token stops working', async () => {
-    const { call } = setup();
-    const token = await field(await call('/spaces'), 'token');
-    expect((await call('/disconnect', { bearer: token })).status).toBe(204);
-    expect((await call('/disconnect', { bearer: token })).status).toBe(401);
-    expect((await call('/code/replace', { bearer: token })).status).toBe(401);
+  it('cancels the old access of a device that joins the same space again', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    const again = await secrets(await api.join(first.code, deviceId(2).toUpperCase()));
+    expect((await api.disconnect(second.token)).status).toBe(401);
+    expect(api.rows('SELECT id FROM sync_devices')).toHaveLength(2);
+    // An unknown code changes nothing, and the same device can be in another space.
+    expect((await api.join(newCode(), deviceId(2))).status).toBe(404);
+    expect((await api.create(deviceId(2))).status).toBe(201);
+    expect((await api.disconnect(again.token)).status).toBe(204);
+    expect((await api.disconnect(first.token)).status).toBe(204);
   });
 
-  it('rejoining from the same device revokes its older token', async () => {
-    const { call } = setup();
-    const { code, token } = await codeAndToken(await call('/spaces'));
-    const again = await field(await call('/join', { body: JSON.stringify({ code }) }), 'token');
-    expect((await call('/disconnect', { bearer: token })).status).toBe(401);
-    expect((await call('/disconnect', { bearer: again })).status).toBe(204);
+  it('changes nothing when a revoked device tries to replace the code', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    expect((await api.disconnect(second.token)).status).toBe(204);
+    expect((await api.replace(second.token)).status).toBe(401);
+    expect((await api.join(first.code, deviceId(3))).status).toBe(201);
+    expect((await api.disconnect(first.token)).status).toBe(204);
   });
 
-  it('refuses requests without a token', async () => {
-    const { call } = setup();
-    expect((await call('/disconnect')).status).toBe(401);
-    expect((await call('/code/replace', { bearer: 'made-up' })).status).toBe(401);
+  it('keeps the space after its last device leaves, so the code still works', async () => {
+    const api = setup();
+    const { code, token } = await secrets(await api.create());
+    expect((await api.disconnect(token)).status).toBe(204);
+    expect((await api.disconnect(token)).status).toBe(401);
+    expect((await api.join(code)).status).toBe(201);
+  });
+
+  it('asks for a token to replace the code or disconnect', async () => {
+    const api = setup();
+    expect((await api.request('/code', { method: 'POST' })).status).toBe(401);
+    expect((await api.request('/device', { method: 'DELETE' })).status).toBe(401);
   });
 });
 
-describe('sync server', () => {
-  it('makes tickets of 128 bits and recognises only those', () => {
-    const ticket = generateTicket();
-    expect(isTicket(ticket)).toBe(true);
-    expect(generateTicket(() => new Uint8Array(16).fill(255))).toBe('f'.repeat(32));
-    expect(isTicket(undefined)).toBe(false);
-    expect(isTicket('abc')).toBe(false);
-    expect(isTicket('Z'.repeat(32))).toBe(false);
-    expect(ticketExpiry(1000)).toBe(1000 + TICKET_TTL_MS);
+describe('sync tickets', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('opens one connection, in the room of the device’s own space', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const other = await secrets(await api.create(deviceId(2)));
+    const own = await api.online(first.token);
+    const [space] = api.rows(
+      `SELECT space_id FROM sync_devices WHERE token_hash = '${await hashSecret(first.token)}'`,
+    );
+    expect(own.spaceId).toBe(space?.space_id);
+
+    // Nothing in the request can name another room.
+    const elsewhere = await api.online(other.token);
+    const ticket = await api.ticket(first.token);
+    const path = `/ws?ticket=${ticket}&space=${elsewhere.spaceId}&spaceId=${elsewhere.spaceId}`;
+    const headers = { Upgrade: 'websocket', [SYNC_DEVICE_HEADER]: 'forged' };
+    expect((await api.request(path, { headers })).status).toBe(200);
+    expect(api.connections.at(-1)?.spaceId).toBe(own.spaceId);
   });
 
-  it('puts every space in its own room', () => {
-    expect(roomName('a')).not.toBe(roomName('b'));
+  it('refuses a used, unknown, malformed or missing ticket', async () => {
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    const ticket = await api.ticket(token);
+    const both = await Promise.all([api.connect(ticket), api.connect(ticket)]);
+    expect(both.map((res) => res.status).sort()).toEqual([200, 401]);
+    expect((await api.connect(ticket)).status).toBe(401);
+    expect((await api.connect(newToken())).status).toBe(401);
+    expect((await api.connect('nope')).status).toBe(401);
+    // The device token is not a ticket.
+    expect((await api.connect(token)).status).toBe(401);
+    const headers = { Upgrade: 'websocket' };
+    expect((await api.request('/ws', { headers })).status).toBe(401);
+    expect(api.connections).toHaveLength(1);
   });
 
-  it('decides which connections to close', () => {
-    expect(shouldClose('t1', { only: 't1' })).toBe(true);
-    expect(shouldClose('t2', { only: 't1' })).toBe(false);
-    expect(shouldClose('t2', { except: 't1' })).toBe(true);
-    expect(shouldClose('t1', { except: 't1' })).toBe(false);
-    // A connection with no known token is closed when everyone else must go, and kept otherwise.
-    expect(shouldClose(undefined, { except: 't1' })).toBe(true);
-    expect(shouldClose(undefined, { only: 't1' })).toBe(false);
-    expect(shouldClose('t1', {})).toBe(false);
+  it('refuses an expired ticket, and clears it when the next one is issued', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    const inTime = await api.ticket(token);
+    const late = await api.ticket(token);
+    vi.advanceTimersByTime(TICKET_TTL_MS - 1);
+    expect((await api.connect(inTime)).status).toBe(200);
+    vi.advanceTimersByTime(1);
+    expect((await api.connect(late)).status).toBe(401);
+    expect(api.rows('SELECT * FROM sync_tickets')).toHaveLength(1);
+    await api.ticket(token);
+    expect(api.rows('SELECT * FROM sync_tickets')).toHaveLength(1);
   });
 
-  it("opens the socket in the room of the ticket's own space", async () => {
-    const { call, openSocket, opened } = setup();
-    const token = await field(await call('/spaces'), 'token');
-    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
-    // Asking for another path changes nothing: the room comes from the server's record.
-    const res = await openSocket(ticket, '&space=someone-elses-space');
-    expect(res.status).not.toBe(401);
-    expect(opened).toHaveLength(1);
-    const [only] = opened;
-    expect(only?.room).toMatch(/^space:/);
-    expect(only?.url).toBe(`https://sync/${only?.room.slice('space:'.length)}`);
-    expect(only?.tokenHash).toBe(await sha256Hex(token));
+  it('stores only the hash of a ticket', async () => {
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    const ticket = await api.ticket(token);
+    const stored = JSON.stringify(api.rows('SELECT * FROM sync_tickets'));
+    expect(stored).not.toContain(ticket);
+    expect(stored).toContain(await hashSecret(ticket));
   });
 
-  it("never lets one space reach another space's room", async () => {
-    const { call, openSocket, opened } = setup();
-    const a = await field(await call('/spaces'), 'token');
-    const b = await field(await call('/spaces', { device: DEVICE_B }), 'token');
-    await openSocket(await field(await call('/ticket', { bearer: a }), 'ticket'));
-    await openSocket(await field(await call('/ticket', { bearer: b }), 'ticket'));
-    expect(opened).toHaveLength(2);
-    expect(opened[0]?.room).not.toBe(opened[1]?.room);
+  it('gives no ticket to a revoked device or without a token', async () => {
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    await api.disconnect(token);
+    expect((await api.askTicket(token)).status).toBe(401);
+    expect((await api.request('/ticket', { method: 'POST' })).status).toBe(401);
   });
 
-  it('refuses a ticket used twice', async () => {
-    const { call, openSocket, opened } = setup();
-    const token = await field(await call('/spaces'), 'token');
-    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
-    expect((await openSocket(ticket)).status).not.toBe(401);
-    expect((await openSocket(ticket)).status).toBe(401);
-    expect(opened).toHaveLength(1);
+  it('cancels the tickets of a device that loses access', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    const beforeRejoin = await api.ticket(second.token);
+    const again = await secrets(await api.join(first.code, deviceId(2)));
+    const beforeReplace = await api.ticket(again.token);
+    await api.replace(first.token);
+    const beforeLeave = await api.ticket(first.token);
+    await api.disconnect(first.token);
+    for (const ticket of [beforeRejoin, beforeReplace, beforeLeave]) {
+      expect((await api.connect(ticket)).status).toBe(401);
+    }
+    expect(api.rows('SELECT * FROM sync_tickets')).toHaveLength(0);
+    expect(api.connections).toHaveLength(0);
   });
 
-  it('refuses an expired ticket', async () => {
-    const { call, openSocket, clock, opened } = setup();
-    const token = await field(await call('/spaces'), 'token');
-    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
-    clock.now = TICKET_TTL_MS;
-    expect((await openSocket(ticket)).status).toBe(401);
-    expect(opened).toHaveLength(0);
+  it('answers 426 to a plain request and keeps the ticket', async () => {
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    const ticket = await api.ticket(token);
+    expect((await api.request(`/ws?ticket=${ticket}`, {})).status).toBe(426);
+    expect((await api.connect(ticket)).status).toBe(200);
+  });
+});
+
+describe('open connections', () => {
+  async function threeDevices() {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    const stranger = await secrets(await api.create(deviceId(3)));
+    return {
+      api,
+      first,
+      second,
+      sockets: {
+        first: await api.online(first.token),
+        second: await api.online(second.token),
+        stranger: await api.online(stranger.token),
+      },
+    };
+  }
+
+  it('closes only the device that disconnects', async () => {
+    const { api, second, sockets } = await threeDevices();
+    const secondTab = await api.online(second.token);
+    await api.disconnect(second.token);
+    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
+    expect(secondTab.closedWith()).toBe(CLOSE_REVOKED);
+    expect(sockets.first.closedWith()).toBeUndefined();
+    expect(sockets.stranger.closedWith()).toBeUndefined();
   });
 
-  it('refuses made-up tickets, plain requests and a missing token', async () => {
-    const { call, openSocket, plainGet, opened } = setup();
-    expect((await openSocket('f'.repeat(32))).status).toBe(401);
-    expect((await openSocket('nope')).status).toBe(401);
-    expect((await call('/ticket')).status).toBe(401);
-    expect((await plainGet()).status).toBe(426);
-    expect(opened).toHaveLength(0);
+  it('closes every device but the caller when the code is replaced', async () => {
+    const { api, first, sockets } = await threeDevices();
+    await api.replace(first.token);
+    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
+    expect(sockets.first.closedWith()).toBeUndefined();
+    expect(sockets.stranger.closedWith()).toBeUndefined();
   });
 
-  it('refuses a ticket whose device was revoked after it was issued', async () => {
-    const { call, openSocket, opened } = setup();
-    const token = await field(await call('/spaces'), 'token');
-    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
-    await call('/disconnect', { bearer: token });
-    expect((await openSocket(ticket)).status).toBe(401);
-    expect(opened).toHaveLength(0);
+  it('closes the old connection of a device that joins again', async () => {
+    const { api, first, sockets } = await threeDevices();
+    const again = await secrets(await api.join(first.code, deviceId(2)));
+    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
+    expect(sockets.first.closedWith()).toBeUndefined();
+    expect(sockets.stranger.closedWith()).toBeUndefined();
+    expect((await api.online(again.token)).closedWith()).toBeUndefined();
   });
 
-  it('closes open connections when a device disconnects', async () => {
-    const { call, closed } = setup();
-    const token = await field(await call('/spaces'), 'token');
-    await call('/disconnect', { bearer: token });
-    expect(closed).toEqual([expect.stringMatching(/^device:.+:/)]);
-    expect(closed[0]?.endsWith(await sha256Hex(token))).toBe(true);
+  it('refuses a device revoked after its ticket was used but before the room let it in', async () => {
+    const { api, second } = await threeDevices();
+    const ticket = await api.ticket(second.token);
+    api.hooks.beforeAccept = async () => {
+      await api.disconnect(second.token);
+    };
+    expect((await api.connect(ticket)).status).toBe(401);
+    expect(api.connections.at(-1)?.closedWith()).toBe(CLOSE_REVOKED);
   });
 
-  it("closes the other devices' connections when the code is replaced", async () => {
-    const { call, closed } = setup();
-    const token = await field(await call('/spaces'), 'token');
-    await call('/code/replace', { bearer: token });
-    expect(closed).toHaveLength(1);
-    expect(closed[0]?.startsWith('others:')).toBe(true);
-    expect(closed[0]?.endsWith(await sha256Hex(token))).toBe(true);
+  it('tries again if the room fails, and catches up on the next connection', async () => {
+    const { api, first, second, sockets } = await threeDevices();
+    api.hooks.failCloses = 1;
+    await api.disconnect(second.token);
+    expect(sockets.second.closedWith()).toBe(CLOSE_REVOKED);
+
+    const third = await secrets(await api.join(first.code, deviceId(4)));
+    const missed = await api.online(third.token);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    api.hooks.failCloses = 2;
+    expect((await api.disconnect(third.token)).status).toBe(204);
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+    expect(missed.closedWith()).toBeUndefined();
+    await api.online(first.token);
+    expect(missed.closedWith()).toBe(CLOSE_REVOKED);
+  });
+});
+
+describe('sync guard', () => {
+  it('refuses a missing device ID and a failed bot check, and creates nothing', async () => {
+    const api = setup({}, false);
+    expect((await api.request('/spaces', { method: 'POST' })).status).toBe(400);
+    expect((await api.create()).status).toBe(403);
+    expect((await api.join(newCode())).status).toBe(403);
+    expect(api.rows('SELECT id FROM sync_spaces')).toHaveLength(0);
+  });
+
+  it('limits each device to 3 new spaces and 10 joins a day by default', async () => {
+    const api = setup();
+    for (let i = 0; i < 3; i++) expect((await api.create()).status).toBe(201);
+    expect((await api.create()).status).toBe(429);
+    for (let i = 0; i < 10; i++) expect((await api.join(newCode())).status).toBe(404);
+    expect((await api.join(newCode())).status).toBe(429);
+    expect((await api.create(deviceId(1))).status).toBe(201);
+  });
+
+  it('limits each IP to 20 new spaces and 50 joins a day by default', async () => {
+    const api = setup();
+    for (let i = 0; i < 20; i++) expect((await api.create(deviceId(i))).status).toBe(201);
+    expect((await api.create(deviceId(20))).status).toBe(429);
+    for (let i = 0; i < 50; i++) {
+      expect((await api.join(newCode(), deviceId(i))).status).toBe(404);
+    }
+    expect((await api.join(newCode(), deviceId(50))).status).toBe(429);
+    expect((await api.create(deviceId(21), '198.51.100.1')).status).toBe(201);
+  });
+
+  it('does not charge the IP for a device that is over its own limit', async () => {
+    const api = setup({ SYNC_CREATE_DEVICE_LIMIT: '1', SYNC_CREATE_IP_LIMIT: '2' });
+    expect((await api.create()).status).toBe(201);
+    expect((await api.create()).status).toBe(429);
+    expect((await api.create(deviceId(1))).status).toBe(201);
+  });
+
+  it('does not charge the device when its network is over the limit', async () => {
+    const api = setup({ SYNC_CREATE_DEVICE_LIMIT: '1', SYNC_CREATE_IP_LIMIT: '1' });
+    expect((await api.create(deviceId(1))).status).toBe(201);
+    expect((await api.create()).status).toBe(429);
+    expect((await api.create(DEVICE, '198.51.100.1')).status).toBe(201);
+  });
+
+  it('does not use up an attempt for a malformed code', async () => {
+    const api = setup({ SYNC_JOIN_DEVICE_LIMIT: '1' });
+    const { code } = await secrets(await api.create());
+    expect((await api.join(code.slice(1))).status).toBe(400);
+    expect((await api.join(code)).status).toBe(201);
+  });
+
+  it('counts an IPv6 /64 network as one address', () => {
+    expect(ipCounterName('203.0.113.7')).toBe('ip:203.0.113.7');
+    const network = 'ip:2001:db8:0:1::/64';
+    expect(ipCounterName('2001:db8:0:1:aaaa::1')).toBe(network);
+    expect(ipCounterName('2001:0DB8:0000:0001:1:2:3:4')).toBe(network);
+    expect(ipCounterName('2001:db8:0:2::1')).not.toBe(network);
+    expect(ipCounterName('2001:db8::1')).toBe('ip:2001:db8:0:0::/64');
+    expect(ipCounterName(undefined)).toBe('ip:unknown');
   });
 });

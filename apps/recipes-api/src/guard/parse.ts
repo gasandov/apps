@@ -1,16 +1,16 @@
-import type { AiFeature } from './limits';
+import type { CountedFeature } from './limits';
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-export function isFeature(value: unknown): value is AiFeature {
-  return value === 'chef' || value === 'import';
+export function isFeature(value: unknown): value is CountedFeature {
+  return value === 'chef' || value === 'import' || value === 'sync_create' || value === 'sync_join';
 }
 
 export function parseConsumeBody(
   raw: unknown,
-): { feature: AiFeature; limit: number; peek: boolean } | undefined {
+): { feature: CountedFeature; limit: number; peek: boolean } | undefined {
   if (!isRecord(raw) || !isFeature(raw.feature) || typeof raw.limit !== 'number') return undefined;
   return { feature: raw.feature, limit: raw.limit, peek: raw.peek === true };
 }

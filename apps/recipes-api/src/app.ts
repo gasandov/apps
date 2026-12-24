@@ -23,7 +23,7 @@ app.use(
   '*',
   cors({
     origin: ['https://recipes.apps-recipes-api.workers.dev', 'http://localhost:8081'],
-    allowHeaders: ['Content-Type', 'X-Device-Id', 'X-Turnstile-Token', 'Authorization'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Device-Id', 'X-Turnstile-Token'],
     exposeHeaders: ['X-Remaining'],
   }),
 );
