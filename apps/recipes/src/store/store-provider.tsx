@@ -58,6 +58,15 @@ export function StoreProvider({
         return;
       }
       addSampleRecipes(store);
+      // Mock recipes for local testing (`start:mock`). The import must stay
+      // inside `if (__DEV__)`: that is what keeps them out of production builds.
+      if (__DEV__) {
+        const { mockSizeFromText, setMockRecipes } = await import('@/dev/seed-mock-recipes');
+        if (!active) {
+          return;
+        }
+        setMockRecipes(store, mockSizeFromText(process.env.EXPO_PUBLIC_MOCK_RECIPES));
+      }
       await persister.startAutoSave();
     }
 

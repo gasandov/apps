@@ -54,6 +54,9 @@
   },
   "scripts": {
     "start": "expo start",
+    "start:mock": "EXPO_PUBLIC_MOCK_RECIPES=100 expo start",
+    "start:mock:500": "EXPO_PUBLIC_MOCK_RECIPES=500 expo start",
+    "start:mock:1000": "EXPO_PUBLIC_MOCK_RECIPES=1000 expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
