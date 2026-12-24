@@ -172,7 +172,7 @@ Each task is one PR, in order.
 - [x] **P2. Past weeks.** The menu of a past week can be viewed but not changed; the present week (all its days) and future weeks stay editable. Lista de compras starts at the present week. *Tests:* past-week rule. *Manual check:* past week on Menú, direct links.
 - [x] **P3. Menu actions.** «Generar con CHEF» and «Generar al azar» share one row under the week strip, with CHEF highlighted in an empty week; «Vaciar menú» goes after the last day. *Manual check:* empty, planned, future and past weeks.
 - [x] **P4. Filters on demand.** A «Filtros» button shows or hides the Recetas filters, and the number of results shows while searching or filtering. *Manual check:* filters keep their values when hidden.
-- [ ] **P5. Cook pages.** «Cocinar con lo que tengo» shows 10 recipes per page, and the «Siempre tengo» ingredients go below their field. *Tests:* paging. *Manual check:* 1000 recipes.
+- [x] **P5. Cook pages.** «Cocinar con lo que tengo» shows 10 recipes per page, and the «Siempre tengo» ingredients go below their field. *Tests:* paging. *Manual check:* 1000 recipes.
 
 ### Milestone 7: Google Play (later)
 Publish the Android app: EAS build and submit, Google Play developer account (one-time US$25), closed test first. Planned when the owner decides to start.

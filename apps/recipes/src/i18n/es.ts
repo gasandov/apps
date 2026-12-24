@@ -138,6 +138,12 @@ export const es = {
       ingredientQuantity: 'Escribe la cantidad (como 2, 1.5 o 1/2) o elige «Al gusto» en Unidad.',
     },
   },
+  pager: {
+    label: 'Páginas',
+    previous: 'Anterior',
+    next: 'Siguiente',
+    position: (page: number, pageCount: number) => `Página ${page} de ${pageCount}`,
+  },
   cookWith: {
     title: 'Cocinar con lo que tengo',
     open: 'Cocinar con lo que tengo',
