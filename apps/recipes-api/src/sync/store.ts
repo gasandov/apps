@@ -12,6 +12,10 @@ export interface SyncStore {
   replaceCode(spaceId: string, newCodeHash: string, keepTokenHash: string): Promise<void>;
   /** Revokes one device token. */
   revokeDevice(tokenHash: string): Promise<void>;
+  /** Saves a single-use ticket for a device token. Expired tickets are cleared. */
+  createTicket(ticket: NewTicket, now: number): Promise<void>;
+  /** Uses a ticket up: returns who it was issued to, or undefined when unknown, used or expired. */
+  consumeTicket(ticketHash: string, now: number): Promise<TicketOwner | undefined>;
   /** Counts one hit in a time window and returns how many there are now, this one included. */
   countHit(key: string, windowStart: number): Promise<number>;
 }
@@ -24,6 +28,18 @@ export interface NewDevice {
 
 export interface NewSpace extends NewDevice {
   readonly codeHash: string;
+}
+
+export interface NewTicket {
+  readonly ticketHash: string;
+  readonly spaceId: string;
+  readonly tokenHash: string;
+  readonly expiresAt: number;
+}
+
+export interface TicketOwner {
+  readonly spaceId: string;
+  readonly tokenHash: string;
 }
 
 export interface DeviceAccess {
@@ -121,6 +137,30 @@ export function createD1SyncStore(db: D1Like, now: () => number = Date.now): Syn
         .prepare('UPDATE devices SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL')
         .bind(now(), tokenHash)
         .run();
+    },
+
+    async createTicket({ ticketHash, spaceId, tokenHash, expiresAt }, now) {
+      await db.batch([
+        db.prepare('DELETE FROM sync_tickets WHERE expires_at <= ?').bind(now),
+        db
+          .prepare(
+            'INSERT INTO sync_tickets (ticket_hash, space_id, token_hash, expires_at) VALUES (?, ?, ?, ?)',
+          )
+          .bind(ticketHash, spaceId, tokenHash, expiresAt),
+      ]);
+    },
+
+    async consumeTicket(ticketHash, now) {
+      // One statement deletes and returns the row, so two sockets can't use the same ticket.
+      const row = await db
+        .prepare(
+          'DELETE FROM sync_tickets WHERE ticket_hash = ? AND expires_at > ? RETURNING space_id, token_hash',
+        )
+        .bind(ticketHash, now)
+        .first();
+      const spaceId = readString(row, 'space_id');
+      const tokenHash = readString(row, 'token_hash');
+      return spaceId !== undefined && tokenHash !== undefined ? { spaceId, tokenHash } : undefined;
     },
 
     async countHit(key, windowStart) {

@@ -47,4 +47,6 @@ pnpm exec wrangler d1 create recipes-sync      # prints the database_id
 # put that id in wrangler.jsonc (d1_databases[0].database_id; an id is not a secret)
 pnpm exec wrangler d1 migrations apply recipes-sync --remote
 ```
+The second migration adds the single-use tickets for the sync WebSocket. The sync rooms themselves are Durable Objects (`SyncSpace`, free SQLite storage), created by the Worker's own deploy, so there is nothing else to set up.
+
 The Worker also needs the existing `TURNSTILE_SECRET`. Do this before the Worker is deployed with the sync routes: `wrangler deploy` fails while `database_id` is still the placeholder.

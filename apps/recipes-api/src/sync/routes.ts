@@ -10,16 +10,26 @@ import {
   normalizeSyncCode,
   sha256Hex,
 } from './secrets';
+import {
+  createSpaceConnections,
+  roomOf,
+  TOKEN_HASH_HEADER,
+  type SpaceConnections,
+  type SpaceNamespace,
+} from './connections';
+import { generateTicket, isTicket, ticketExpiry } from './tickets';
 import { createD1SyncStore, type D1Like, type SyncStore } from './store';
 
 export interface SyncBindings {
   readonly SYNC_DB: D1Like;
   readonly TURNSTILE_SECRET: string;
+  readonly SYNC_SPACE: SpaceNamespace;
 }
 
 export interface SyncRouteDeps {
   readonly fetcher?: typeof fetch;
   readonly getStore?: (env: SyncBindings) => SyncStore;
+  readonly getConnections?: (env: SyncBindings) => SpaceConnections;
   readonly now?: () => number;
 }
 
@@ -52,6 +62,7 @@ export function readBearer(header: string | undefined): string | undefined {
 export function createSyncRoutes({
   fetcher,
   getStore = (env) => createD1SyncStore(env.SYNC_DB),
+  getConnections = (env) => createSpaceConnections(env.SYNC_SPACE),
   now = Date.now,
 }: SyncRouteDeps = {}) {
   const routes = new Hono<Env>();
@@ -121,13 +132,45 @@ export function createSyncRoutes({
     const { spaceId, tokenHash } = c.var.access;
     const plain = generatePlainSyncCode();
     await c.var.store.replaceCode(spaceId, await sha256Hex(plain), tokenHash);
+    await getConnections(c.env).closeOthers(spaceId, tokenHash);
     return c.json({ code: formatSyncCode(plain) });
   });
 
   // Disconnect this device; its local data stays on the device.
   routes.post('/disconnect', authed, async (c) => {
-    await c.var.store.revokeDevice(c.var.access.tokenHash);
+    const { spaceId, tokenHash } = c.var.access;
+    await c.var.store.revokeDevice(tokenHash);
+    await getConnections(c.env).closeDevice(spaceId, tokenHash);
     return c.body(null, 204);
+  });
+
+  // A device that is allowed in asks for a ticket, then opens the WebSocket with it.
+  routes.post('/ticket', authed, async (c) => {
+    const { spaceId, tokenHash } = c.var.access;
+    const ticket = generateTicket();
+    await c.var.store.createTicket(
+      { ticketHash: await sha256Hex(ticket), spaceId, tokenHash, expiresAt: ticketExpiry(now()) },
+      now(),
+    );
+    return c.json({ ticket }, 201);
+  });
+
+  // Opens the sync WebSocket. The room is the ticket's own space; nothing in the request picks it.
+  routes.get('/ws', async (c) => {
+    if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') {
+      return c.json({ error: 'upgrade_required' }, 426);
+    }
+    const ticket = c.req.query('ticket');
+    if (!isTicket(ticket)) return c.json({ error: 'invalid_ticket' }, 401);
+    const owner = await c.var.store.consumeTicket(await sha256Hex(ticket), now());
+    // The device may have been revoked after it got the ticket.
+    const access = owner ? await c.var.store.findSpaceByTokenHash(owner.tokenHash) : undefined;
+    if (!owner || access?.spaceId !== owner.spaceId)
+      return c.json({ error: 'invalid_ticket' }, 401);
+    const headers = new Headers(c.req.raw.headers);
+    headers.set(TOKEN_HASH_HEADER, owner.tokenHash);
+    const forwarded = new Request(`https://sync/${owner.spaceId}`, { headers });
+    return roomOf(c.env.SYNC_SPACE, owner.spaceId).fetch(forwarded);
   });
 
   return routes;

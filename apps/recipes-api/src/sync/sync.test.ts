@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { roomName, shouldClose, type SpaceConnections } from './connections';
+import { generateTicket, isTicket, TICKET_TTL_MS, ticketExpiry } from './tickets';
 import { limitKeys, windowStart } from './limits';
 import { createSyncRoutes, parseJoinBody, readBearer } from './routes';
 import {
@@ -9,7 +11,7 @@ import {
   normalizeSyncCode,
   sha256Hex,
 } from './secrets';
-import type { DeviceAccess, NewDevice, NewSpace, SyncStore } from './store';
+import type { DeviceAccess, NewDevice, NewSpace, NewTicket, SyncStore } from './store';
 
 describe('sync codes', () => {
   it('has 26 characters of 128 random bits, shown in groups of 5', () => {
@@ -79,6 +81,7 @@ function fakeStore(): SyncStore {
   const codes = new Map<string, string>(); // codeHash -> space
   const devices = new Map<string, { spaceId: string; deviceId: string; revoked: boolean }>();
   const hits = new Map<string, number>();
+  const tickets = new Map<string, NewTicket>();
   const add = ({ spaceId, deviceId, tokenHash }: NewDevice) => {
     for (const d of devices.values()) {
       if (d.spaceId === spaceId && d.deviceId === deviceId) d.revoked = true;
@@ -110,6 +113,16 @@ function fakeStore(): SyncStore {
       const d = devices.get(hash);
       if (d) d.revoked = true;
     },
+    async createTicket(ticket) {
+      tickets.set(ticket.ticketHash, ticket);
+    },
+    async consumeTicket(hash, now) {
+      const ticket = tickets.get(hash);
+      tickets.delete(hash);
+      return ticket && ticket.expiresAt > now
+        ? { spaceId: ticket.spaceId, tokenHash: ticket.tokenHash }
+        : undefined;
+    },
     async countHit(key, start) {
       const k = `${key}@${start}`;
       hits.set(k, (hits.get(k) ?? 0) + 1);
@@ -139,8 +152,38 @@ const badFetch: typeof fetch = async () => Response.json({ success: false });
 
 function setup(fetcher: typeof fetch = okFetch) {
   const store = fakeStore();
-  const routes = createSyncRoutes({ fetcher, getStore: () => store, now: () => 0 });
-  const env = { SYNC_DB: {}, TURNSTILE_SECRET: 's' };
+  const clock = { now: 0 };
+  const closed: string[] = []; // "device:<space>:<tokenHash>" and "others:<space>:<keepHash>"
+  const opened: { room: string; url: string; tokenHash: string | null }[] = [];
+  const connections: SpaceConnections = {
+    async closeDevice(space, hash) {
+      closed.push(`device:${space}:${hash}`);
+    },
+    async closeOthers(space, hash) {
+      closed.push(`others:${space}:${hash}`);
+    },
+  };
+  const namespace = {
+    idFromName: (name: string) => name,
+    get: (id: unknown) => ({
+      fetch: async (request: Request) => {
+        opened.push({
+          room: String(id),
+          url: request.url,
+          tokenHash: request.headers.get('X-Sync-Token-Hash'),
+        });
+        return new Response('room reached');
+      },
+      closeConnections: async () => {},
+    }),
+  };
+  const routes = createSyncRoutes({
+    fetcher,
+    getStore: () => store,
+    getConnections: () => connections,
+    now: () => clock.now,
+  });
+  const env = { SYNC_DB: {}, TURNSTILE_SECRET: 's', SYNC_SPACE: namespace };
   const call = (
     path: string,
     init: RequestInit & { device?: string; bearer?: string; ip?: string } = {},
@@ -155,7 +198,14 @@ function setup(fetcher: typeof fetch = okFetch) {
     if (ip) headers['CF-Connecting-IP'] = ip;
     return routes.request(path, { method: 'POST', headers, ...rest }, env);
   };
-  return { call };
+  const openSocket = (ticket: string, extra = '') =>
+    routes.request(
+      `/ws?ticket=${ticket}${extra}`,
+      { headers: { Upgrade: 'websocket', 'Sec-WebSocket-Key': 'k' } },
+      env,
+    );
+  const plainGet = () => routes.request(`/ws?ticket=${'a'.repeat(32)}`, {}, env);
+  return { call, openSocket, plainGet, clock, closed, opened };
 }
 
 describe('sync routes', () => {
@@ -241,5 +291,109 @@ describe('sync routes', () => {
     const { call } = setup();
     expect((await call('/disconnect')).status).toBe(401);
     expect((await call('/code/replace', { bearer: 'made-up' })).status).toBe(401);
+  });
+});
+
+describe('sync server', () => {
+  it('makes tickets of 128 bits and recognises only those', () => {
+    const ticket = generateTicket();
+    expect(isTicket(ticket)).toBe(true);
+    expect(generateTicket(() => new Uint8Array(16).fill(255))).toBe('f'.repeat(32));
+    expect(isTicket(undefined)).toBe(false);
+    expect(isTicket('abc')).toBe(false);
+    expect(isTicket('Z'.repeat(32))).toBe(false);
+    expect(ticketExpiry(1000)).toBe(1000 + TICKET_TTL_MS);
+  });
+
+  it('puts every space in its own room', () => {
+    expect(roomName('a')).not.toBe(roomName('b'));
+  });
+
+  it('decides which connections to close', () => {
+    expect(shouldClose('t1', { only: 't1' })).toBe(true);
+    expect(shouldClose('t2', { only: 't1' })).toBe(false);
+    expect(shouldClose('t2', { except: 't1' })).toBe(true);
+    expect(shouldClose('t1', { except: 't1' })).toBe(false);
+    // A connection with no known token is closed when everyone else must go, and kept otherwise.
+    expect(shouldClose(undefined, { except: 't1' })).toBe(true);
+    expect(shouldClose(undefined, { only: 't1' })).toBe(false);
+    expect(shouldClose('t1', {})).toBe(false);
+  });
+
+  it("opens the socket in the room of the ticket's own space", async () => {
+    const { call, openSocket, opened } = setup();
+    const token = await field(await call('/spaces'), 'token');
+    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
+    // Asking for another path changes nothing: the room comes from the server's record.
+    const res = await openSocket(ticket, '&space=someone-elses-space');
+    expect(res.status).not.toBe(401);
+    expect(opened).toHaveLength(1);
+    const [only] = opened;
+    expect(only?.room).toMatch(/^space:/);
+    expect(only?.url).toBe(`https://sync/${only?.room.slice('space:'.length)}`);
+    expect(only?.tokenHash).toBe(await sha256Hex(token));
+  });
+
+  it("never lets one space reach another space's room", async () => {
+    const { call, openSocket, opened } = setup();
+    const a = await field(await call('/spaces'), 'token');
+    const b = await field(await call('/spaces', { device: DEVICE_B }), 'token');
+    await openSocket(await field(await call('/ticket', { bearer: a }), 'ticket'));
+    await openSocket(await field(await call('/ticket', { bearer: b }), 'ticket'));
+    expect(opened).toHaveLength(2);
+    expect(opened[0]?.room).not.toBe(opened[1]?.room);
+  });
+
+  it('refuses a ticket used twice', async () => {
+    const { call, openSocket, opened } = setup();
+    const token = await field(await call('/spaces'), 'token');
+    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
+    expect((await openSocket(ticket)).status).not.toBe(401);
+    expect((await openSocket(ticket)).status).toBe(401);
+    expect(opened).toHaveLength(1);
+  });
+
+  it('refuses an expired ticket', async () => {
+    const { call, openSocket, clock, opened } = setup();
+    const token = await field(await call('/spaces'), 'token');
+    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
+    clock.now = TICKET_TTL_MS;
+    expect((await openSocket(ticket)).status).toBe(401);
+    expect(opened).toHaveLength(0);
+  });
+
+  it('refuses made-up tickets, plain requests and a missing token', async () => {
+    const { call, openSocket, plainGet, opened } = setup();
+    expect((await openSocket('f'.repeat(32))).status).toBe(401);
+    expect((await openSocket('nope')).status).toBe(401);
+    expect((await call('/ticket')).status).toBe(401);
+    expect((await plainGet()).status).toBe(426);
+    expect(opened).toHaveLength(0);
+  });
+
+  it('refuses a ticket whose device was revoked after it was issued', async () => {
+    const { call, openSocket, opened } = setup();
+    const token = await field(await call('/spaces'), 'token');
+    const ticket = await field(await call('/ticket', { bearer: token }), 'ticket');
+    await call('/disconnect', { bearer: token });
+    expect((await openSocket(ticket)).status).toBe(401);
+    expect(opened).toHaveLength(0);
+  });
+
+  it('closes open connections when a device disconnects', async () => {
+    const { call, closed } = setup();
+    const token = await field(await call('/spaces'), 'token');
+    await call('/disconnect', { bearer: token });
+    expect(closed).toEqual([expect.stringMatching(/^device:.+:/)]);
+    expect(closed[0]?.endsWith(await sha256Hex(token))).toBe(true);
+  });
+
+  it("closes the other devices' connections when the code is replaced", async () => {
+    const { call, closed } = setup();
+    const token = await field(await call('/spaces'), 'token');
+    await call('/code/replace', { bearer: token });
+    expect(closed).toHaveLength(1);
+    expect(closed[0]?.startsWith('others:')).toBe(true);
+    expect(closed[0]?.endsWith(await sha256Hex(token))).toBe(true);
   });
 });

@@ -12,9 +12,11 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
     "@apps/shared": "workspace:*",
-    "hono": "^5.0.3"
+    "hono": "^5.0.3",
+    "tinybase": "^10.1.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "eslint": "^9.39.5",
     "eslint-plugin-import": "^2.32.0",
     "typescript": "~6.0.3",

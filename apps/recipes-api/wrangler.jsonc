@@ -5,7 +5,11 @@
   "compatibility_date": "2026-12-20",
   // Guest guard (task 3): one Durable Object per device holds its daily AI counters.
   "durable_objects": {
-    "bindings": [{ "name": "DEVICE_COUNTER", "class_name": "DeviceCounter" }],
+    "bindings": [
+      { "name": "DEVICE_COUNTER", "class_name": "DeviceCounter" },
+      // Sync server (S2): one room per sync space, TinyBase data in the object's SQLite storage.
+      { "name": "SYNC_SPACE", "class_name": "SyncSpace" },
+    ],
   },
   // Workers AI (free tier) for the llama and mistral CHEF providers.
   "ai": { "binding": "AI" },
@@ -19,7 +23,10 @@
       "migrations_dir": "migrations",
     },
   ],
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] },
+    { "tag": "v2", "new_sqlite_classes": ["SyncSpace"] },
+  ],
   // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
   "vars": {
     "CHEF_DAILY_LIMIT": "10",
