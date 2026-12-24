@@ -52,7 +52,7 @@ Local: `npx wrangler d1 migrations apply recipes --local`, once per new migratio
 
 Each sync space has its own `SyncSpace` Durable Object, which keeps the space's recipes in its own SQLite storage (free plan) and passes changes between devices ([ADR 0009](decisions/0009-tinybase-sync.md)). The deploy creates it, so there is nothing to set up. D1 only decides who may connect.
 
-**Shared daily limit:** the free plan allows 100,000 written rows and 5 million read rows a day for all Durable Objects together, `DeviceCounter` included. When either runs out, Durable Objects can't start until 00:00 UTC, so CHEF, imports and sync all stop. Rooms are built to use little: waking one reads about 130 rows and writes none, an edit writes one or a few, and the access check every 30 minutes adds one while a device is connected. Usage: Cloudflare dashboard → Durable Objects.
+**Shared daily limit:** the free plan allows 100,000 written rows and 5 million read rows a day for all Durable Objects together, `DeviceCounter` included. When either runs out, Durable Objects can't start until 00:00 UTC, so CHEF, imports and sync all stop. Rooms are built to use little: waking one reads about 130 rows and writes none, a small edit writes one, saving a whole recipe up to about 17, and the access check every 30 minutes adds one while a device is connected. Usage: Cloudflare dashboard → Durable Objects.
 
 ## Tokens and secrets
 

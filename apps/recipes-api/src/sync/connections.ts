@@ -38,7 +38,7 @@ export function enterRoom(
 /**
  * Asks a space's room to close the connections of removed devices. It never throws: the devices are
  * already removed, and failing would lose the new code or token the caller is about to receive.
- * If both tries fail, the room catches up the next time a device connects.
+ * If both tries fail, the room catches up on the next connection or its next access check.
  */
 export async function closeRevoked(rooms: SpaceRooms, spaceId: string): Promise<void> {
   try {
