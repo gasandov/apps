@@ -23,6 +23,7 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - **Showing and replacing the code:** a connected device that holds the code can show it. "Generar código nuevo" cancels the old code and disconnects the other devices.
 - **Using both:** connecting Google on a synced device links its space to that account. If the account already has a space, the app asks first and then merges the two. Codes and devices of the old space move to the Google one, and the old space is deleted only after the merge is confirmed.
 - **Disconnecting** a device keeps its local data.
+- **Deleting against editing** (owner, 2026-12-24): if one device deletes a recipe and another edits it before they sync, the deletion wins, whichever came last. The other options were that the latest action wins, or that an edit always brings the recipe back. This one is the easiest to understand, and the case should be rare. Open tabs follow the same rule.
 - **Trust:** a joined device is trusted with its own space's content, so it may delete it or fill it up. It must not be able to lose or corrupt what others stored without them seeing it, crash the room again and again, do more harm after it is removed than leave the space full, or harm other spaces or CHEF.
 
 **Limits**, approved by the owner on 2026-12-24 (how they work: [hosting.md](../hosting.md#sync-rooms-durable-objects)):
