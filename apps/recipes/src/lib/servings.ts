@@ -14,3 +14,8 @@ export function parseServingsParam(value: unknown, fallback: number): number {
 export function stepServings(servings: number, step: number): number {
   return Math.min(MAX_SERVINGS, Math.max(MIN_SERVINGS, Math.round(servings + step)));
 }
+
+/** What a dish is cooked for: its servings on every day it is eaten, up to 99. */
+export function batchServings({ servings, days }: Readonly<{ servings: number; days: number }>) {
+  return Math.min(MAX_SERVINGS, servings * days);
+}

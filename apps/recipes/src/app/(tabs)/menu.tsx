@@ -16,13 +16,22 @@ import { VStack } from '@/components/ui/vstack';
 import { useShownWeek } from '@/hooks/use-shown-week';
 import { es } from '@/i18n/es';
 import { planWeek, weekColumns } from '@/lib/menu';
-import { dayIndexOf } from '@/lib/week';
+import { dayIndexOf, isPastWeek } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
 import { clearWeek, setMealOut, weekDishesFromTables, weekMealsOutFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
 
+/** The line under the week: that it is over, or how to start an empty one. */
+function messageOfWeek(isPast: boolean, hasPlans: boolean, hasDishes: boolean): string | null {
+  if (isPast) {
+    return hasPlans ? es.menu.pastWeek : es.menu.pastWeekEmpty;
+  }
+  return hasDishes ? null : es.menu.emptyWeek(es.menu.addDish);
+}
+
 export default function MenuScreen() {
   const { today, weekStart, setWeekStart } = useShownWeek();
+  const isPast = isPastWeek(weekStart, today);
   const todayIndex = dayIndexOf(weekStart, today);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   // True until today's card has been scrolled to, once, when the screen first opens.
@@ -77,6 +86,7 @@ export default function MenuScreen() {
     [dishes, showBreakfast, showDinner, mealsOutOfWeek],
   );
 
+  const hasPlans = dishes.length > 0 || mealsOutOfWeek.size > 0;
   const plannedDays = useMemo(
     () =>
       new Set(
@@ -87,6 +97,8 @@ export default function MenuScreen() {
     [week],
   );
 
+  const weekMessage = messageOfWeek(isPast, hasPlans, dishes.length > 0);
+
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView
@@ -96,38 +108,42 @@ export default function MenuScreen() {
         <VStack space="md" className="px-1.5 pb-4">
           <Heading size="2xl">{es.menu.title}</Heading>
           <WeekSwitcher weekStart={weekStart} today={today} onChange={setWeekStart} />
-          <Button
-            variant="outline"
-            className="min-h-11 self-start"
-            onPress={() => setChefOpen(true)}
-          >
-            <ButtonText>{es.menu.generateWithChef}</ButtonText>
-          </Button>
-          <Button
-            variant="outline"
-            className="min-h-11 self-start"
-            onPress={() => setRandomOpen(true)}
-          >
-            <ButtonText>{es.menu.generateRandom}</ButtonText>
-          </Button>
-          {dishes.length > 0 || mealsOutOfWeek.size > 0 ? (
-            <Button
-              variant="outline"
-              className="min-h-11 self-start"
-              onPress={() => setClearOpen(true)}
-            >
-              <ButtonText className="text-destructive">{es.menu.clear}</ButtonText>
-            </Button>
-          ) : null}
+          {isPast ? null : (
+            <>
+              <Button
+                variant="outline"
+                className="min-h-11 self-start"
+                onPress={() => setChefOpen(true)}
+              >
+                <ButtonText>{es.menu.generateWithChef}</ButtonText>
+              </Button>
+              <Button
+                variant="outline"
+                className="min-h-11 self-start"
+                onPress={() => setRandomOpen(true)}
+              >
+                <ButtonText>{es.menu.generateRandom}</ButtonText>
+              </Button>
+              {hasPlans ? (
+                <Button
+                  variant="outline"
+                  className="min-h-11 self-start"
+                  onPress={() => setClearOpen(true)}
+                >
+                  <ButtonText className="text-destructive">{es.menu.clear}</ButtonText>
+                </Button>
+              ) : null}
+            </>
+          )}
           <WeekStrip
             weekStart={weekStart}
             todayIndex={todayIndex}
             plannedDays={plannedDays}
             onSelectDay={(day) => scrollToDay(day, true)}
           />
-          {dishes.length === 0 ? (
-            <Text className="text-muted-foreground">{es.menu.emptyWeek(es.menu.addDish)}</Text>
-          ) : null}
+          {weekMessage === null ? null : (
+            <Text className="text-muted-foreground">{weekMessage}</Text>
+          )}
         </VStack>
         <View
           className="flex-row flex-wrap"
@@ -151,6 +167,7 @@ export default function MenuScreen() {
                 weekStart={weekStart}
                 plannedDay={plannedDay}
                 isToday={plannedDay.day === todayIndex}
+                readOnly={isPast}
                 onSetMealOut={(day, meal, out) => setMealOut(store, weekStart, day, meal, out)}
               />
             </View>

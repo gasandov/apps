@@ -1,4 +1,10 @@
-import { MAX_SERVINGS, MIN_SERVINGS, parseServingsParam, stepServings } from '../servings';
+import {
+  batchServings,
+  MAX_SERVINGS,
+  MIN_SERVINGS,
+  parseServingsParam,
+  stepServings,
+} from '../servings';
 
 describe('stepServings', () => {
   it('adds and removes servings', () => {
@@ -27,5 +33,16 @@ describe('parseServingsParam', () => {
     expect(parseServingsParam(undefined, 4)).toBe(4);
     expect(parseServingsParam('', 4)).toBe(4);
     expect(parseServingsParam('muchas', 3)).toBe(3);
+  });
+});
+
+describe('batchServings', () => {
+  it('covers every day the dish is eaten', () => {
+    expect(batchServings({ servings: 4, days: 1 })).toBe(4);
+    expect(batchServings({ servings: 4, days: 3 })).toBe(12);
+  });
+
+  it(`stops at ${MAX_SERVINGS}`, () => {
+    expect(batchServings({ servings: 50, days: 3 })).toBe(MAX_SERVINGS);
   });
 });
