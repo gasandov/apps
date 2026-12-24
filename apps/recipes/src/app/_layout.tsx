@@ -20,6 +20,7 @@ import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { LoadingScreen } from '@/components/loading-screen';
 import { ScreenHeader } from '@/components/navigation/screen-header';
 import { TabBar } from '@/components/navigation/tab-bar';
+import { StorageBanner } from '@/components/storage-banner';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
@@ -89,6 +90,8 @@ function AppNavigator() {
             <Stack.Screen name="menu/dish/[id]" options={{ title: es.dishForm.editTitle }} />
           </Stack>
         </View>
+        {/* Here and not in a screen: forms close before a save finishes. */}
+        <StorageBanner />
         <TabBar />
       </View>
     </ThemeProvider>

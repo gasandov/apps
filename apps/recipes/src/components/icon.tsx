@@ -24,6 +24,7 @@ type SolidGlyph =
   | 'pause'
   | 'play'
   | 'stop'
+  | 'triangle-exclamation'
   | 'user-group'
   | 'utensils'
   | 'xmark';

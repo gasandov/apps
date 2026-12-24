@@ -15,9 +15,9 @@ import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
+import { useRemovePhoto } from '@/hooks/use-remove-photo';
 import { es } from '@/i18n/es';
 import { ingredientParts } from '@/lib/ingredient-text';
-import { removePhoto } from '@/lib/photo-storage';
 import { recipeTimeLabel } from '@/lib/recipe-details';
 import { scaleIngredients } from '@/lib/scaling';
 import { parseServingsParam } from '@/lib/servings';
@@ -69,6 +69,7 @@ function RecipeDetail({
   const time = recipeTimeLabel(recipe);
   const tags = [recipe.cuisine, recipe.course].filter((tag) => tag !== '');
   const store = useAppStore();
+  const removePhotoOnceSaved = useRemovePhoto();
   const goBack = useGoBack();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [askingChef, setAskingChef] = useState(false);
@@ -238,7 +239,7 @@ function RecipeDetail({
           // Leave first, so the screen doesn't flash "not found" for the deleted recipe.
           goBack();
           deleteRecipe(store, recipe.id);
-          removePhoto(recipe.photoUri);
+          removePhotoOnceSaved(recipe.photoUri);
         }}
       />
     </ScrollView>
