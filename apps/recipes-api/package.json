@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "deploy": "sh scripts/deploy.sh",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

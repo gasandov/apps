@@ -30,7 +30,7 @@ Workers & Pages → recipes → Deployments → pick a previous deployment → R
 
 A second Worker, `recipes-api`, serves the CHEF API (Hono, [ADR 0020](decisions/0020-chef-api-hono-and-folder.md)). `GET /health` answers `{"status":"ok","service":"recipes-api"}`.
 
-One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `npx wrangler deploy`, watch paths `apps/recipes-api/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
+One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `pnpm run deploy`, watch paths `apps/recipes-api/*`, `packages/shared/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
 
 Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
 
@@ -42,9 +42,16 @@ One-time setup (owner), from `apps/recipes-api`, **before** merging the PR that 
 
 1. `npx wrangler login`, with the account that holds the `recipes-api` Worker.
 2. `npx wrangler d1 create recipes`, then copy the `database_id` it prints into `wrangler.jsonc` (an ID is not a secret).
-3. `npx wrangler d1 migrations apply recipes --remote`.
+3. Give the `recipes-api` build its own API token, not shared with the `recipes` build: Cloudflare → `recipes-api` → Settings → Build → API token → Create new token. Then add **Account → D1 → Edit** to it in My Profile → API Tokens, as Cloudflare leaves it out.
+4. In Settings → Build → Branch control, keep **Enable Preview Builds** off for `recipes-api`. With it on, code from any branch would run with that token before anyone reviews it.
 
-Deploys do not apply migrations. When a PR adds one, run step 3 from its branch before merging.
+**Merging applies new migrations** ([ADR 0027](decisions/0027-migrations-on-deploy.md)): the build of `main` runs `pnpm run deploy`, which applies the pending ones to the live database, then deploys. It refuses to run anywhere else. If a migration fails, the deploy stops and the old version stays live; earlier files stay applied, and the failed one, which left nothing behind, must be fixed because it blocks every later deploy.
+
+- A PR with a migration says so at the top.
+- **The previous version must keep reading and writing correctly with the new tables**, not only during the deploy: a rollback in the dashboard brings back old code, never old tables. Adding a table or a column with a default is usually fine. A unique index, a constraint or a trigger on an existing table is not, unless the live code already respects it; then use two PRs.
+- Deleting or rewriting data needs the owner's explicit approval first.
+- Never edit a migration that was applied: it won't run again. Add a new file.
+- **To undo, add a new migration that corrects the old one.** Restoring is the last resort. D1 can go back to any minute of the last 7 days (free plan), but it also brings back removed devices and old codes, and drops devices and spaces added since then. Recipes are in Durable Objects, so it doesn't touch them. First revert the PR on `main` and let it deploy, or the same migration is applied again. Then `npx wrangler d1 time-travel restore recipes --timestamp=<time>`, and remove devices and replace codes again where needed.
 
 Local: `npx wrangler d1 migrations apply recipes --local`, once per new migration, before `pnpm --filter @apps/recipes-api dev`.
 
