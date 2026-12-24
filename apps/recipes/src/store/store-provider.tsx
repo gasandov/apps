@@ -8,11 +8,14 @@ import {
 } from 'react';
 
 import { createAppStore, type AppStore } from './create-store';
+import { createDeviceStorage, type DeviceStorage, type StorageStatus } from './device-storage';
 import { TinyBaseProvider } from './hooks';
 import { createAppPersister, hasSavedData } from './persister';
 import { addSampleRecipes } from './sample-recipes';
 
 const StoreContext = createContext<AppStore | null>(null);
+const SaveContext = createContext<DeviceStorage['save'] | null>(null);
+const StorageStatusContext = createContext<StorageStatus>('ok');
 
 /**
  * Creates the store, loads saved data from the device, then keeps saving
@@ -20,8 +23,8 @@ const StoreContext = createContext<AppStore | null>(null);
  * screen ever shows an empty store by mistake; until then `fallback` shows.
  * `onReady` is called once loading has finished.
  *
- * If saved data exists but can't be read, the app runs in memory and never
- * saves, so the unreadable data is not overwritten.
+ * If saving or loading fails, the app keeps working in memory and
+ * `useStorageStatus` says so.
  */
 export function StoreProvider({
   children,
@@ -29,60 +32,36 @@ export function StoreProvider({
   onReady,
 }: Readonly<PropsWithChildren<{ fallback?: ReactNode; onReady?: () => void }>>) {
   const [store] = useState(createAppStore);
-  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState<StorageStatus>('ok');
+  // Set once loading has finished.
+  const [storage, setStorage] = useState<DeviceStorage>();
+  const ready = storage !== undefined;
 
   useEffect(() => {
     let active = true;
-    let loading = true;
-    let loadFailed = false;
-    // On a first launch there is nothing to read, and the load reports that
-    // as an error, which is expected.
-    const hadSavedData = hasSavedData();
-    const persister = createAppPersister(store, (error) => {
-      if (loading) {
-        loadFailed = true;
-      }
-      if (hadSavedData || !loading) {
-        console.error('Device storage error', error);
-      }
-    });
+    const opening = createDeviceStorage(store, { hasSavedData, createAppPersister }, setStatus);
 
-    async function start() {
-      await persister.load();
-      loading = false;
-      if (!active) {
-        return;
-      }
-      if (loadFailed && hadSavedData) {
-        console.error('Saved data could not be read; changes will not be saved');
-        return;
-      }
+    async function prepare() {
       addSampleRecipes(store);
       // Mock recipes for local testing (`start:mock`). The import must stay
       // inside `if (__DEV__)`: that is what keeps them out of production builds.
       if (__DEV__) {
         const { mockSizeFromText, setMockRecipes } = await import('@/dev/seed-mock-recipes');
-        if (!active) {
-          return;
+        if (active) {
+          setMockRecipes(store, mockSizeFromText(process.env.EXPO_PUBLIC_MOCK_RECIPES));
         }
-        setMockRecipes(store, mockSizeFromText(process.env.EXPO_PUBLIC_MOCK_RECIPES));
       }
-      await persister.startAutoSave();
     }
 
-    start()
-      .catch((error: unknown) => {
-        console.error('Could not start device storage', error);
-      })
-      .finally(() => {
-        if (active) {
-          setReady(true);
-        }
-      });
+    void opening.start(prepare).then(() => {
+      if (active) {
+        setStorage(opening);
+      }
+    });
 
     return () => {
       active = false;
-      void persister.destroy();
+      opening.close();
     };
   }, [store]);
 
@@ -92,12 +71,16 @@ export function StoreProvider({
     }
   }, [ready, onReady]);
 
-  if (!ready) {
+  if (storage === undefined) {
     return fallback;
   }
   return (
     <StoreContext value={store}>
-      <TinyBaseProvider store={store}>{children}</TinyBaseProvider>
+      <SaveContext value={storage.save}>
+        <StorageStatusContext value={status}>
+          <TinyBaseProvider store={store}>{children}</TinyBaseProvider>
+        </StorageStatusContext>
+      </SaveContext>
     </StoreContext>
   );
 }
@@ -109,4 +92,21 @@ export function useAppStore(): AppStore {
     throw new Error('useAppStore must be used inside StoreProvider');
   }
   return store;
+}
+
+/**
+ * Saves every change made so far and says whether it was really written. Changes
+ * save on their own; use this only when something depends on the result.
+ */
+export function useSaveNow(): DeviceStorage['save'] {
+  const save = useContext(SaveContext);
+  if (save === null) {
+    throw new Error('useSaveNow must be used inside StoreProvider');
+  }
+  return save;
+}
+
+/** Whether changes are being saved on this device. */
+export function useStorageStatus(): StorageStatus {
+  return useContext(StorageStatusContext);
 }

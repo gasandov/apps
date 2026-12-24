@@ -7,16 +7,18 @@ import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
 import { es } from '@/i18n/es';
+import { removePhotoOnceSaved } from '@/lib/photo-cleanup';
 import { photoToDelete } from '@/lib/photo-files';
 import { removePhoto } from '@/lib/photo-storage';
 import { draftFromRecipe, keepSavedFields } from '@/lib/recipe-draft';
 import { getRecipe, updateRecipe } from '@/store/recipes';
-import { useAppStore } from '@/store/store-provider';
+import { useAppStore, useSaveNow } from '@/store/store-provider';
 
 export default function EditRecipeScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = typeof params.id === 'string' ? params.id : '';
   const store = useAppStore();
+  const saveNow = useSaveNow();
   const goBack = useGoBack();
   // Read once: the form edits a copy, so changes from elsewhere don't overwrite typing.
   const [saved] = useState(() => getRecipe(store, id));
@@ -39,7 +41,7 @@ export default function EditRecipeScreen() {
         updateRecipe(store, saved.id, keepSavedFields(input, saved));
         const replaced = photoToDelete(saved.photoUri, input.photoUri ?? '');
         if (replaced !== undefined) {
-          removePhoto(replaced);
+          void removePhotoOnceSaved(replaced, saveNow, removePhoto);
         }
         goBack();
       }}
