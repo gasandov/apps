@@ -11,24 +11,28 @@ export interface TicketOwner {
   readonly spaceId: string;
 }
 
-/** Issues a ticket for the token's device, or undefined for an unknown token. Clears expired ones. */
+/**
+ * Issues a ticket for the token's device, or undefined for an unknown token. It replaces the
+ * device's previous one, so tickets don't pile up. If two tabs connect at the same moment, the one
+ * whose ticket was replaced is refused and asks for another.
+ */
 export async function issueTicket(
   db: Database,
   token: string,
   now = Date.now(),
 ): Promise<string | undefined> {
   const ticket = newToken();
-  const [, issued] = await db.batch([
-    db.prepare('DELETE FROM sync_tickets WHERE expires_at <= ?').bind(now),
-    db
-      .prepare(
-        `INSERT INTO sync_tickets (ticket_hash, sync_device, expires_at)
-         SELECT ?, id, ? FROM sync_devices WHERE token_hash = ?
-         RETURNING sync_device`,
-      )
-      .bind(await hashSecret(ticket), now + TICKET_TTL_MS, await hashSecret(token)),
-  ]);
-  return issued?.results.length ? ticket : undefined;
+  const { results } = await db
+    .prepare(
+      `INSERT INTO sync_tickets (sync_device, ticket_hash, expires_at)
+       SELECT id, ?, ? FROM sync_devices WHERE token_hash = ?
+       ON CONFLICT (sync_device) DO UPDATE
+         SET ticket_hash = excluded.ticket_hash, expires_at = excluded.expires_at
+       RETURNING sync_device`,
+    )
+    .bind(await hashSecret(ticket), now + TICKET_TTL_MS, await hashSecret(token))
+    .all();
+  return results.length > 0 ? ticket : undefined;
 }
 
 /**

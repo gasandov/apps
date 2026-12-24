@@ -1,10 +1,8 @@
 -- Single-use tickets that let a device open the sync WebSocket without its token in the URL.
 -- `sync_device` is sync_devices.id, not the app's own device ID: removing a device's entry, for
--- whatever reason, removes its tickets too.
+-- whatever reason, removes its ticket too. As the key, it keeps one ticket per device.
 CREATE TABLE sync_tickets (
-  ticket_hash TEXT PRIMARY KEY,
-  sync_device TEXT NOT NULL REFERENCES sync_devices (id) ON DELETE CASCADE,
+  sync_device TEXT PRIMARY KEY REFERENCES sync_devices (id) ON DELETE CASCADE,
+  ticket_hash TEXT NOT NULL UNIQUE,
   expires_at INTEGER NOT NULL
-);
-CREATE INDEX sync_tickets_by_device ON sync_tickets (sync_device);
-CREATE INDEX sync_tickets_by_expiry ON sync_tickets (expires_at);
+) WITHOUT ROWID;

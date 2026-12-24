@@ -1,3 +1,4 @@
+import type { RoomSocket } from 'cloudflare:workers';
 import { isRecord } from '../guard/parse';
 import type { Database } from './database';
 import type { TicketOwner } from './tickets';
@@ -17,12 +18,6 @@ export interface SpaceRoom {
 export interface SpaceRooms {
   idFromName(name: string): unknown;
   get(id: unknown): SpaceRoom;
-}
-
-export interface RoomSocket {
-  serializeAttachment(value: unknown): void;
-  deserializeAttachment(): unknown;
-  close(code: number, reason: string): void;
 }
 
 function roomOf(rooms: SpaceRooms, spaceId: string): SpaceRoom {
@@ -64,16 +59,20 @@ export function deviceOf(socket: RoomSocket): string | undefined {
     : undefined;
 }
 
-export function isCutOff(socket: RoomSocket): boolean {
+/** `WebSocket.OPEN`, which Node's types don't know as a constant here. */
+const OPEN = 1;
+
+/** Whether a connection may still be used: neither side closed it and it was not cut off. */
+export function isLive(socket: RoomSocket): boolean {
   const attachment = socket.deserializeAttachment();
-  return isRecord(attachment) && attachment.cutOff === true;
+  return socket.readyState === OPEN && !(isRecord(attachment) && attachment.cutOff === true);
 }
 
 /**
  * Closes a connection and marks it. The runtime keeps listing and reading a closed socket until the
  * other side answers, which a hostile client may never do, so the room must be able to skip it.
  */
-function cutOff(socket: RoomSocket): void {
+export function cutOff(socket: RoomSocket): void {
   socket.serializeAttachment({ cutOff: true });
   socket.close(CLOSE_REVOKED, 'revoked');
 }

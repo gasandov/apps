@@ -3,6 +3,7 @@
 The web app is a static export served by a Cloudflare Worker (free plan). Cloudflare builds it from `main` with Workers Builds; see [ADR 0017](decisions/0017-web-hosting-cloudflare-workers-builds.md). Nothing secret is stored in this repo.
 
 ## One-time setup (owner, in the Cloudflare dashboard)
+
 1. Workers & Pages → Create → Import a repository → install the Cloudflare GitHub app on `gasandov/apps` (only this repository).
 2. Project name `recipes`. Root directory `apps/recipes`.
 3. Build command: `cd ../.. && pnpm install --frozen-lockfile && cd apps/recipes && pnpm build:web`
@@ -12,17 +13,21 @@ The web app is a static export served by a Cloudflare Worker (free plan). Cloudf
 7. Save and deploy. The URL looks like `https://recipes.<account>.workers.dev`.
 
 ## Checks after a deploy
+
 - The home page loads and sample recipes appear.
 - Open a recipe, then reload the page on `/recipes/<id>`: the app must open, not a 404.
 - Light and dark mode, and a phone-width window.
 
 ## Rollback
+
 Workers & Pages → recipes → Deployments → pick a previous deployment → Rollback.
 
 ## Local preview
+
 `pnpm --filter @apps/recipes build:web` then `npx wrangler dev` inside `apps/recipes`.
 
 ## CHEF API (`apps/recipes-api`)
+
 A second Worker, `recipes-api`, serves the CHEF API (Hono, [ADR 0020](decisions/0020-chef-api-hono-and-folder.md)). `GET /health` answers `{"status":"ok","service":"recipes-api"}`.
 
 One-time setup (owner): create a second Workers Builds project from the same repository. Name `recipes-api`, root directory `apps/recipes-api`, build command `cd ../.. && pnpm install --frozen-lockfile`, deploy command `npx wrangler deploy`, watch paths `apps/recipes-api/*` and `pnpm-lock.yaml`, build variable `NODE_VERSION` = `22`.
@@ -30,7 +35,8 @@ One-time setup (owner): create a second Workers Builds project from the same rep
 Local: `pnpm --filter @apps/recipes-api dev`, then open `http://localhost:8787/health`.
 
 ### Database (D1)
-The API keeps sync spaces, codes and devices ([ADR 0024](decisions/0024-sync-code-and-google.md)) in one D1 database, `recipes` (free plan). Its tables are the SQL files in `apps/recipes-api/migrations/`.
+
+The API keeps sync spaces, codes, devices and connection tickets ([ADR 0024](decisions/0024-sync-code-and-google.md)) in one D1 database, `recipes` (free plan). Its tables are the SQL files in `apps/recipes-api/migrations/`.
 
 One-time setup (owner), from `apps/recipes-api`, **before** merging the PR that adds the database:
 
@@ -43,13 +49,18 @@ Deploys do not apply migrations. When a PR adds one, run step 3 from its branch 
 Local: `npx wrangler d1 migrations apply recipes --local`, once per new migration, before `pnpm --filter @apps/recipes-api dev`.
 
 ### Sync rooms (Durable Objects)
+
 Each sync space has its own `SyncSpace` Durable Object, which keeps the space's recipes in its own SQLite storage (free plan) and passes changes between devices ([ADR 0009](decisions/0009-tinybase-sync.md)). The deploy creates it, so there is nothing to set up. D1 only decides who may connect.
 
+**Shared daily limit:** the free plan allows 100,000 written rows and 5 million read rows a day for all Durable Objects together, `DeviceCounter` included. When either runs out, Durable Objects can't start until 00:00 UTC, so CHEF, imports and sync all stop. Rooms are built to use little: waking one reads about 130 rows and writes none, an edit writes one or a few, and the access check every 30 minutes adds one while a device is connected. Usage: Cloudflare dashboard → Durable Objects.
+
 ## Tokens and secrets
+
 Two separate things, never mixed:
 
 **Infra token (build and deploy tools only).** A Cloudflare custom token limited to the `apps` account, with an expiry date (renew whenever needed). Permissions: Account → Workers Scripts Edit, D1 Edit, Workers R2 Storage Edit, Account Settings Read; User → User Details Read, Memberships Read (`wrangler` needs these two to find the account). No DNS or Zone permissions while we use `*.workers.dev`. Stored as the environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Never in the repo or in chat.
 
 **CHEF at runtime (no Cloudflare token).**
+
 - Workers AI (chat model and Whisper): the Worker uses the built-in `env.AI` binding declared in `wrangler.jsonc`. No token needed. A Workers AI Read token would only be needed if something outside Cloudflare called the AI directly, which our plan does not do.
 - Claude Haiku: needs an Anthropic API key stored as a Worker secret (`wrangler secret put ANTHROPIC_API_KEY`). Set a monthly spend limit in the Anthropic console.

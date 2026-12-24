@@ -1,9 +1,10 @@
+import type { RoomContext, RoomSocket } from 'cloudflare:workers';
 import { createMergeableStore } from 'tinybase';
-import { createDurableObjectSqlStoragePersister } from 'tinybase/persisters/persister-durable-object-sql-storage';
 import { WsServerDurableObject } from 'tinybase/synchronizers/synchronizer-ws-server-durable-object';
-import type { RoomContext, WorkerSocket } from 'cloudflare:workers';
-import { admit, cutOffRevoked, deviceOf, isCutOff, SYNC_DEVICE_HEADER } from './connections';
+import { planAccessCheck, runAccessCheck } from './access-check';
+import { admit, cutOff, cutOffRevoked, isLive, SYNC_DEVICE_HEADER } from './connections';
 import type { Database } from './database';
+import { createRoomPersister } from './room-persister';
 
 interface SpaceEnv {
   readonly DB: Database;
@@ -16,18 +17,17 @@ interface SpaceEnv {
 export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
   constructor(ctx: RoomContext, env: SpaceEnv) {
     // TinyBase sends each change to every listed socket in one loop, and sending to a closed one
-    // throws. Without this, a revoked client that never answers the close would stop the others
-    // from syncing.
+    // throws. The runtime lists a closed socket until the other side answers, so without this one
+    // client that never does would stop the others from syncing.
     const listAll = ctx.getWebSockets.bind(ctx);
-    ctx.getWebSockets = (tag) => listAll(tag).filter((socket) => !isCutOff(socket));
+    ctx.getWebSockets = (tag) => listAll(tag).filter(isLive);
     super(ctx, env);
   }
 
   createPersister() {
-    // One SQL row per record. The default keeps the whole space in a single row, which has a size
-    // limit and is rewritten on every change.
-    return createDurableObjectSqlStoragePersister(createMergeableStore(), this.ctx.storage.sql, {
-      mode: 'fragmented',
+    return createRoomPersister(createMergeableStore(), this.ctx.storage, (error) => {
+      console.error('Room storage failed, restarting the room', error);
+      this.ctx.abort('Room storage failed');
     });
   }
 
@@ -44,7 +44,14 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
       socket &&
       syncDevice &&
       (await admit(this.env.DB, { syncDevice, spaceId }, socket, this.ctx.getWebSockets()));
-    return admitted ? response : Response.json({ error: 'invalid_ticket' }, { status: 401 });
+    if (!admitted) return Response.json({ error: 'invalid_ticket' }, { status: 401 });
+    try {
+      await planAccessCheck(this.ctx.storage);
+    } catch (error) {
+      cutOff(socket);
+      throw error;
+    }
+    return response;
   }
 
   /** Closes the connections of devices that are no longer in the space. Called by the Worker. */
@@ -52,8 +59,18 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     return cutOffRevoked(this.env.DB, spaceId, this.ctx.getWebSockets());
   }
 
-  /** A revoked client that ignores the close could go on sending, so its messages are dropped. */
-  webSocketMessage(socket: WorkerSocket, message: ArrayBuffer | string): void {
-    if (deviceOf(socket) !== undefined) super.webSocketMessage(socket, message);
+  /** The runtime calls this when a planned access check is due. */
+  alarm(): Promise<void> {
+    return runAccessCheck(
+      this.ctx.storage,
+      () => this.ctx.getWebSockets().length > 0,
+      // The path of a room is its space ID (see `enterRoom`).
+      () => this.closeRevoked(this.getPathId()),
+    );
+  }
+
+  /** A client that ignores the close could go on sending, so its messages are dropped. */
+  webSocketMessage(socket: RoomSocket, message: ArrayBuffer | string): void {
+    if (isLive(socket)) super.webSocketMessage(socket, message);
   }
 }

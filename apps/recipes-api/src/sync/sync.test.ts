@@ -1,3 +1,4 @@
+import type { RoomSocket } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceCounter } from '../guard/device-counter';
 import { isRecord } from '../guard/parse';
@@ -5,8 +6,8 @@ import {
   admit,
   CLOSE_REVOKED,
   cutOffRevoked,
+  isLive,
   SYNC_DEVICE_HEADER,
-  type RoomSocket,
   type SpaceRooms,
 } from './connections';
 import type { Database } from './database';
@@ -46,6 +47,7 @@ function createTestRooms(db: Database) {
           let attachment: unknown;
           let closed: number | undefined;
           const socket: RoomSocket = {
+            readyState: 1,
             serializeAttachment: (value) => (attachment = value),
             deserializeAttachment: () => attachment,
             close: (code) => (closed = code),
@@ -306,19 +308,32 @@ describe('sync tickets', () => {
     expect(api.connections).toHaveLength(1);
   });
 
-  it('refuses an expired ticket, and clears it when the next one is issued', async () => {
+  it('refuses an expired ticket', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const api = setup();
     const { token } = await secrets(await api.create());
     const inTime = await api.ticket(token);
-    const late = await api.ticket(token);
     vi.advanceTimersByTime(TICKET_TTL_MS - 1);
     expect((await api.connect(inTime)).status).toBe(200);
-    vi.advanceTimersByTime(1);
+    const late = await api.ticket(token);
+    vi.advanceTimersByTime(TICKET_TTL_MS);
     expect((await api.connect(late)).status).toBe(401);
-    expect(api.rows('SELECT * FROM sync_tickets')).toHaveLength(1);
-    await api.ticket(token);
-    expect(api.rows('SELECT * FROM sync_tickets')).toHaveLength(1);
+    expect((await api.connect(await api.ticket(token))).status).toBe(200);
+  });
+
+  it('keeps one ticket per device: a tab whose ticket was replaced asks for another', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    const other = await api.ticket(second.token);
+    const oneTab = await api.ticket(first.token);
+    const anotherTab = await api.ticket(first.token);
+    expect(api.rows('SELECT * FROM sync_tickets')).toHaveLength(2);
+    expect((await api.connect(oneTab)).status).toBe(401);
+    expect((await api.connect(anotherTab)).status).toBe(200);
+    expect((await api.connect(await api.ticket(first.token))).status).toBe(200);
+    // Another device's ticket is not touched.
+    expect((await api.connect(other)).status).toBe(200);
   });
 
   it('stores only the hash of a ticket', async () => {
@@ -361,6 +376,23 @@ describe('sync tickets', () => {
     const ticket = await api.ticket(token);
     expect((await api.request(`/ws?ticket=${ticket}`, {})).status).toBe(426);
     expect((await api.connect(ticket)).status).toBe(200);
+  });
+});
+
+describe('isLive', () => {
+  const socket = (readyState: number, attachment: unknown): RoomSocket => ({
+    readyState,
+    serializeAttachment: () => {},
+    deserializeAttachment: () => attachment,
+    close: () => {},
+  });
+
+  it('is true only for an open connection that was not cut off', () => {
+    expect(isLive(socket(1, { syncDevice: 'a' }))).toBe(true);
+    expect(isLive(socket(1, null))).toBe(true);
+    expect(isLive(socket(1, { cutOff: true }))).toBe(false);
+    expect(isLive(socket(2, { syncDevice: 'a' }))).toBe(false);
+    expect(isLive(socket(3, { syncDevice: 'a' }))).toBe(false);
   });
 });
 

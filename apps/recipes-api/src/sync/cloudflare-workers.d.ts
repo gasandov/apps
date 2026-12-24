@@ -1,15 +1,28 @@
-// Minimal shapes of the Workers runtime types that TinyBase's server and `space.ts` use.
+// Minimal shapes of the Workers runtime types that TinyBase's server and the sync room use.
 // The full @cloudflare/workers-types package clashes with the Node types the tests need.
 declare module 'cloudflare:workers' {
-  export interface WorkerSocket {
+  export interface RoomSocket {
+    readonly readyState: number;
     serializeAttachment(value: unknown): void;
     deserializeAttachment(): unknown;
     close(code: number, reason: string): void;
   }
 
+  export interface RoomStorage {
+    readonly sql: {
+      exec(query: string, ...values: (string | number)[]): { toArray(): Record<string, unknown>[] };
+    };
+    /** Runs `action` in one transaction: if it throws, nothing it wrote is kept. */
+    transactionSync<T>(action: () => T): T;
+    getAlarm(): Promise<number | null>;
+    setAlarm(time: number): Promise<void>;
+  }
+
   export interface RoomContext {
-    readonly storage: { readonly sql: unknown };
-    getWebSockets(tag?: string): WorkerSocket[];
+    readonly storage: RoomStorage;
+    getWebSockets(tag?: string): RoomSocket[];
+    /** Stops this object at once. The next request starts it again from its storage. */
+    abort(reason: string): void;
   }
 
   export abstract class DurableObject<Env = unknown> {
@@ -17,6 +30,6 @@ declare module 'cloudflare:workers' {
     protected readonly env: Env;
     // Optional in the runtime; declared as present because TinyBase's server implements them.
     fetch(request: Request): Response | Promise<Response>;
-    webSocketMessage(socket: WorkerSocket, message: ArrayBuffer | string): void;
+    webSocketMessage(socket: RoomSocket, message: ArrayBuffer | string): void;
   }
 }
