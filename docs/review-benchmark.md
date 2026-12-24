@@ -8,7 +8,7 @@ How to tell whether `review-pr` is better than other reviewers, on real changes 
 - **A.** `review-pr` (this kit).
 - **B.** Claude Code's built-in `/code-review`, always at the same effort level.
 - **C.** The old `code-reviewer` agent: `git show 2586115:.claude/agents/code-reviewer.md`, saved as `old-code-reviewer.md` with that `name`.
-- **D.** Optional, later: an external service, once the owner has chosen one ([0026](decisions/0026-own-pr-reviewer.md)).
+- **D.** Sourcery, on trial ([0026](decisions/0026-own-pr-reviewer.md)). On new pull requests, note its findings next to those of `review-pr` for the same commit.
 
 ## Changes to review
 Always review the **buggy commit**, not the PR's final version, which often has the fix. The base is its parent.

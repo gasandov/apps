@@ -12,7 +12,7 @@ You look for what will go wrong in a change once people use it. Passing tests pr
 
 ## How to look
 1. Start with `git diff --stat`, then read the changed code and **its callers**, by line range.
-2. Follow each value and each failure to the end. What if this step throws, runs twice, runs at the same time as another, gets old data, or stops halfway? Who is told?
+2. Follow each value and each failure to the end. What if this step throws, never finishes, runs twice, runs at the same time as another, gets old data, or stops halfway? Who is told?
 3. **Don't trust names, comments or memory about a dependency or platform.** Read the installed source in `node_modules` (check the version and the file for each platform), or the official docs for limits and prices.
 4. When reading doesn't settle it, run a small experiment in a new temporary folder outside the repo.
 
