@@ -1,28 +1,34 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 
-import { toIsoDate, weekStartOf } from '@/lib/week';
+import { useToday } from '@/hooks/use-today';
+import { weekAfterDayChange, weekStartOf } from '@/lib/week';
 
 /**
  * Today and the week a tab shows, starting on this week. The tab stays open in
- * the background, so the date is checked again on each visit: after midnight
- * "Hoy" moves, and a week left on "this week" follows the calendar.
+ * the background, so when the day changes "Hoy" moves, and a week left on
+ * "this week" follows the calendar.
+ * With `keepPast: false`, any shown week that has passed moves to this week.
  * Each tab keeps its own week: changing it on Menú doesn't move Lista de compras.
  */
-export function useShownWeek() {
-  const [today, setToday] = useState(() => new Date());
-  const [weekStart, setWeekStart] = useState(() => weekStartOf(today));
+export function useShownWeek({ keepPast = true }: Readonly<{ keepPast?: boolean }> = {}) {
+  const today = useToday();
+  const [shown, setShown] = useState(() => ({ weekStart: weekStartOf(today), asOf: today }));
 
-  useFocusEffect(
-    useCallback(() => {
-      const now = new Date();
-      if (toIsoDate(now) === toIsoDate(today)) {
-        return;
-      }
-      setToday(now);
-      setWeekStart((shown) => (shown === weekStartOf(today) ? weekStartOf(now) : shown));
-    }, [today]),
-  );
+  // Worked out while rendering, so no frame pairs the new day with the old week.
+  const current =
+    shown.asOf === today
+      ? shown
+      : {
+          weekStart: weekAfterDayChange(shown.weekStart, shown.asOf, today, keepPast),
+          asOf: today,
+        };
+  if (current !== shown) {
+    setShown(current);
+  }
 
-  return { today, weekStart, setWeekStart };
+  return {
+    today,
+    weekStart: current.weekStart,
+    setWeekStart: (weekStart: string) => setShown({ weekStart, asOf: today }),
+  };
 }

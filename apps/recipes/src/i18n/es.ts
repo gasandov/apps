@@ -275,6 +275,8 @@ export const es = {
     thisWeek: 'Ir a esta semana',
     emptyWeek: (addLabel: string) =>
       `Aún no hay platillos en esta semana. Toca «${addLabel}» en cualquier día para empezar.`,
+    pastWeek: 'Esta semana ya pasó. Puedes consultarla, pero no cambiarla.',
+    pastWeekEmpty: 'Esta semana ya pasó y no tuvo platillos.',
     today: 'Hoy',
     weekDays: 'Días de la semana',
     goToDay: (day: string, isToday: boolean, planned: boolean) =>
@@ -294,6 +296,7 @@ export const es = {
     clearEatingOut: 'Quitar la marca',
     clearEatingOutLabel: (day: string, meal: string) =>
       `Quitar «Comemos fuera» el ${day.toLowerCase()}, ${meal.toLowerCase()}`,
+    viewDishLabel: (title: string, details: string) => `Ver receta «${title}». ${details}`,
     editDishLabel: (title: string, details: string) => `Editar «${title}». ${details}`,
     meals: { breakfast: 'Desayuno', lunch: 'Comida', dinner: 'Cena' },
     generateWithChef: 'Generar con CHEF',

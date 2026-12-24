@@ -15,11 +15,19 @@ type DayCardProps = Readonly<{
   weekStart: string;
   plannedDay: PlannedDay;
   isToday: boolean;
+  /** On a past week: shows the day without any way to change it. */
+  readOnly?: boolean;
   onSetMealOut: (day: number, meal: Meal, out: boolean) => void;
 }>;
 
 /** One day of the menu: its date, each visible meal with its dishes, and "Agregar platillo". */
-export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCardProps) {
+export function DayCard({
+  weekStart,
+  plannedDay,
+  isToday,
+  readOnly = false,
+  onSetMealOut,
+}: DayCardProps) {
   const label = dayLabel(weekStart, plannedDay.day);
   // With only lunch on, the meal's name adds nothing, so it is left out.
   const showMealNames = plannedDay.meals.length > 1;
@@ -54,38 +62,42 @@ export function DayCard({ weekStart, plannedDay, isToday, onSetMealOut }: DayCar
               <Text size="sm" className="flex-1 text-muted-foreground">
                 {eatingOut ? es.menu.eatingOut : es.menu.noDishes}
               </Text>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-h-11"
-                accessibilityLabel={(eatingOut
-                  ? es.menu.clearEatingOutLabel
-                  : es.menu.markEatingOutLabel)(label, es.menu.meals[meal])}
-                onPress={() => onSetMealOut(plannedDay.day, meal, !eatingOut)}
-              >
-                <ButtonText>
-                  {eatingOut ? es.menu.clearEatingOut : es.menu.markEatingOut}
-                </ButtonText>
-              </Button>
+              {readOnly ? null : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-11"
+                  accessibilityLabel={(eatingOut
+                    ? es.menu.clearEatingOutLabel
+                    : es.menu.markEatingOutLabel)(label, es.menu.meals[meal])}
+                  onPress={() => onSetMealOut(plannedDay.day, meal, !eatingOut)}
+                >
+                  <ButtonText>
+                    {eatingOut ? es.menu.clearEatingOut : es.menu.markEatingOut}
+                  </ButtonText>
+                </Button>
+              )}
             </HStack>
           ) : (
-            dishes.map((dish) => <DishRow key={dish.id} dish={dish} />)
+            dishes.map((dish) => <DishRow key={dish.id} dish={dish} readOnly={readOnly} />)
           )}
         </VStack>
       ))}
-      <Link
-        href={{ pathname: '/menu/add', params: { week: weekStart, day: String(plannedDay.day) } }}
-        asChild
-      >
-        <Button
-          variant="outline"
-          className="min-h-11 self-end"
-          accessibilityLabel={es.menu.addDishTo(label)}
+      {readOnly ? null : (
+        <Link
+          href={{ pathname: '/menu/add', params: { week: weekStart, day: String(plannedDay.day) } }}
+          asChild
         >
-          <Icon name="plus" size={18} colorClassName="accent-foreground" />
-          <ButtonText>{es.menu.addDish}</ButtonText>
-        </Button>
-      </Link>
+          <Button
+            variant="outline"
+            className="min-h-11 self-end"
+            accessibilityLabel={es.menu.addDishTo(label)}
+          >
+            <Icon name="plus" size={18} colorClassName="accent-foreground" />
+            <ButtonText>{es.menu.addDish}</ButtonText>
+          </Button>
+        </Link>
+      )}
     </VStack>
   );
 }

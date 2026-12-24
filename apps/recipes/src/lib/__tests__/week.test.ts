@@ -5,9 +5,12 @@ import {
   dayLabel,
   isWeekStart,
   parseDayParam,
+  isPastWeek,
+  msUntilTomorrow,
   parseWeekParam,
   parseIsoDate,
   toIsoDate,
+  weekAfterDayChange,
   weekRangeLabel,
   weekStartOf,
 } from '../week';
@@ -99,6 +102,57 @@ describe('screen address params', () => {
     expect(parseDayParam('2.5')).toBe(0);
     expect(parseDayParam('')).toBe(0);
     expect(parseDayParam(undefined)).toBe(0);
+  });
+});
+
+describe('isPastWeek', () => {
+  it('is true only before the week of today', () => {
+    const today = date(2026, 12, 24);
+    expect(isPastWeek('2026-12-14', today)).toBe(true);
+    expect(isPastWeek('2026-12-21', today)).toBe(false);
+    expect(isPastWeek('2026-12-28', today)).toBe(false);
+  });
+
+  it('changes on Monday, not on Sunday', () => {
+    expect(isPastWeek('2026-12-21', date(2026, 12, 27))).toBe(false);
+    expect(isPastWeek('2026-12-21', date(2026, 12, 28))).toBe(true);
+  });
+
+  it('compares across years', () => {
+    expect(isPastWeek('2026-12-28', date(2027, 1, 3))).toBe(false);
+    expect(isPastWeek('2026-12-28', date(2027, 1, 4))).toBe(true);
+  });
+});
+
+describe('weekAfterDayChange', () => {
+  const sunday = date(2026, 12, 27);
+  const monday = date(2026, 12, 28);
+
+  it('moves "this week" along with the calendar', () => {
+    expect(weekAfterDayChange('2026-12-21', sunday, monday, true)).toBe('2026-12-28');
+    expect(weekAfterDayChange('2026-12-21', sunday, monday, false)).toBe('2026-12-28');
+  });
+
+  it('keeps "this week" while the week lasts', () => {
+    expect(weekAfterDayChange('2026-12-21', date(2026, 12, 26), sunday, true)).toBe('2026-12-21');
+  });
+
+  it('keeps a future week', () => {
+    expect(weekAfterDayChange('2027-01-04', sunday, monday, true)).toBe('2027-01-04');
+    expect(weekAfterDayChange('2027-01-04', sunday, monday, false)).toBe('2027-01-04');
+  });
+
+  it('keeps a past week only when asked to', () => {
+    expect(weekAfterDayChange('2026-12-14', sunday, monday, true)).toBe('2026-12-14');
+    expect(weekAfterDayChange('2026-12-14', sunday, monday, false)).toBe('2026-12-28');
+  });
+});
+
+describe('msUntilTomorrow', () => {
+  it('ends just after midnight', () => {
+    expect(msUntilTomorrow(new Date(2026, 11, 27, 23, 59, 0))).toBe(61_000);
+    const now = new Date(2026, 11, 31, 8, 30);
+    expect(toIsoDate(new Date(now.getTime() + msUntilTomorrow(now)))).toBe('2027-01-01');
   });
 });
 
