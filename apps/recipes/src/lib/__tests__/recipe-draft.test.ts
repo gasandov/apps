@@ -2,9 +2,11 @@ import { es } from '@/i18n/es';
 import type { IngredientLine, Recipe } from '@/store/recipes';
 
 import {
+  draftChanged,
   draftFromRecipe,
   emptyDraft,
   emptyIngredient,
+  ingredientSummary,
   keepSavedFields,
   parseDraft,
   type RecipeDraft,
@@ -78,13 +80,13 @@ describe('parseDraft', () => {
       draft({
         ingredients: [
           emptyIngredient,
-          { ...emptyIngredient, quantity: '2', name: 'huevos' },
+          { ...emptyIngredient, quantity: '2', unit: 'piece', name: 'huevos' },
           { ...emptyIngredient, unit: 'g' },
         ],
       }),
     );
     expect(result.ok && result.input.ingredients).toEqual([
-      { quantity: 2, unit: null, ingredientName: 'huevos', note: '', scalable: true },
+      { quantity: 2, unit: 'piece', ingredientName: 'huevos', note: '', scalable: true },
     ]);
   });
 
@@ -123,13 +125,20 @@ describe('parseDraft', () => {
     expect(parseDraft(draft({ baseServings: '99' })).ok).toBe(true);
   });
 
+  it('asks for a unit or "Al gusto" on a named ingredient without either', () => {
+    const result = parseDraft(
+      draft({ ingredients: [{ ...emptyIngredient, quantity: '2', name: 'huevos' }] }),
+    );
+    expect(!result.ok && result.errors.ingredients[0]).toBe(es.recipeForm.errors.ingredientUnit);
+  });
+
   it('reports ingredient errors by row', () => {
     const result = parseDraft(
       draft({
         ingredients: [
-          { ...emptyIngredient, quantity: '2', name: 'huevos' },
+          { ...emptyIngredient, quantity: '2', unit: 'piece', name: 'huevos' },
           { ...emptyIngredient, quantity: '2' },
-          { ...emptyIngredient, name: 'leche' },
+          { ...emptyIngredient, unit: 'cup', name: 'leche' },
         ],
       }),
     );
@@ -208,6 +217,18 @@ describe('draftFromRecipe', () => {
     expect(!result.ok && result.errors.fields.prepMinutes).toBe(es.recipeForm.errors.minutes);
   });
 
+  it('opens an amount without a unit as pieces, and leaves no amount unchosen', () => {
+    const bare = { note: '', scalable: true, unit: null };
+    const rows = draftFromRecipe({
+      ...recipe,
+      ingredients: [
+        { ...bare, quantity: 2, ingredientName: 'huevos' },
+        { ...bare, quantity: null, ingredientName: 'perejil' },
+      ],
+    }).ingredients;
+    expect(rows.map((row) => row.unit)).toEqual(['piece', null]);
+  });
+
   it('gives an empty ingredient row when the recipe has no ingredients', () => {
     expect(draftFromRecipe({ ...recipe, ingredients: [] }).ingredients).toEqual([emptyIngredient]);
   });
@@ -260,5 +281,27 @@ describe('draftFromRecipe', () => {
       ...result.input,
       sourceType: 'instagram',
     });
+  });
+});
+
+describe('draftChanged', () => {
+  it('is false for an equal copy and true after an edit', () => {
+    const initial = emptyDraft();
+    expect(draftChanged({ ...initial }, initial)).toBe(false);
+    expect(draftChanged({ ...initial, steps: ['Hervir'] }, initial)).toBe(true);
+  });
+});
+
+describe('ingredientSummary', () => {
+  it.each([
+    [{ quantity: '2', unit: 'cup', name: ' harina ' }, '2 tazas de harina'],
+    [{ quantity: '2', name: 'huevos' }, '2 huevos'],
+    [{ quantity: '2', unit: 'piece' }, '2 piezas'],
+    [{ name: 'sal', toTaste: true }, 'sal (al gusto)'],
+    [{ quantity: 'dos', name: 'huevos' }, 'huevos'],
+    [{}, ''],
+    [{ toTaste: true }, ''],
+  ] as const)('%o reads "%s"', (fields, expected) => {
+    expect(ingredientSummary({ ...emptyIngredient, ...fields })).toBe(expected);
   });
 });

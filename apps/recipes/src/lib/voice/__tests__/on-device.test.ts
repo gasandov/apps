@@ -68,6 +68,19 @@ describe('createOnDeviceTranscriber', () => {
     await expect(done).resolves.toBe('dos huevos y harina mezclar');
   });
 
+  it('goes on after one silent segment and ends after two', async () => {
+    const { engine, emit } = fakeEngine();
+    const done = createOnDeviceTranscriber(engine).transcribe({});
+    await flush();
+    emit().onResult('dos huevos', true);
+    emit().onEnd();
+    emit().onEnd();
+    // One pause: still listening.
+    expect(engine.start).toHaveBeenCalledTimes(3);
+    emit().onEnd();
+    await expect(done).resolves.toBe('dos huevos');
+  });
+
   it('keeps the last partial when a segment ends without a final result', async () => {
     const { engine, emit, subscribed } = fakeEngine();
     const controller = new AbortController();

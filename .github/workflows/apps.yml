@@ -1,5 +1,3 @@
-# Safety net only: the same checks run locally through Husky hooks
-# (pre-commit: lint-staged; pre-push: typecheck + tests).
 name: Apps
 
 on:

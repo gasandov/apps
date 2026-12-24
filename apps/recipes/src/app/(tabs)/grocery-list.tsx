@@ -6,6 +6,7 @@ import { AddExtraForm } from '@/components/grocery-list/add-extra-form';
 import { GroceryRow } from '@/components/grocery-list/grocery-row';
 import { WeekSwitcher } from '@/components/menu/week-switcher';
 import { SafeAreaView } from '@/components/safe-area-view';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -14,6 +15,7 @@ import { VStack } from '@/components/ui/vstack';
 import { useShownWeek } from '@/hooks/use-shown-week';
 import { es } from '@/i18n/es';
 import { groupBySection } from '@/lib/grocery-list';
+import { weekStartOf } from '@/lib/week';
 import {
   addExtraItem,
   clearTicked,
@@ -26,15 +28,16 @@ import { useTable } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
 
 /**
- * Grocery list screen: the shown week's list, built from its menu, grouped by
+ * Grocery list screen: this week's or a later week's list, built from its menu, grouped by
  * store section. Everything is read from the device, so it works offline.
  */
 export default function GroceryListScreen() {
   const strings = es.groceryList;
   const store = useAppStore();
-  const { today, weekStart, setWeekStart } = useShownWeek();
+  const { today, weekStart, setWeekStart } = useShownWeek({ keepPast: false });
   const [showBought, setShowBought] = useState(false);
-  const [confirmClear, setConfirmClear] = useState(false);
+  // The week being cleared, so the dialog closes if that week ends while it is open.
+  const [clearingWeek, setClearingWeek] = useState<string | null>(null);
 
   const menuItems = useTable('menuItems');
   const recipes = useTable('recipes');
@@ -77,13 +80,18 @@ export default function GroceryListScreen() {
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <ScrollView
-        contentContainerClassName="w-full max-w-2xl self-center px-6 pb-8 pt-6"
+        contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center pb-8 pt-6`}
         keyboardShouldPersistTaps="handled"
       >
         <VStack space="lg">
           <VStack space="md">
             <Heading size="2xl">{strings.title}</Heading>
-            <WeekSwitcher weekStart={weekStart} today={today} onChange={changeWeek} />
+            <WeekSwitcher
+              weekStart={weekStart}
+              today={today}
+              minWeek={weekStartOf(today)}
+              onChange={changeWeek}
+            />
           </VStack>
 
           {items.length === 0 ? (
@@ -99,7 +107,7 @@ export default function GroceryListScreen() {
                     variant="outline"
                     size="sm"
                     className="min-h-11"
-                    onPress={() => setConfirmClear(true)}
+                    onPress={() => setClearingWeek(weekStart)}
                   >
                     <ButtonText>{strings.clearTicked(tickedCount)}</ButtonText>
                   </Button>
@@ -171,16 +179,16 @@ export default function GroceryListScreen() {
         </VStack>
       </ScrollView>
       <ConfirmDialog
-        visible={confirmClear}
+        visible={clearingWeek === weekStart}
         title={strings.clearTitle}
         message={strings.clearMessage}
         confirmLabel={strings.clearConfirm}
         cancelLabel={strings.clearCancel}
         onConfirm={() => {
           clearTicked(store, weekStart);
-          setConfirmClear(false);
+          setClearingWeek(null);
         }}
-        onCancel={() => setConfirmClear(false)}
+        onCancel={() => setClearingWeek(null)}
       />
     </SafeAreaView>
   );

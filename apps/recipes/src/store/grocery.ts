@@ -53,6 +53,34 @@ export function groceryItemId(weekStart: string, entryKey: string): string {
   return `${menuIdForWeek(weekStart)}/${entryKey}`;
 }
 
+type TickRow = GroceryTables['groceryItems'][string];
+
+/**
+ * Where an earlier version saved the tick of a line of pieces: amounts with no
+ * unit had their own `count` key before they counted as pieces.
+ */
+function legacyTickId(id: string): string | undefined {
+  return id.endsWith('|piece') ? id.replace(/\|piece$/, '|count') : undefined;
+}
+
+/** The tick of a menu line, adding in one saved under its old `count` key. */
+function tickOf(rows: GroceryTables['groceryItems'], id: string): TickRow | undefined {
+  const tick: TickRow | undefined = rows[id];
+  const legacyId = legacyTickId(id);
+  const legacy: TickRow | undefined = legacyId === undefined ? undefined : rows[legacyId];
+  if (tick === undefined || legacy === undefined) {
+    return tick ?? legacy;
+  }
+  if (!tick.checked || !legacy.checked) {
+    return tick;
+  }
+  return {
+    ...tick,
+    totalQuantity: (tick.totalQuantity ?? 0) + (legacy.totalQuantity ?? 0),
+    cleared: tick.cleared === true && legacy.cleared === true,
+  };
+}
+
 /** Sections the user picked for ingredients, keyed by `ingredientKey`. */
 function chosenSections(ingredients: GroceryTables['ingredients']): Map<string, StoreSection> {
   const chosen = new Map<string, StoreSection>();
@@ -102,7 +130,8 @@ export function groceryListFromTables(weekStart: string, tables: GroceryTables):
   const sections = chosenSections(tables.ingredients);
   const fromMenu = buildGroceryList(groceryDishes(weekStart, tables), sections).map((entry) => {
     const id = groceryItemId(weekStart, entry.key);
-    const checked = isStillTicked(entry, tables.groceryItems[id]);
+    const tick = tickOf(tables.groceryItems, id);
+    const checked = isStillTicked(entry, tick);
     return {
       id,
       name: entry.name,
@@ -111,7 +140,7 @@ export function groceryListFromTables(weekStart: string, tables: GroceryTables):
       section: entry.section,
       checked,
       extra: false,
-      cleared: checked && tables.groceryItems[id]?.cleared === true,
+      cleared: checked && tick?.cleared === true,
     };
   });
   const menuId = menuIdForWeek(weekStart);
@@ -151,6 +180,11 @@ export function setItemChecked(
       store.setCell('groceryItems', item.id, 'checked', checked);
     }
     return;
+  }
+  // The new row replaces a tick saved under the old key.
+  const legacyId = legacyTickId(item.id);
+  if (legacyId !== undefined) {
+    store.delRow('groceryItems', legacyId);
   }
   store.setRow('groceryItems', item.id, {
     menuId: menuIdForWeek(weekStart),
@@ -235,6 +269,8 @@ export function clearTicked(store: AppStore, weekStart: string): number {
       if (item.extra) {
         store.delRow('groceryItems', item.id);
       } else {
+        // Saved whole first: the tick may still be only under its old key.
+        setItemChecked(store, weekStart, item, true);
         store.setCell('groceryItems', item.id, 'cleared', true);
       }
     }

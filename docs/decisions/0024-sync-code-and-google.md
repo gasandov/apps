@@ -1,0 +1,32 @@
+# 0024. Sync code alongside Google
+
+- **Date:** 2026-12-24
+- **Status:** Accepted
+- **Decided by:** owner
+
+## Context
+Sync was planned with Google as the only way in ([0005](0005-sign-in.md)). The owner does not want customers to depend on Google for everything. It must stay at US$0 for now, and the app has no domain of its own ([0017](0017-web-hosting-cloudflare-workers-builds.md)), which reliable sign-in emails need.
+
+## Options considered
+1. **Email code:** no passwords. The email service has a free plan (Resend: 3,000 emails a month, 100 a day), but only delivers to other people from a domain we own, about US$10–15 a year.
+2. **Email and password:** same domain cost for resets and verification. Password hashing likely exceeds the 10 ms of CPU on Workers Free, so it probably also needs Workers Paid (from US$5 a month).
+3. **Passkeys:** US$0 on web. iOS probably needs the Apple Developer membership (US$99 a year). Passkeys are tied to the web address and are hard to recover without email.
+4. **Sync code:** a secret code entered once on each device. US$0, no account and no personal data. We build it ourselves, and a lost code can't be recovered.
+5. **Google only**, with email added once there is a domain.
+
+## Decision
+The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and replaces the earlier choice of Google only.
+
+- **One sync space, two ways in.** A sync space has its own random ID. A sync code or a Google account leads to a space; neither one is its ID.
+- **Code:** at least 128 random bits made by the server, shown as grouped text and a QR. The server stores only its SHA-256 hash. A fast hash is enough because the code is random, not chosen by a person.
+- **Devices:** joining gives each device its own token, which can be revoked and is stored hashed on the server. Phones keep the code and token in secure storage. Browsers have no equivalent, so a script running in the page could read them.
+- **Showing and replacing the code:** a connected device that holds the code can show it. "Generar código nuevo" cancels the old code and disconnects the other devices.
+- **Using both:** connecting Google on a synced device links its space to that account. If the account already has a space, the app asks first and then merges the two. Codes and devices of the old space move to the Google one, and the old space is deleted only after the merge is confirmed.
+- **Disconnecting** a device keeps its local data.
+
+## Consequences
+- Sync no longer requires an account, and the sync code can ship before any Google setup.
+- Anyone with the code can see and change the recipes until it is replaced. The app must say so.
+- With only a code, losing it and every connected device means losing the cloud copy. The app says this when the code is created and suggests saving it. Google gives a way back in.
+- We own this security code, so creating and joining need a bot check and rate limits from the first version.
+- Email codes can be added later as a third way in, once there is a domain.

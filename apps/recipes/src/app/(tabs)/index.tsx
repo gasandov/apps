@@ -1,13 +1,20 @@
 import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { FlatList, ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { FlatList, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
-import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
-import { RecipeCard } from '@/components/recipes/recipe-card';
-import { SafeAreaView } from '@/components/safe-area-view';
 import { Icon } from '@/components/icon';
+import {
+  GRID_PADDING_CLASS,
+  PAGE_PADDING_CLASS,
+  PAGE_WIDTH_CLASS,
+  pageWidth,
+} from '@/components/page-width';
+import { RecipeCard } from '@/components/recipes/recipe-card';
+import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
+import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
+import { HStack } from '@/components/ui/hstack';
 import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
@@ -23,13 +30,10 @@ import {
   type RecipeFilters,
   withAvailableChoices,
 } from '@/lib/recipe-filters';
-import { GRID_MAX_WIDTH, gridColumns } from '@/lib/recipe-grid';
+import { gridColumns } from '@/lib/recipe-grid';
 import { searchRecipes } from '@/lib/recipe-search';
 import { useTable } from '@/store/hooks';
 import { filterableRecipesFromTables } from '@/store/recipes';
-
-// Built once, so the list doesn't see new style objects on every render.
-const GRID_CONTENT_STYLE = { maxWidth: GRID_MAX_WIDTH };
 
 /** The message shown when the list is empty, by why it is empty. */
 function emptyMessage(reason: EmptyReason, query: string) {
@@ -55,7 +59,7 @@ export default function RecipesScreen() {
   const [chosenFilters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const { width } = useWindowDimensions();
-  const columns = gridColumns(Math.min(width, GRID_MAX_WIDTH));
+  const columns = gridColumns(pageWidth(width));
   const cellStyle = useMemo((): ViewStyle => ({ width: `${100 / columns}%` }), [columns]);
 
   const all = useMemo(
@@ -74,15 +78,15 @@ export default function RecipesScreen() {
     [all, filters, query],
   );
   const hasRecipes = all.length > 0;
-  // The favorites chip is separate, so the filters button counts only the others.
-  const panelFilterCount = activeFilterCount({ ...filters, favoritesOnly: false });
-  const strings = es.recipeFilters;
+  const filterCount = activeFilterCount(filters);
+  // Zero results have their own message.
+  const showCount = results.length > 0 && (filterCount > 0 || query.trim() !== '');
 
   function changeFilters(changes: Partial<RecipeFilters>) {
     setFilters({ ...filters, ...changes });
   }
 
-  // The header scrolls with the list, so an open filter panel never squeezes the results.
+  // The header scrolls with the list, so the filters never squeeze the results.
   const header = (
     <VStack space="md" className="px-1.5 pb-2 pt-6">
       <VStack>
@@ -106,51 +110,56 @@ export default function RecipesScreen() {
               returnKeyType="search"
             />
           </Input>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerClassName="gap-2"
-          >
-            <Button
-              size="sm"
-              variant={filters.favoritesOnly ? 'default' : 'outline'}
-              className="min-h-11"
-              // gluestack's Button reads `role`; it ignores accessibilityRole and forces "button".
-              role="checkbox"
-              aria-checked={filters.favoritesOnly}
-              onPress={() => changeFilters({ favoritesOnly: !filters.favoritesOnly })}
-            >
-              <ButtonText>{strings.favorites}</ButtonText>
+          <Link href="/recipes/cook" asChild>
+            <Button size="sm" variant="outline" className="min-h-11 self-start">
+              <ButtonText>{es.cookWith.open}</ButtonText>
             </Button>
-            <Link href="/recipes/cook" asChild>
-              <Button size="sm" variant="outline" className="min-h-11">
-                <ButtonText>{es.cookWith.open}</ButtonText>
-              </Button>
-            </Link>
-            <Button
-              size="sm"
-              variant={panelFilterCount > 0 ? 'default' : 'outline'}
-              className="min-h-11"
-              aria-expanded={showFilters}
-              accessibilityHint={showFilters ? strings.hideFilters : strings.showFilters}
-              onPress={() => setShowFilters((shown) => !shown)}
-            >
-              <ButtonText>
-                {panelFilterCount > 0
-                  ? strings.filtersWithCount(panelFilterCount)
-                  : strings.filters}
-              </ButtonText>
-            </Button>
-          </ScrollView>
-          {showFilters ? (
-            <RecipeFiltersPanel
-              filters={filters}
-              cuisines={cuisines}
-              courses={courses}
-              onChange={changeFilters}
-              onClear={() => setFilters(NO_FILTERS)}
-            />
-          ) : null}
+          </Link>
+          <View>
+            <VStack space="md">
+              <HStack space="sm" className="flex-wrap items-center">
+                <Button
+                  variant="outline"
+                  className="min-h-11"
+                  aria-expanded={showFilters}
+                  onPress={() => setShowFilters((shown) => !shown)}
+                >
+                  <ButtonText>{es.recipeFilters.toggle(filterCount)}</ButtonText>
+                  <Icon
+                    name={showFilters ? 'chevron-up' : 'chevron-down'}
+                    size={14}
+                    colorClassName="accent-foreground"
+                  />
+                </Button>
+                {/* Outside the panel, so filters can be cleared while it is closed. */}
+                {filterCount > 0 ? (
+                  <Button
+                    variant="link"
+                    className="min-h-11"
+                    onPress={() => setFilters(NO_FILTERS)}
+                  >
+                    <ButtonText>{es.recipeFilters.clear}</ButtonText>
+                  </Button>
+                ) : null}
+              </HStack>
+              {showFilters ? (
+                <RecipeFiltersPanel
+                  filters={filters}
+                  cuisines={cuisines}
+                  courses={courses}
+                  onChange={changeFilters}
+                />
+              ) : null}
+            </VStack>
+            {/* Always mounted, so screen readers announce the count when it appears. */}
+            <View aria-live="polite" className={showCount ? 'pt-3' : ''}>
+              {showCount ? (
+                <Text size="sm" className="text-muted-foreground">
+                  {es.recipeFilters.resultsCount(results.length, all.length)}
+                </Text>
+              ) : null}
+            </View>
+          </View>
         </>
       ) : null}
       {results.length === 0 ? (
@@ -172,9 +181,7 @@ export default function RecipesScreen() {
         keyExtractor={(recipe) => recipe.id}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={header}
-        // On wide web windows the grid stops growing and sits in the middle.
-        contentContainerClassName="w-full self-center px-4 pb-28"
-        contentContainerStyle={GRID_CONTENT_STYLE}
+        contentContainerClassName={`w-full self-center ${GRID_PADDING_CLASS} pb-28 ${PAGE_WIDTH_CLASS}`}
         renderItem={({ item }) => {
           const row = recipes[item.id];
           return (
@@ -193,32 +200,13 @@ export default function RecipesScreen() {
         }}
       />
       {/* Floating so it stays within thumb reach however far the list is scrolled. */}
-      {/* Centered like the grid, with the grid's side padding (list px-4 + header px-1.5),
-          so the button lines up with the search bar's right edge at any width. */}
+      {/* Centered like the grid, with the page's side padding, so the button lines up
+          with the search bar's right edge at any width. */}
       <View pointerEvents="box-none" className="absolute inset-x-0 bottom-4 items-center">
         <View
           pointerEvents="box-none"
-          className="w-full flex-row items-center justify-end gap-3 px-[22px]"
-          style={GRID_CONTENT_STYLE}
+          className={`w-full flex-row items-center justify-end gap-3 ${PAGE_PADDING_CLASS} ${PAGE_WIDTH_CLASS}`}
         >
-          <Link href="/recipes/import" asChild>
-            <Button
-              variant="outline"
-              className="min-h-14 w-14 rounded-xl bg-background px-0 shadow-lg"
-              aria-label={es.importRecipe.open}
-            >
-              <Icon name="file-import" size={22} colorClassName="accent-foreground" />
-            </Button>
-          </Link>
-          <Link href="/recipes/dictate" asChild>
-            <Button
-              variant="outline"
-              className="min-h-14 w-14 rounded-xl bg-background px-0 shadow-lg"
-              aria-label={es.dictate.open}
-            >
-              <Icon name="microphone" size={22} colorClassName="accent-foreground" />
-            </Button>
-          </Link>
           <Link href="/recipes/new" asChild>
             <Button
               className="min-h-14 w-14 rounded-xl px-0 shadow-lg"

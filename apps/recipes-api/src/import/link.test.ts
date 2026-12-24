@@ -107,7 +107,7 @@ describe('POST /import/link', () => {
   });
 
   it('pauses for everyone once the month budget is spent, before counting the device', async () => {
-    const { post, calls } = setup({ usageUsd: 1 });
+    const { post, calls } = setup({ usageUsd: 4 });
     const res = await post({ url: URL });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: 'auto_import_paused' });

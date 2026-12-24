@@ -9,8 +9,10 @@ type SolidGlyph =
   | 'book-open'
   | 'camera'
   | 'cart-shopping'
+  | 'chevron-down'
   | 'chevron-left'
   | 'chevron-right'
+  | 'chevron-up'
   | 'file-import'
   | 'gear'
   | 'kitchen-set'
@@ -19,6 +21,8 @@ type SolidGlyph =
   | 'microphone'
   | 'minus'
   | 'plus'
+  | 'pause'
+  | 'play'
   | 'stop'
   | 'user-group'
   | 'utensils'
@@ -54,7 +58,7 @@ type IconProps = Readonly<
     /** A theme color class, e.g. `accent-muted-foreground`. */
     colorClassName: string;
   } & (
-      | { name: SolidGlyph; outline?: never }
+      | { name: IconName; outline?: never }
       | {
           name: OutlinableGlyph;
           /** The outline version instead of the solid one. */

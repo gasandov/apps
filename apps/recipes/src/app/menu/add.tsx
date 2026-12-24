@@ -3,25 +3,29 @@ import { useRef, useState } from 'react';
 import { ScrollView } from 'react-native';
 
 import { DishForm } from '@/components/menu/dish-form';
+import { MenuNotice } from '@/components/menu/menu-notice';
 import { RecipePicker } from '@/components/menu/recipe-picker';
 import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
+import { useToday } from '@/hooks/use-today';
 import { es } from '@/i18n/es';
 import { courseForRecipe, findRepeatedDish, visibleMeals } from '@/lib/menu';
 import { stepServings } from '@/lib/servings';
-import { dayLabel, parseDayParam, parseWeekParam } from '@/lib/week';
+import { dayLabel, isPastWeek, parseDayParam, parseWeekParam } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
 import { addDish, type DishPlacement, weekDishesFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
 
 export default function AddDishScreen() {
   const params = useLocalSearchParams<{ week?: string; day?: string }>();
-  const [weekStart] = useState(() => parseWeekParam(params.week, new Date()));
+  const today = useToday();
+  const [weekStart] = useState(() => parseWeekParam(params.week, today));
   const day = parseDayParam(params.day);
   const adding = useRef(false);
   const store = useAppStore();
@@ -48,6 +52,10 @@ export default function AddDishScreen() {
           ...placement,
         });
 
+  if (isPastWeek(weekStart, today)) {
+    return <MenuNotice title={strings.addTitle} message={es.menu.pastWeek} />;
+  }
+
   if (recipeId === undefined || recipe === undefined) {
     return (
       <>
@@ -71,7 +79,7 @@ export default function AddDishScreen() {
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName="w-full max-w-2xl self-center gap-6 p-6"
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-6 pb-6 pt-4`}
     >
       <Stack.Screen options={{ title: strings.addTitle }} />
       <HStack space="md" className="items-center">

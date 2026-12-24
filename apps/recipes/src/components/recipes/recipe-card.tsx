@@ -2,7 +2,7 @@ import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 
-import { FavoriteIcon } from '@/components/recipes/favorite-icon';
+import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { Icon } from '@/components/icon';
 import { HStack } from '@/components/ui/hstack';
 import { Pressable } from '@/components/ui/pressable';
@@ -38,7 +38,8 @@ export function PhotoPlaceholder({
 
 /**
  * One card in the recipes grid: the recipe's photo (or a placeholder), its
- * title and details; opens the recipe's detail screen.
+ * title and details; opens the recipe's detail screen. The heart marks it as
+ * favorite without leaving the list.
  */
 export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: RecipeCardProps) {
   const details = [subtitle, time].filter((part) => part !== '').join(es.recipes.detailsSeparator);
@@ -47,56 +48,57 @@ export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: Re
   const [failedUri, setFailedUri] = useState<string>();
   const showPhoto = photoUri !== '' && source !== undefined && failedUri !== photoUri;
   return (
-    <Link href={{ pathname: '/recipes/[id]', params: { id } }} asChild>
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={es.recipes.cardLabel(
-          favorite ? es.recipes.openFavoriteRecipe(title) : es.recipes.openRecipe(title),
-          details,
-        )}
-        // A light tint on hover and press keeps the gray details readable (AA).
-        className="grow overflow-hidden rounded-xl border border-border bg-card pb-3 active:bg-muted/50 web:hover:bg-muted/50 web:focus-visible:ring-2 web:focus-visible:ring-primary"
-      >
-        <View className="aspect-[4/3] w-full overflow-hidden bg-muted">
-          {showPhoto ? (
-            <Image
-              // While a web photo loads, the muted frame keeps its space.
-              source={source === '' || source === undefined ? undefined : { uri: source }}
-              className="h-full w-full"
-              resizeMode="cover"
-              onError={() => setFailedUri(photoUri)}
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-            />
-          ) : (
-            // No photo, or one that is missing or broken: never a blank tile.
-            <PhotoPlaceholder id={id} />
+    <View className="grow">
+      <Link href={{ pathname: '/recipes/[id]', params: { id } }} asChild>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={es.recipes.cardLabel(
+            favorite ? es.recipes.openFavoriteRecipe(title) : es.recipes.openRecipe(title),
+            details,
           )}
-          {favorite ? (
-            <View className="absolute right-2 top-2 size-8 items-center justify-center rounded-full bg-card">
-              <FavoriteIcon filled size={16} />
-            </View>
-          ) : null}
-        </View>
-        <View className="gap-1 px-3 pt-2.5">
-          <Text bold className="line-clamp-2 leading-snug">
-            {title}
-          </Text>
-          {subtitle === '' ? null : (
-            <Text size="sm" className="line-clamp-2 text-muted-foreground">
-              {subtitle}
+          // A light tint on hover and press keeps the gray details readable (AA).
+          className="grow overflow-hidden rounded-xl border border-border bg-card pb-3 active:bg-muted/50 web:hover:bg-muted/50 web:focus-visible:ring-2 web:focus-visible:ring-primary"
+        >
+          <View className="aspect-[4/3] w-full overflow-hidden bg-muted">
+            {showPhoto ? (
+              <Image
+                // While a web photo loads, the muted frame keeps its space.
+                source={source === '' || source === undefined ? undefined : { uri: source }}
+                className="h-full w-full"
+                resizeMode="cover"
+                onError={() => setFailedUri(photoUri)}
+                accessibilityElementsHidden
+                importantForAccessibility="no"
+              />
+            ) : (
+              // No photo, or one that is missing or broken: never a blank tile.
+              <PhotoPlaceholder id={id} />
+            )}
+          </View>
+          <View className="gap-1 px-3 pt-2.5">
+            <Text bold className="line-clamp-2 leading-snug">
+              {title}
             </Text>
-          )}
-          {time === '' ? null : (
-            <HStack space="xs" className="items-center">
-              <Icon name="clock" outline size={14} colorClassName="accent-muted-foreground" />
-              <Text size="sm" className="text-muted-foreground">
-                {time}
+            {subtitle === '' ? null : (
+              <Text size="sm" className="line-clamp-2 text-muted-foreground">
+                {subtitle}
               </Text>
-            </HStack>
-          )}
-        </View>
-      </Pressable>
-    </Link>
+            )}
+            {time === '' ? null : (
+              <HStack space="xs" className="items-center">
+                <Icon name="clock" outline size={14} colorClassName="accent-muted-foreground" />
+                <Text size="sm" className="text-muted-foreground">
+                  {time}
+                </Text>
+              </HStack>
+            )}
+          </View>
+        </Pressable>
+      </Link>
+      {/* Beside the link, not inside it, so a tap on the heart never opens the recipe. */}
+      <View className="absolute right-2 top-2">
+        <FavoriteButton recipeId={id} title={title} plain />
+      </View>
+    </View>
   );
 }

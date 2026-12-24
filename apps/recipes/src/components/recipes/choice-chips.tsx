@@ -3,7 +3,6 @@ import { ScrollView, View } from 'react-native';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
-import { es } from '@/i18n/es';
 
 export type ChipOption<T> = Readonly<{
   value: T;
@@ -15,33 +14,25 @@ export type ChipOption<T> = Readonly<{
 type ChoiceChipsProps<T> = Readonly<{
   label: string;
   options: readonly ChipOption<T>[];
-  /** Null when no option is chosen ("Cualquiera"). */
   value: T | null;
-  onChange: (value: T | null) => void;
-  /** Shows "Cualquiera" first, to choose no option. True by default. */
-  allowAny?: boolean;
+  onChange: (value: T) => void;
   /** Wraps the chips onto more lines instead of scrolling sideways, so every option shows. */
   wrap?: boolean;
 }>;
 
-/** A labeled, scrolling row of single-choice chips, with "Cualquiera" first unless turned off. */
+/** A labeled, scrolling row of single-choice chips. */
 export function ChoiceChips<T extends string | number>({
   label,
   options,
   value,
   onChange,
-  allowAny = true,
   wrap = false,
 }: ChoiceChipsProps<T>) {
-  const all: readonly ChipOption<T | null>[] = allowAny
-    ? [{ value: null, label: es.recipeFilters.any }, ...options]
-    : options;
-  const chips = all.map((option, index) => {
+  const chips = options.map((option) => {
     const selected = option.value === value;
     return (
       <Button
-        // Index first: a user's cuisine could be spelled like the "any" chip.
-        key={`${index}-${option.label}`}
+        key={option.value}
         size="sm"
         variant={selected ? 'default' : 'outline'}
         className="min-h-11 min-w-11"

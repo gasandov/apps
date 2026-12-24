@@ -4,12 +4,12 @@ import { ScrollView, View } from 'react-native';
 
 import { RecipeChatSheet } from '@/components/chef/recipe-chat-sheet';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { Icon } from '@/components/icon';
+import { HeaderIconButton } from '@/components/navigation/header-icon-button';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
-import { Icon } from '@/components/icon';
-import { PAGE_WIDTH_CLASS } from '@/components/page-width';
-import { HeaderIconButton } from '@/components/navigation/header-icon-button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
@@ -21,6 +21,7 @@ import { removePhoto } from '@/lib/photo-storage';
 import { recipeTimeLabel } from '@/lib/recipe-details';
 import { scaleIngredients } from '@/lib/scaling';
 import { parseServingsParam } from '@/lib/servings';
+import { isWebUrl } from '@/lib/web-url';
 import { useTable } from '@/store/hooks';
 import { deleteRecipe, recipeFromTables, type Recipe } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
@@ -40,7 +41,9 @@ export default function RecipeDetailScreen() {
 
   if (recipe === undefined) {
     return (
-      <VStack className="flex-1 bg-background p-6">
+      <VStack
+        className={`mx-auto w-full flex-1 bg-background pt-4 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
+      >
         <Stack.Screen options={{ title: '' }} />
         <Text>{es.recipeDetail.notFound}</Text>
       </VStack>
@@ -73,10 +76,11 @@ function RecipeDetail({
   const actions = es.recipeActions;
 
   return (
-    <ScrollView className="flex-1 bg-background" contentContainerClassName="pb-10">
+    <ScrollView className="flex-1 bg-background" contentContainerClassName="gap-5 pb-14 pt-4">
       <Stack.Screen
         options={{
           title: recipe.title,
+          headerTitle: '',
           headerRight: () => (
             <HStack space="sm" className="items-center">
               <Link href={{ pathname: '/recipes/edit/[id]', params: { id: recipe.id } }} asChild>
@@ -98,13 +102,37 @@ function RecipeDetail({
           ),
         }}
       />
-      <RecipePhoto uri={recipe.photoUri} label={es.recipeDetail.photo(recipe.title)} />
-      <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} p-5`}>
+      {recipe.photoUri === '' ? null : (
+        <View className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}>
+          <RecipePhoto
+            uri={recipe.photoUri}
+            label={es.recipeDetail.photo(recipe.title)}
+            className="h-80 rounded-xl md:h-[420px]"
+          />
+        </View>
+      )}
+      <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}>
         <VStack space="sm">
           <Heading size="2xl">{recipe.title}</Heading>
           {recipe.description === '' ? null : (
             <Text className="text-muted-foreground">{recipe.description}</Text>
           )}
+          {isWebUrl(recipe.sourceUrl) ? (
+            <VStack>
+              <Text size="sm" bold>
+                {es.recipeDetail.sourceUrl}
+              </Text>
+              {/* Not asChild, which drops `target`: the page opens beside the app on web. */}
+              <Link
+                href={recipe.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="py-2 font-body text-primary underline"
+              >
+                {recipe.sourceUrl}
+              </Link>
+            </VStack>
+          ) : null}
           {tags.length === 0 && time === '' ? null : (
             <HStack space="sm" className="flex-wrap pt-1">
               {tags.map((tag) => (
@@ -160,7 +188,7 @@ function RecipeDetail({
         <VStack space="md">
           <Heading size="xl">{es.recipeDetail.steps}</Heading>
           {recipe.steps.map((step, index) => (
-            <HStack key={`${index}-${step}`} space="md" className="items-start">
+            <HStack key={`${index}-${step}`} space="md" className="items-center">
               <View
                 className="size-8 items-center justify-center rounded-full bg-accent"
                 accessibilityElementsHidden

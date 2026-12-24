@@ -4,17 +4,19 @@ import { ScrollView } from 'react-native';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { DishForm } from '@/components/menu/dish-form';
+import { MenuNotice } from '@/components/menu/menu-notice';
 import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
+import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
-import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
+import { useToday } from '@/hooks/use-today';
 import { es } from '@/i18n/es';
 import { type MenuDish, visibleMeals } from '@/lib/menu';
-import { MAX_SERVINGS } from '@/lib/servings';
-import { isWeekStart } from '@/lib/week';
+import { batchServings } from '@/lib/servings';
+import { isPastWeek, isWeekStart } from '@/lib/week';
 import { useTable, useValue } from '@/store/hooks';
 import { dishFromTables, removeDish, updateDish, type DishPlacement } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
@@ -22,6 +24,7 @@ import { useAppStore } from '@/store/store-provider';
 export default function DishScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = typeof params.id === 'string' ? params.id : '';
+  const today = useToday();
   const store = useAppStore();
   const menuItems = useTable('menuItems');
   const recipes = useTable('recipes');
@@ -39,15 +42,11 @@ export default function DishScreen() {
   const shown = leavingWith ?? found;
 
   if (shown === undefined) {
-    return (
-      <VStack space="md" className="flex-1 bg-background p-6">
-        <Stack.Screen options={{ title: es.dishForm.editTitle }} />
-        <Text>{es.dishForm.notFound}</Text>
-        <Button className="min-h-11 self-end" onPress={goBack}>
-          <ButtonText>{es.dishForm.goToMenu}</ButtonText>
-        </Button>
-      </VStack>
-    );
+    return <MenuNotice title={es.dishForm.editTitle} message={es.dishForm.notFound} />;
+  }
+
+  if (isPastWeek(shown.weekStart, today)) {
+    return <MenuNotice title={es.dishForm.editTitle} message={es.menu.pastWeek} />;
   }
 
   function leave(change: () => void) {
@@ -90,13 +89,13 @@ function DishEditor({ dish, weekStart, onSave, onRemove }: DishEditorProps) {
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const strings = es.dishForm;
   // The recipe is cooked once for every day the dish is eaten, so it opens scaled for all of them.
-  const batchServings = Math.min(MAX_SERVINGS, placement.servings * placement.days);
-  const servingsText = es.recipeDetail.servingsValue(batchServings);
+  const cookedServings = batchServings(placement);
+  const servingsText = es.recipeDetail.servingsValue(cookedServings);
 
   return (
     <ScrollView
       className="flex-1 bg-background"
-      contentContainerClassName="w-full max-w-2xl self-center gap-6 p-6"
+      contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-6 pb-6 pt-4`}
     >
       <Stack.Screen options={{ title: strings.editTitle }} />
       <HStack space="md" className="items-center">
@@ -108,7 +107,7 @@ function DishEditor({ dish, weekStart, onSave, onRemove }: DishEditorProps) {
         <Link
           href={{
             pathname: '/recipes/[id]',
-            params: { id: dish.recipeId, servings: String(batchServings) },
+            params: { id: dish.recipeId, servings: String(cookedServings) },
           }}
           asChild
         >

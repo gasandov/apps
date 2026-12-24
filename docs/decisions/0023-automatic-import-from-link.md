@@ -23,7 +23,7 @@
 
 ## Limits (owner, 2026-12-22)
 - Share the guest guard's 3 imports per device per day.
-- Pause automatic import for everyone once **$1 of Apify usage** is spent in a month (about 50 Facebook imports), then offer manual entry. The amount is one Worker setting (`AUTO_IMPORT_MONTHLY_BUDGET_USD`, default 1) so it is easy to change.
+- Pause automatic import for everyone once **$4 of Apify usage** is spent in a month, leaving $1 of the free $5 (about 200 Facebook imports; owner, 2026-12-22), then offer manual entry. The amount is one Worker setting (`AUTO_IMPORT_MONTHLY_BUDGET_USD`, default 4) so it is easy to change.
 - The old 4,000-record pause was a Bright Data figure and no longer applies.
 
 ## Still open (ask the owner before building)

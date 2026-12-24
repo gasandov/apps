@@ -1,7 +1,7 @@
 # 0005. Better Auth on Cloudflare for sign-in
 
 - **Date:** 2026-12-18
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0024](0024-sync-code-and-google.md) (a sync code is offered next to Google)
 - **Decided by:** owner
 
 ## Context

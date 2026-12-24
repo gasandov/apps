@@ -39,7 +39,7 @@ export function FormField({
       <Text size="sm" bold>
         {label}
       </Text>
-      <Input isInvalid={invalid} className={multiline ? 'min-h-20' : ''}>
+      <Input isInvalid={invalid} className={multiline ? 'min-h-20' : 'min-h-11'}>
         <InputField
           value={value}
           onChangeText={onChangeText}

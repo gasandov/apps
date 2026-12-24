@@ -117,7 +117,8 @@ describe('planWeek', () => {
 describe('weekColumns', () => {
   it('shows one day per row on phones, more on wider screens', () => {
     expect(weekColumns(390)).toBe(1);
-    expect(weekColumns(700)).toBe(2);
+    expect(weekColumns(600)).toBe(2);
+    expect(weekColumns(900)).toBe(3);
     expect(weekColumns(1280)).toBe(3);
   });
 });

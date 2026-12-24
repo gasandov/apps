@@ -104,7 +104,7 @@ export function RecipeChatSheet({ visible, recipe, servings, onClose }: RecipeCh
               {es.chef.chat.remaining(remaining)}
             </Text>
           )}
-          <MessageBox disabled={pending} onSend={send} />
+          <MessageBox disabled={pending} onSend={send} className="px-3" />
           <View className="px-5 pb-4">
             <Button variant="outline" className="min-h-11" onPress={onClose}>
               <ButtonText>{strings.close}</ButtonText>

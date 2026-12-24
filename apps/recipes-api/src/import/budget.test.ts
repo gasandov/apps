@@ -41,7 +41,7 @@ describe('isImportPaused', () => {
     expect(await isImportPaused(env, answering(usage(0.5)))).toBe(false);
   });
   it('pauses once the budget is spent', async () => {
-    expect(await isImportPaused(env, answering(usage(1.2)))).toBe(true);
+    expect(await isImportPaused(env, answering(usage(4.2)))).toBe(true);
   });
   it('uses the configured budget', async () => {
     const custom = { ...env, AUTO_IMPORT_MONTHLY_BUDGET_USD: '2' };

@@ -8,7 +8,7 @@ Let one person (later, many) keep their recipes in one place, plan the week's me
 
 ## User stories
 - As a user, I can use the whole app right away, with no sign-up or sign-in. My data stays on my device.
-- As a user, I can optionally sign in to sync my recipes, favorites and menus across my devices.
+- As a user, I can optionally sync my recipes, favorites and menus across my devices, with a sync code (no account) or with Google.
 - As a user, I can add, edit and delete recipes, each with ingredients, steps, cuisine, course and the number of servings the quantities make.
 - As a user, I can filter recipes by cuisine, ingredient, course and favorites, and search by name.
 - As a user, I can mark recipes as favorites and see them in one list.
@@ -21,23 +21,25 @@ Let one person (later, many) keep their recipes in one place, plan the week's me
 - As a user, I can dictate a recipe aloud instead of typing it, and get a draft recipe to review and correct before it is saved (owner, 2026-12-19).
 
 ## Screens and flows
+The navigation bar (Recetas, Menú, Compras, Ajustes) shows on every screen, and page content takes two thirds of the window from 768 px up, the full width on phones (owner, 2026-12-22). Leaving a recipe form with unsaved changes asks first.
+
 Spanish titles as they will appear (final wording reviewed by `spanish-ui-checker`).
 
 | Screen | Main actions |
 |---|---|
-| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters (Cocina, Ingrediente, Tiempo, Favoritas), add button |
-| **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, favorite, edit, delete, add to menu |
-| **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (quantity, unit, name, note), steps, photo, source link |
-| **Favoritas** | Favorite recipes: a «Favoritas» filter chip on Recetas, combinable with the other filters (owner, 2026-12-19) |
+| **Recetas** | Photo grid (name below each photo; two columns on phones, three or four on wide screens), search, filters behind a «Filtros» button that says how many are on (Tipo de platillo, Tipo de cocina and Tiempo dropdowns, Ingrediente, Favoritas), «Quitar filtros», number of results while searching or filtering, favorite heart on each card, add button |
+| **Detalle de receta** | Ingredients scaled to chosen servings (selector "Porciones"), steps, source link under the description, whole photo (never cropped), favorite, edit, delete, add to menu |
+| **Nueva receta / Editar receta** | Title, cuisine, course, base servings, ingredients (name; unit or «Al gusto» from a dropdown; quantity once a unit is chosen; note), steps, photo, source link below the description. On wide screens each ingredient's fields sit in two columns. Each ingredient and step closes to one line; filled ones start closed |
+| **Favoritas** | Favorite recipes: a «Favoritas» toggle among the Recetas filters, combinable with the other filters (owner, 2026-12-19) |
 | **Menú semanal** | Week view by day; **comida** is the default meal, desayuno and cena can be turned on; add dish with servings and course (plato fuerte, guarnición, postre, …); "Generar con CHEF" |
 | **Lista de compras** | Ingredients for the week, grouped by store section, with totals; tick off; add extra items |
 | **CHEF** | Chat with CHEF; generate a week with preferences (cuisines, days, servings, restrictions) |
 | **Importar receta** | Share or paste a link, then add the caption text, a screenshot or the saved video; draft for review or "Captura la receta manualmente" |
-| **Dictar receta** | Opened from "Dictar receta" on Nueva receta. Record button with timer (up to 5 minutes) and "Detener"; live text while speaking when the device recognizes speech; then "Creando tu receta…"; then the same draft review as Importar receta ("Revisa tu receta"), with "Guardar" and "Descartar". If nothing usable comes out: "No entendimos la receta. Intenta de nuevo o captúrala manualmente" |
-| **Ajustes** | Preferences, CHEF model switch, and an optional "Sincronizar entre dispositivos" section to sign in with Google (Apple later) or sign out |
+| **Dictar receta** | Opened from "Dictar receta" on Nueva receta. Record button with timer (up to 5 minutes) and "Terminar" at any time; live text while speaking when the device recognizes speech; then a dialog to listen to the recording and "Enviar" or "Eliminar" it, with nothing uploaded and no import used before "Enviar" (owner, 2026-12-22); then "Armando tu receta…"; then the same draft review as Importar receta ("Revisa tu receta"), with "Guardar" and "Descartar". If nothing usable comes out: "No entendimos la receta. Intenta de nuevo o captúrala manualmente" |
+| **Ajustes** | Preferences, CHEF model switch, and an optional "Sincronizar entre dispositivos" section to sync with a sync code or with Google (Apple later), or disconnect |
 
 ## Data
-**Local-first** ([0008](../decisions/0008-local-first-optional-sign-in.md)): all data lives on the device in a TinyBase store (expo-sqlite on phones, browser storage on web, [0009](../decisions/0009-tinybase-sync.md)) and the app works fully without an account. Every record has a client-generated UUID. On first sign-in, local data is merged into the user's sync room on Cloudflare Durable Objects.
+**Local-first** ([0008](../decisions/0008-local-first-optional-sign-in.md)): all data lives on the device in a TinyBase store (expo-sqlite on phones, browser storage on web, [0009](../decisions/0009-tinybase-sync.md)) and the app works fully without an account. Every record has a client-generated UUID. When sync is turned on, local data is merged into the user's sync space on Cloudflare Durable Objects.
 
 - **recipe**: id, user_id, title, description, cuisine, course, base_servings, prep_minutes, cook_minutes, steps (ordered list), photo (one per recipe; local file on device, IndexedDB on web, at most 1600 px, plus a 600 px thumbnail for the grid; uploaded to R2 only when sync is on), source_url, source_type (manual | instagram | facebook | voice), created_at, updated_at.
 - **recipe_ingredient**: recipe_id, position, quantity (nullable), unit, ingredient_name, note, scalable (false for "al gusto").
@@ -51,7 +53,7 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 
 ## Rules and edge cases
 - **Scaling:** factor = chosen servings ÷ base servings (e.g. 500 g pasta makes 4; 8 servings → 1 kg). Non-scalable lines ("sal al gusto") are shown unchanged. Results are rounded to sensible steps per unit (e.g. grams to 5 g, eggs and pieces to whole or half units).
-- **Units:** convert within a family (g↔kg, ml↔l) and show the most readable one. Grocery totals add only compatible units; incompatible ones are listed separately.
+- **Units:** convert within a family (g↔kg, ml↔l) and show the most readable one. An amount with no unit counts as pieces (the form has no «Sin unidad»; owner, 2026-12-23). Grocery totals add only compatible units; incompatible ones are listed separately.
 - **Dishes over several days (owner, 2026-12-19):** a dish is cooked once and eaten on `days` days in a row (not past Sunday). The grocery list buys the recipe scaled to servings × days, once. "Ver receta" opens it scaled the same way.
 - **Grocery list:** regenerated when the menu changes; ticked items and extras are kept. A ticked item whose total grows comes back unticked with the new total, so the difference gets bought; a total that stays the same or shrinks stays ticked (owner, 2026-12-19). The same ingredient merges ignoring case, accents and plurals ("chiles poblanos" with "chile poblano"). "Al gusto" ingredients are listed once without an amount, unless another dish gives them one. Tazas, cucharadas and pieces only add to the same unit; they are not converted to grams or millilitres.
 - **Store sections:** Frutas y verduras, Carnes y pescados, Lácteos y huevo, Panadería y tortillas, Abarrotes, Especias y condimentos, Congelados, Bebidas, Otros. A built-in list of common Mexican ingredients picks the section (whole name first, then its first word: "caldo de pollo" → Abarrotes); unknown ingredients go to Otros. A section the user picks for an ingredient is remembered and wins (owner, 2026-12-19).
@@ -61,12 +63,12 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 - **Empty states:** no recipes, empty menu, empty grocery list, CHEF unavailable or daily limit reached, import failed.
 - **Offline:** online only for v1, except the grocery list, which stays viewable offline.
 - **Language and units:** Mexican Spanish (e.g. "jitomate", "comida"). Grams and millilitres are the main units; tazas and cucharadas are kept when a recipe uses them.
-- **Sign-in is optional** and only needed to sync across devices. Never block a screen behind sign-in. Better Auth on Cloudflare with Google; Sign in with Apple is added once the owner has an Apple Developer membership ([0005](../decisions/0005-sign-in.md)).
+- **Sync is optional.** Never block a screen behind it. There are two ways to turn it on: a sync code, with no account, or Google through Better Auth on Cloudflare ([0024](../decisions/0024-sync-code-and-google.md)). Sign in with Apple is added once the owner has an Apple Developer membership ([0005](../decisions/0005-sign-in.md)).
 - **AI features without an account:** CHEF and import are open to everyone, no sign-in needed. The server applies a daily limit per device (anonymous device ID generated on first launch) and checks requests with Cloudflare Turnstile (free, invisible bot check). Limit values live in configuration so the owner can change them.
-- **Sync:** when signed in, TinyBase syncs changes in the background through a Cloudflare Durable Object for that user; TinyBase's CRDT resolves conflicts. Signing out keeps the local data.
+- **Sync:** when it is on, TinyBase syncs changes while the app is open, through one Cloudflare Durable Object per sync space. The cloud keeps a copy, so devices don't need to be open at the same time, and changes made offline upload on reconnecting; TinyBase's CRDT resolves conflicts. Disconnecting a device keeps its local data.
 
 ## Open decisions
-None. Decided on 2026-12-18: sign-in (0005), local-first (0008), AI features open to guests with daily limits, CHEF's AI providers (0006), import approach (0007), Mexican Spanish and units, comida as default meal, online only with offline grocery list, Workers AI Whisper for transcription, TinyBase with Durable Objects for storage and sync (0009). Decided on 2026-12-19: voice dictation in milestone 4, on-device speech recognition with Whisper fallback, 5-minute recordings (0014).
+None. Decided on 2026-12-18: sign-in (0005), local-first (0008), AI features open to guests with daily limits, CHEF's AI providers (0006), import approach (0007), Mexican Spanish and units, comida as default meal, online only with offline grocery list, Workers AI Whisper for transcription, TinyBase with Durable Objects for storage and sync (0009). Decided on 2026-12-19: voice dictation in milestone 4, on-device speech recognition with Whisper fallback, 5-minute recordings (0014). Decided on 2026-12-24: sync with a sync code or Google (0024).
 
 ## Out of scope
 Nutrition facts, sharing recipes between users, store price lookup or online ordering, any language other than Spanish, publishing to app stores (later, see milestone 7).
@@ -74,7 +76,7 @@ Nutrition facts, sharing recipes between users, store price lookup or online ord
 ## Milestones
 1. Core app, on-device only with no account: recipes, filters, favorites, scaling, weekly menu, grocery list.
 2. CHEF agent with the provider switch.
-3. Optional sign-in (Google) and sync across devices.
+3. Optional sync across devices, with a sync code or Google.
 4. Assisted import from Instagram and Facebook, and voice dictation (owner, 2026-12-19).
 5. Later: the Recipes app as an MCP connector, so users can plan menus from their own AI assistant (e.g. Claude) using their own subscription. Explore after CHEF works.
 6. Later: Sign in with Apple, once the Apple Developer membership exists.
@@ -128,7 +130,7 @@ Each task is one PR. This is the first milestone with a server, so the Worker co
 - [ ] **8. "Generar con CHEF" in Menú.** Preferences form, review, swap dishes, save; new recipes are saved only when accepted. *Manual check:* generate, swap, save, cancel.
 - [ ] **9. "¿Qué cocino con lo que tengo?"** The user lists the ingredients on hand and CHEF picks dishes from the saved recipes that fit, saying what is missing for each. Never invents dishes (owner, 2026-12-20). *Decide first:* how much may be missing before a recipe is left out.
 - [x] **10. Recipe questions.** CHEF answers questions about one saved recipe ("can I make this without an oven?", "what can I swap for crème fraîche?"). The chat is narrowed to the user's own recipes instead of open cooking questions (owner, 2026-12-20). *Ask the owner before changing the merged `/chef/chat` behaviour.* *Done (owner, 2026-12-20):* the merged `/chef/chat` is unchanged; a new `POST /chef/recipe-chat` takes the saved recipe plus the conversation and answers only from it. A «Pregúntale a CHEF» button on the recipe detail opens a sheet with starter questions, history kept per recipe on the device (`recipeMessages`, deleted with the recipe) and «Nueva conversación»; each question uses one daily CHEF use.
-- [ ] **11. Sync chat history.** Keep the CHEF conversation across the signed-in user's devices (owner, 2026-12-20: "we should have it"). Needs sign-in and the sync from [0009](../decisions/0009-tinybase-sync.md); `chefMessages` is already in the mergeable store, so no data migration. *Decide first:* how long history is kept and whether several conversations are allowed.
+- [ ] **11. Sync chat history.** Keep the CHEF conversation across the user's synced devices (owner, 2026-12-20: "we should have it"). Needs the sync from [0009](../decisions/0009-tinybase-sync.md); `chefMessages` is already in the mergeable store, so no data migration. *Decide first:* how long history is kept and whether several conversations are allowed.
 
 ### Milestone 4: assisted import from Instagram and Facebook
 Each task is one PR, in order. Rules: [0007](../decisions/0007-assisted-import.md), no scraping and no comment reading; open to guests, counted as "import" by the guest guard (3 per device per day, [0021](../decisions/0021-guest-guard-counter-and-limits.md)); reuses `ChefProvider` and the app's CHEF client ([0022](../decisions/0022-chef-app-client.md)). The result is always a draft the user reviews. Open choices are listed per task and must be answered by the owner before that task starts. Voice dictation (milestone 4, second half) reuses tasks 1, 5 and 6.
@@ -151,11 +153,11 @@ Each task is one PR, in order. Rules: the **Voice dictation** rule above and [00
 - [x] **V6. Dictar receta screen.** Entry from "Nueva receta" and the recipe list next to "Importar receta". Microphone permission request, plus a plain explanation and "Escribirla yo" when it is denied; big record button, timer, live text when on-device, progress while the draft is made. Errors: limit reached, CHEF unavailable, nothing found (goes to the manual fallback, task 6). On success it hands the draft to the review screen with `source_type` `voice` and the fields the user did not mention highlighted. *Manual check:* permission denied, 5-minute stop, silence, offline.
 
 ### Milestone 4, third part: automatic import from a link
-Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Public posts only; provider Apify first, Bright Data later as a fallback; order caption, then audio, then 5 comments. Step 1 (A1 to A4) waits on the import screen; step 2 (B1 to B4) adds the fallback with a background job and notifications. Monthly pause at $1 of Apify usage, set by one Worker setting (owner, 2026-12-22). Open in 0023: Instagram scope.
+Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Public posts only; provider Apify first, Bright Data later as a fallback; order caption, then audio, then 5 comments. Step 1 (A1 to A4) waits on the import screen; step 2 (B1 to B4) adds the fallback with a background job and notifications. Monthly pause at $4 of Apify usage (when $1 of the free $5 is left), set by one Worker setting (owner, 2026-12-22). Open in 0023: Instagram scope.
 
 - [x] **A1. Provider interface and Apify.** API module with a small `PostSource` interface (post details, comments) and the Apify implementation; the key is a Worker secret. *Tests:* mapped fields, empty post, provider error.
 - [x] **A2. Pipeline.** Caption, then audio (download the video link, Whisper), then 5 comments, stopping at the first step that yields a recipe; reuses the draft step and reply of `/import/text`. *Tests:* each stopping point, no recipe anywhere.
-- [x] **A3. Endpoint and limits.** `POST /import/link`, guarded as `import` (3 per device per day) plus the monthly pause once `AUTO_IMPORT_MONTHLY_BUDGET_USD` (default 1) of Apify usage is spent; the app then offers manual entry. *Decided (2026-12-22):* the budget is read live from Apify (`/users/me/limits`, cached 1 minute) and checked before the device count; if usage cannot be read the import pauses. Replies: 503 `auto_import_paused`, 404 `post_not_found`, 400 `unsupported_link`, 502 `source_unavailable`. *Tests:* budget parsing, pause, limit reached, error mapping.
+- [x] **A3. Endpoint and limits.** `POST /import/link`, guarded as `import` (3 per device per day) plus the monthly pause once `AUTO_IMPORT_MONTHLY_BUDGET_USD` (default 4, so $1 of the free $5 stays unspent) of Apify usage is spent; the app then offers manual entry. *Decided (2026-12-22):* the budget is read live from Apify (`/users/me/limits`, cached 1 minute) and checked before the device count; if usage cannot be read the import pauses. Replies: 503 `auto_import_paused`, 404 `post_not_found`, 400 `unsupported_link`, 502 `source_unavailable`. *Tests:* budget parsing, pause, limit reached, error mapping.
 - [x] **A4. Import screen.** A "Pegar enlace" path that shows progress while it works, then opens the review; nothing found goes to the manual fallback. *Manual check:* public reel, private post, no recipe.
 - [x] **A5. Instagram.** Instagram links use the same Apify route with `apify~instagram-scraper`; one call returns the caption, the video link and the first and latest comments, so the separate comments scraper is not used. *Tested live (2026-12-22, about $0.03 in total):* reels, carousel posts (no video link, caption only) and a missing post (an error item, treated as not found; a private post is assumed to answer the same way, not tested for lack of a private link). Captions on the tested food accounts were short blurbs or stories, so a caption with a full recipe was covered by unit tests only. *Tests:* mapping, error item, comments from the post item. *Manual check:* public reel, photo or carousel post, private post.
 - [ ] **B1. Bright Data fallback.** Second `PostSource`, used when Apify's free usage is out.
@@ -163,17 +165,33 @@ Rules: [0023](../decisions/0023-automatic-import-from-link.md) (proposed). Publi
 - [ ] **B3. In-app notice.** "Working" state, a "listo" notice and a badge on the recipe list.
 - [ ] **B4. Push notifications.** Expo push when the job finishes (development build).
 
-### Milestone 3: optional sign-in and sync
-Rules: [0005](../decisions/0005-sign-in.md), [0008](../decisions/0008-local-first-optional-sign-in.md), [0009](../decisions/0009-tinybase-sync.md), [0013](../decisions/0013-recipe-photos.md). The app never blocks a screen behind sign-in; signing out keeps local data. Everything fits the Cloudflare free plan (D1, Durable Objects with SQLite, R2 10 GB). Each task is one PR, in order.
+### Milestone 3: optional sync, with a sync code or Google
+Rules: [0024](../decisions/0024-sync-code-and-google.md), [0005](../decisions/0005-sign-in.md), [0008](../decisions/0008-local-first-optional-sign-in.md), [0009](../decisions/0009-tinybase-sync.md), [0013](../decisions/0013-recipe-photos.md). The app never blocks a screen behind sync; disconnecting keeps local data. Designed to fit the Cloudflare free plan (D1, Durable Objects with SQLite, R2 10 GB). Each task is one PR, in order. The sync code comes first because it needs no Google setup.
 
-- [ ] **S1. Auth API.** Better Auth in `apps/recipes-api` on a new D1 database (`recipes-auth`), Google provider only (owner, 2026-12-22: no email sign-in), migrations committed, secrets as Worker secrets, `.env.example` only. *Needs the owner:* a Google Cloud OAuth client (steps in `docs/auth-setup.md`). *Tests:* session helper and route guard with a fake session.
-- [ ] **S2. Sign-in in the app.** "Ajustes > Cuenta": "Iniciar sesión con Google" and "Cerrar sesión", signed-in state in a small `useSession` hook behind an `AuthClient` interface (web cookie, phones token in secure storage). Nothing else changes for guests. *Manual check:* guest flow untouched; sign in and out on web and phone.
-- [ ] **S3. Sync server.** A `UserSync` Durable Object (TinyBase `WsServerDurableObject`, SQLite storage) at `/sync/<user>`; the Worker only upgrades the connection when the session's user matches the room. *Tests:* room-access rule.
-- [ ] **S4. Sync client.** When signed in, a TinyBase synchronizer connects the mergeable store to the user's room, reconnects in the background, and pauses on sign-out (local data kept). First sign-in merges local data into the room. A small "Sincronizado / Sin conexión" status in Cuenta. *Tests:* two stores converge; first-sign-in merge with data on both sides.
-- [ ] **S5. Photo upload and download.** Signed-in only: on save, upload the synced-size photo and thumbnail to R2 (`<user>/<id>`), served through the Worker with the session check; a `remotePhoto` cell syncs, and other devices fetch it into their local photo store and show it through `usePhotoSource`. Guests never upload. Includes a one-time upload of photos saved before sign-in. *Tests:* key and ownership rules, photo reconcile logic.
-- [ ] **S6. Account data controls.** "Eliminar mis datos de la nube" (deletes the room, R2 photos and the auth user) with a confirmation; Ajustes text about what is stored where. Local data stays.
-- [ ] **S7. Sync chat history.** Sync `chefMessages` once S4 is done (see the open question in Milestone 2, task 11).
-- [ ] **S8. Hardening and docs.** Rate limits on auth routes, ADR for session handling, `docs/hosting.md` update, manual test list for two devices.
+- [ ] **S1. Sync spaces and codes (API).** In `apps/recipes-api`, a new D1 database for spaces, code hashes and device tokens, migrations committed. Routes to create a space, join with a code, replace the code and disconnect a device. Turnstile on create and join, plus rate limits per device and per IP, from this first version. *Tests:* code format and hashing, revoked token, replaced code, limits.
+- [ ] **S2. Sync server.** A `SyncSpace` Durable Object (TinyBase `WsServerDurableObject`, SQLite storage). The Worker only upgrades the connection for a device of that space. Browsers can't set headers on a WebSocket, so the device first asks for a short-lived, single-use ticket; the token never goes in the URL. Revoking a device closes its open connection. *Tests:* room-access rule, expired and reused ticket, revoked device.
+- [ ] **S3. Make local data safe to sync.** No visible change.
+  - Sample recipes get random IDs on each device today, so joining two devices would duplicate them. Give them fixed IDs, and handle samples already installed without losing the user's edits, favorites or menu dishes.
+  - `photo:` URIs only work on the device that made them ([0013](../decisions/0013-recipe-photos.md)): keep them out of sync until S8.
+  - Decide which store values sync and which belong to one device. CHEF messages stay on the device until S10. Development mock recipes never sync.
+  - *Tests:* two new devices don't duplicate samples; edited samples survive; device-only data stays on the device.
+- [ ] **S4. Sync client.** A TinyBase synchronizer connects the mergeable store to the space, behind a small `SyncAccess` interface so the code and Google plug in the same way. Merges on first connection, reconnects in the background, and pauses on disconnect (local data kept). *Tests:* two stores converge; first merge with data on both sides.
+- [ ] **S5. Sync code screens.** "Ajustes > Sincronizar entre dispositivos": create, show, enter and replace the code, disconnect, and a small "Sincronizado / Sin conexión" status. Says what losing or sharing the code means. Typing the code always works; scanning the QR is optional. *Decide first:* any library for showing or scanning the QR. *Manual check:* phone and web, wrong code, limit reached, nothing changes for people who don't sync.
+- [ ] **S6. Google sign-in (API).** Better Auth, Google provider only, on the same D1 database; secrets as Worker secrets, `.env.example` only. Links an account to a space and applies the merge rule in 0024. Rate limits on auth routes, with counts that survive between requests. *Needs the owner:* a Google Cloud OAuth client (steps in `docs/auth-setup.md`). *Tests:* link, merge of two spaces, one account never ends up with two spaces.
+- [ ] **S7. Google sign-in (app).** "Continuar con Google" next to the sync code, with equal weight, and "Cerrar sesión". Web cookie; on phones the token goes in secure storage. Asks before merging two spaces. *Manual check:* sign in and out on web and phone; Google on a device already synced with a code.
+- [ ] **S8. Photo upload and download.** Only when sync is on: on save, upload the synced-size photo and thumbnail to R2 (`<space>/<id>`), served through the Worker with the device check; a `remotePhoto` cell syncs, and other devices fetch it into their local photo store and show it through `usePhotoSource`. Without sync, nothing is uploaded. Includes a one-time upload of photos saved before sync, and moving photos when two spaces merge. *Tests:* key and ownership rules, photo reconcile logic.
+- [ ] **S9. Cloud data controls.** "Eliminar mis datos de la nube" (deletes the space, its codes and devices, R2 photos and, if there is one, the Google user) with a confirmation; Ajustes text about what is stored where. Local data stays. *Tests:* nothing of the space is left, with a code and with Google.
+- [ ] **S10. Sync chat history.** Sync `chefMessages` once S4 is done (see the open question in Milestone 2, task 11).
+- [ ] **S11. Final docs.** `docs/hosting.md` update and a manual test list for two devices.
+
+### App polish, second round (owner, 2026-12-24)
+Each task is one PR, in order.
+
+- [x] **P1. One page padding.** Every page has 16 pt sides on phones and 24 pt from `md` up, set once in `src/components/page-width.ts`. The header with the back button starts 24 pt from the top like the tab pages, and content starts 16 pt below it. Dialogs and sheets keep their own padding. *Manual check:* sides and top of every page.
+- [x] **P2. Past weeks.** The menu of a past week can be viewed but not changed; the present week (all its days) and future weeks stay editable. Lista de compras starts at the present week. *Tests:* past-week rule. *Manual check:* past week on Menú, direct links.
+- [x] **P3. Menu actions.** «Generar con CHEF» and «Generar al azar» share one row under the week strip, with CHEF highlighted in an empty week; «Vaciar menú» goes after the last day. *Manual check:* empty, planned, future and past weeks.
+- [x] **P4. Filters on demand.** A «Filtros» button shows or hides the Recetas filters, and the number of results shows while searching or filtering. *Manual check:* filters keep their values when hidden.
+- [x] **P5. Cook pages.** «Cocinar con lo que tengo» shows 10 recipes per page, and the «Siempre tengo» ingredients go below their field. *Tests:* paging. *Manual check:* 1000 recipes.
 
 ### Milestone 7: Google Play (later)
 Publish the Android app: EAS build and submit, Google Play developer account (one-time US$25), closed test first. Planned when the owner decides to start.

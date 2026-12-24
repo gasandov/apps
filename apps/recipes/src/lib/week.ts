@@ -43,6 +43,33 @@ export function weekStartOf(date: Date): string {
   return toIsoDate(addDays(date, -daysSinceMonday));
 }
 
+/** True when the week that starts on `weekStart` ended before the week of `today`. */
+export function isPastWeek(weekStart: string, today: Date): boolean {
+  // "YYYY-MM-DD" dates sort as text.
+  return weekStart < weekStartOf(today);
+}
+
+/**
+ * The week a tab shows once the day changes from `before` to `now`: one left on
+ * "this week" follows the calendar, and so does any past week unless `keepPast`.
+ */
+export function weekAfterDayChange(
+  shown: string,
+  before: Date,
+  now: Date,
+  keepPast: boolean,
+): string {
+  return shown === weekStartOf(before) || (!keepPast && isPastWeek(shown, now))
+    ? weekStartOf(now)
+    : shown;
+}
+
+/** Milliseconds from `now` to just after the next local midnight. */
+export function msUntilTomorrow(now: Date): number {
+  // A second late, so a timer that fires a little early still lands on the new day.
+  return addDays(now, 1).getTime() - now.getTime() + 1000;
+}
+
 function weekStartDate(weekStart: string): Date {
   const date = parseIsoDate(weekStart);
   if (date === undefined || date.getDay() !== 1) {

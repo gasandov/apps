@@ -2,8 +2,10 @@ import { es } from '@/i18n/es';
 import type { IngredientLine, Recipe, RecipeInput } from '@/store/recipes';
 
 import { formatQuantity } from './format-amount';
+import { ingredientParts, ingredientText } from './ingredient-text';
 import { parseQuantity } from './parse-quantity';
 import { MAX_SERVINGS, MIN_SERVINGS } from './servings';
+import { isWebUrl } from './web-url';
 import type { UnitCode } from '@apps/shared';
 
 /** One ingredient row as typed in the form. */
@@ -74,10 +76,23 @@ export function emptyDraft(): RecipeDraft {
   };
 }
 
+/** Whether the user changed anything in the form. */
+export function draftChanged(draft: RecipeDraft, initial: RecipeDraft): boolean {
+  return JSON.stringify(draft) !== JSON.stringify(initial);
+}
+
 /** Shows a saved quantity without losing precision (⅓ stays 0.333…, not 0.33). */
 export function quantityText(quantity: number): string {
   const formatted = formatQuantity(quantity);
   return parseQuantity(formatted) === quantity ? formatted : String(quantity);
+}
+
+/**
+ * The unit the form shows for a saved or imported line. An amount without a
+ * unit ("2 huevos") is counted in pieces; no amount and no unit stays unchosen.
+ */
+export function formUnit(quantity: number | null, unit: UnitCode | null): UnitCode | null {
+  return unit ?? (quantity === null ? null : 'piece');
 }
 
 /** Reads a whole number of zero or more ("4", not "8/2" or "4.0"). */
@@ -107,7 +122,7 @@ export function draftFromRecipe(recipe: Recipe): RecipeDraft {
       recipe.ingredients.length > 0
         ? recipe.ingredients.map((line) => ({
             quantity: line.quantity === null ? '' : quantityText(line.quantity),
-            unit: line.unit,
+            unit: formUnit(line.quantity, line.unit),
             name: line.ingredientName,
             note: line.note,
             toTaste: !line.scalable && line.quantity === null,
@@ -118,8 +133,24 @@ export function draftFromRecipe(recipe: Recipe): RecipeDraft {
   };
 }
 
-function isBlankIngredient(row: IngredientDraft): boolean {
+export function isBlankIngredient(row: IngredientDraft): boolean {
   return row.name.trim() === '' && row.quantity.trim() === '' && row.note.trim() === '';
+}
+
+/** One line for a closed ingredient row, e.g. "2 tazas de harina" or "sal (al gusto)"; '' when blank. */
+export function ingredientSummary(row: IngredientDraft): string {
+  const name = row.name.trim();
+  if (row.toTaste) {
+    return name === '' ? '' : es.recipeForm.toTasteSummary(name);
+  }
+  const line: IngredientLine = {
+    quantity: parseQuantity(row.quantity),
+    unit: row.unit,
+    ingredientName: name,
+    note: '',
+    scalable: true,
+  };
+  return name === '' ? ingredientParts(line).amount : ingredientText(line);
 }
 
 function parseMinutes(text: string): number | null | 'invalid' {
@@ -141,6 +172,9 @@ function parseIngredient(row: IngredientDraft): IngredientLine | string {
       note: row.note.trim(),
       scalable: false,
     };
+  }
+  if (row.unit === null) {
+    return es.recipeForm.errors.ingredientUnit;
   }
   const quantity = parseQuantity(row.quantity);
   if (quantity === null) {
@@ -180,7 +214,7 @@ export function parseDraft(draft: RecipeDraft): ParseResult {
     fields.cookMinutes = es.recipeForm.errors.minutes;
   }
   const sourceUrl = draft.sourceUrl.trim();
-  if (sourceUrl !== '' && !/^https?:\/\/\S+$/i.test(sourceUrl)) {
+  if (sourceUrl !== '' && !isWebUrl(sourceUrl)) {
     fields.sourceUrl = es.recipeForm.errors.sourceUrl;
   }
 
