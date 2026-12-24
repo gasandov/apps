@@ -5,11 +5,18 @@
   "compatibility_date": "2026-12-20",
   // Guest guard (task 3): one Durable Object per device holds its daily AI counters.
   "durable_objects": {
-    "bindings": [{ "name": "DEVICE_COUNTER", "class_name": "DeviceCounter" }],
+    "bindings": [
+      { "name": "DEVICE_COUNTER", "class_name": "DeviceCounter" },
+      // Sync server (decision 0024): one room per sync space holds its data.
+      { "name": "SYNC_SPACE", "class_name": "SyncSpace" },
+    ],
   },
   // Workers AI (free tier) for the llama and mistral CHEF providers.
   "ai": { "binding": "AI" },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DeviceCounter"] },
+    { "tag": "v2", "new_sqlite_classes": ["SyncSpace"] },
+  ],
   // Sync spaces, codes and devices (decision 0024). Tables: `migrations/`. Setup: docs/hosting.md.
   "d1_databases": [
     {
