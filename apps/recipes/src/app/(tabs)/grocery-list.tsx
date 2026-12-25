@@ -170,7 +170,12 @@ export default function GroceryListScreen() {
                 <>
                   <Heading size="md">{strings.bought}</Heading>
                   {bought.map((item) => (
-                    <GroceryRow key={item.id} item={item} onToggle={toggle} />
+                    <GroceryRow
+                      key={item.id}
+                      item={item}
+                      onToggle={toggle}
+                      onRemove={item.extra ? remove : undefined}
+                    />
                   ))}
                 </>
               ) : null}
