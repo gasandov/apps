@@ -51,7 +51,7 @@ const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, nex
  * - POST /sync/devices `{ code }`: joins a space, replies `{ token }`.
  * - POST /sync/code: new code, disconnects the other devices, replies `{ code }`.
  * - DELETE /sync/device: disconnects this device.
- * - POST /sync/ticket: replies `{ ticket }`, good for one connection within 30 seconds.
+ * - POST /sync/ticket: replies `{ ticket, serverTime }`, good for one connection within 30 seconds.
  * - GET /sync/ws?ticket=…: opens the sync WebSocket.
  * All but the first two and the last need `Authorization: Bearer <token>`.
  */

@@ -1,5 +1,11 @@
 // Minimal shapes of the Workers runtime types that TinyBase's server and the sync room use.
 // The full @cloudflare/workers-types package clashes with the Node types the tests need.
+declare class WebSocketRequestResponsePair {
+  constructor(request: string, response: string);
+  readonly request: string;
+  readonly response: string;
+}
+
 declare module 'cloudflare:workers' {
   export interface RoomSocket {
     readonly readyState: number;
@@ -24,6 +30,10 @@ declare module 'cloudflare:workers' {
   export interface RoomContext {
     readonly storage: RoomStorage;
     getWebSockets(tag?: string): RoomSocket[];
+    /** Has the runtime answer messages with exactly the pair's request, without waking the object. */
+    setWebSocketAutoResponse(pair: WebSocketRequestResponsePair): void;
+    /** When the runtime last did that for a connection. */
+    getWebSocketAutoResponseTimestamp(socket: RoomSocket): Date | null;
     /** Stops this object at once. The next request starts it again from its storage. */
     abort(reason: string): void;
     /** Holds back every other event of this object until `action` is done. */

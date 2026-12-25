@@ -1,6 +1,8 @@
 import { countNested, SYNC_MESSAGE_LIMITS } from '@apps/shared';
 import type { CellOrUndefined } from 'tinybase';
 
+export { countNested };
+
 /** The cells of a record as `[time, value]`, or `[time]` for a deleted one. */
 export type Cells = Readonly<Record<string, readonly [time: string, value?: CellOrUndefined]>>;
 

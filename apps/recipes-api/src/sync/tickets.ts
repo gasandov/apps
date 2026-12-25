@@ -15,7 +15,9 @@ export interface TicketOwner {
 export const DAILY_TICKETS = 200;
 
 export type IssuedTicket =
-  { readonly ticket: string } | { readonly error: 'invalid_token' | 'daily_limit' };
+  /** `serverTime` (ms) lets the app notice that its own clock is wrong before it syncs. */
+  | { readonly ticket: string; readonly serverTime: number }
+  | { readonly error: 'invalid_token' | 'daily_limit' };
 
 /**
  * Issues a ticket for the token's device. It replaces the device's previous one, so tickets don't
@@ -45,7 +47,7 @@ export async function issueTicket(
       .bind(await hashSecret(ticket), now + TICKET_TTL_MS, day, tokenHash, DAILY_TICKETS),
     db.prepare('SELECT id FROM sync_devices WHERE token_hash = ?').bind(tokenHash),
   ]);
-  if (issued?.results.length) return { ticket };
+  if (issued?.results.length) return { ticket, serverTime: now };
   return { error: device?.results.length ? 'daily_limit' : 'invalid_token' };
 }
 
