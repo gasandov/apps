@@ -14,12 +14,20 @@ const QUIET_TIMEOUT_MS = 20_000;
 const HTML = buildWidgetHtml();
 const SOURCE = { html: HTML, baseUrl: WIDGET_BASE_URL };
 
+export type TurnstileHostProps = Readonly<{
+  /**
+   * Web: draws the check at the top of phone screens, for a dialog with its buttons at the bottom.
+   * Phones always draw it in the middle.
+   */
+  topOnPhones?: boolean;
+}>;
+
 /**
  * Native: runs the Turnstile bot check in a web view (ADR 0021). It is invisible unless Cloudflare
  * needs a tap; then a small card with the checkbox and a cancel button covers the screen.
  * Mounted at the app root and inside each dialog that calls CHEF, because a dialog covers the root.
  */
-export function TurnstileHost() {
+export function TurnstileHost(_props: TurnstileHostProps) {
   const { request, interactive, showInteractive } = useTurnstileRequest(QUIET_TIMEOUT_MS);
   if (!request) return null;
 

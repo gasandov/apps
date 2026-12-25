@@ -137,7 +137,7 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
           />
         ) : null
       }
-      overlay={<TurnstileHost />}
+      overlay={<TurnstileHost topOnPhones />}
     >
       {/* Asked in this same card, not in a second dialog: iPhones can fail to close two at once. */}
       {asking ? <Text>{question.message}</Text> : null}
