@@ -10,14 +10,14 @@ import { newId } from '@/lib/uuid';
  */
 const KEY_PREFIX = 'recipes-unsaved:';
 
-export type LocalCopy = Readonly<{ key: string; text: string }>;
+export type UnsavedCopy = Readonly<{ key: string; text: string }>;
 
 export function isUnsavedCopy(key: string | null): key is string {
   return key?.startsWith(KEY_PREFIX) === true;
 }
 
 /** The copies of every tab. Throws if the browser doesn't let us read them. */
-export function listUnsavedCopies(): LocalCopy[] {
+export function listUnsavedCopies(): UnsavedCopy[] {
   const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
   return keys.flatMap((key) => {
     const text = isUnsavedCopy(key) ? localStorage.getItem(key) : null;

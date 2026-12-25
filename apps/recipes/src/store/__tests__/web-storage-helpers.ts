@@ -7,7 +7,6 @@ import { listRecipeIds } from '../recipes';
 import type { CreateStorageBackend } from '../storage-backend';
 
 export const DB_NAME = 'recipes-store';
-export const OLD_KEY = 'recipes';
 
 /** The channel tabs talk over. Set `asleep` for tabs that miss messages. */
 class FakeChannel {
@@ -34,7 +33,7 @@ class FakeChannel {
 /** A browser with empty storage, whose parts a test can break. */
 export function createFakeBrowser() {
   const indexedDb = new FakeIndexedDb();
-  const oldStorage = new Map<string, string>();
+  const localEntries = new Map<string, string>();
   const shownListeners = new Set<() => void>();
   FakeChannel.open = [];
   FakeChannel.asleep = false;
@@ -55,18 +54,18 @@ export function createFakeBrowser() {
     BroadcastChannel: FakeChannel,
     localStorage: {
       get length() {
-        return oldStorage.size;
+        return localEntries.size;
       },
-      key: (index: number) => [...oldStorage.keys()][index] ?? null,
+      key: (index: number) => [...localEntries.keys()][index] ?? null,
       getItem: (key: string) => {
         check(!isBlocked, 'SecurityError');
-        return oldStorage.get(key) ?? null;
+        return localEntries.get(key) ?? null;
       },
       setItem: (key: string, value: string) => {
         check(!isFull, 'QuotaExceededError');
-        oldStorage.set(key, value);
+        localEntries.set(key, value);
       },
-      removeItem: (key: string) => oldStorage.delete(key),
+      removeItem: (key: string) => localEntries.delete(key),
     },
     document: Object.assign(page, {
       addEventListener: (_type: string, listener: () => void) => shownListeners.add(listener),
@@ -80,7 +79,7 @@ export function createFakeBrowser() {
   });
   return {
     indexedDb,
-    oldStorage,
+    localEntries,
     restore,
     setAsleep: (asleep: boolean) => (FakeChannel.asleep = asleep),
     /** Hides or shows every tab. */
@@ -92,7 +91,7 @@ export function createFakeBrowser() {
     leavePages: () => leaveListeners.forEach((listener) => listener()),
     /** Another tab writes to localStorage. */
     writeFromOtherTab(key: string, newValue: string) {
-      oldStorage.set(key, newValue);
+      localEntries.set(key, newValue);
       storageListeners.forEach((listener) => listener({ key, newValue }));
     },
     setLocalStorageFull: (full: boolean) => (isFull = full),
