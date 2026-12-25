@@ -4,8 +4,8 @@ import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError } from '@/lib/chef/client';
 import type { ImportResult } from '@/lib/chef/types';
 import { takeImportedDraft } from '@/lib/import/import-handoff';
-import { probeExpoRecognizerSupport } from '@/lib/voice/expo-engine';
 import { createExpoRecorderEngine } from '@/lib/voice/expo-recorder';
+import { loadExpoEngine } from '@/lib/voice/load-expo-engine';
 import { renderHook } from '@/test-utils/render-hook';
 
 import { useVoiceDictation } from '../use-voice-dictation';
@@ -15,9 +15,11 @@ jest.mock('@/lib/chef/chef-client', () => ({
 }));
 jest.mock('@/lib/voice/expo-recorder', () => ({ createExpoRecorderEngine: jest.fn() }));
 // No recognizer on this device, so the recording goes to Whisper: the path with two bot checks.
-jest.mock('@/lib/voice/expo-engine', () => ({
-  createExpoSpeechEngine: () => ({}),
-  probeExpoRecognizerSupport: jest.fn(async () => ({ available: false, locales: [] })),
+jest.mock('@/lib/voice/load-expo-engine', () => ({
+  loadExpoEngine: jest.fn(async () => ({
+    createExpoSpeechEngine: () => ({}),
+    probeExpoRecognizerSupport: async () => ({ available: false, locales: [] }),
+  })),
 }));
 
 const DRAFT: ImportResult = {
@@ -118,6 +120,23 @@ describe('useVoiceDictation', () => {
     expect(release).toHaveBeenCalled();
   });
 
+  it('sends a recording once, however many taps', async () => {
+    const { current, review, transcribe } = await setup();
+    await review();
+    const { submit } = current();
+    await act(async () => {
+      submit(jest.fn());
+      submit(jest.fn());
+    });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't blame the audio when the speech library is missing", async () => {
+    jest.mocked(loadExpoEngine).mockRejectedValueOnce(new Error('Not in Expo Go'));
+    const { current } = await setup();
+    expect(current()).toMatchObject({ phase: 'idle', error: 'cannot-start' });
+  });
+
   it('has nothing left to lose after an error', async () => {
     const { current, build, draft, release } = await setup();
     await build();
@@ -129,12 +148,14 @@ describe('useVoiceDictation', () => {
 
 describe('leaving a dictation', () => {
   it("doesn't ask for the microphone after leaving", async () => {
-    const support = deferred<Awaited<ReturnType<typeof probeExpoRecognizerSupport>>>();
-    jest.mocked(probeExpoRecognizerSupport).mockReturnValueOnce(support.promise);
-    const { leave, engine } = await setup();
+    const engine = await loadExpoEngine();
+    const support = deferred<Awaited<ReturnType<typeof engine.probeExpoRecognizerSupport>>>();
+    const probe = { ...engine, probeExpoRecognizerSupport: () => support.promise };
+    jest.mocked(loadExpoEngine).mockResolvedValueOnce(probe);
+    const { leave, engine: recorder } = await setup();
     await leave();
     await support.resolve({ available: false, locales: [] });
-    expect(engine.requestPermission).not.toHaveBeenCalled();
+    expect(recorder.requestPermission).not.toHaveBeenCalled();
   });
 
   it('frees the microphone if it is allowed after leaving', async () => {

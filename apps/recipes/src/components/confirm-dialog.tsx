@@ -3,10 +3,7 @@ import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 
-type ConfirmDialogProps = Readonly<{
-  visible: boolean;
-  title: string;
-  message: string;
+type ConfirmActionsProps = Readonly<{
   confirmLabel: string;
   cancelLabel: string;
   /** Shows the confirm button in the destructive style, for deletes. */
@@ -14,6 +11,33 @@ type ConfirmDialogProps = Readonly<{
   onConfirm: () => void;
   onCancel: () => void;
 }>;
+
+type ConfirmDialogProps = ConfirmActionsProps &
+  Readonly<{ visible: boolean; title: string; message: string }>;
+
+/** The two buttons of a confirmation, also for a dialog that asks inside its own card. */
+export function ConfirmActions({
+  confirmLabel,
+  cancelLabel,
+  destructive = false,
+  onConfirm,
+  onCancel,
+}: ConfirmActionsProps) {
+  return (
+    <HStack space="md" className="flex-wrap justify-end">
+      <Button variant="outline" className="min-h-11" onPress={onCancel}>
+        <ButtonText>{cancelLabel}</ButtonText>
+      </Button>
+      <Button
+        variant={destructive ? 'destructive' : 'default'}
+        className="min-h-11"
+        onPress={onConfirm}
+      >
+        <ButtonText>{confirmLabel}</ButtonText>
+      </Button>
+    </HStack>
+  );
+}
 
 /**
  * An in-app confirmation, drawn by the app on every platform (no browser
@@ -25,7 +49,7 @@ export function ConfirmDialog({
   message,
   confirmLabel,
   cancelLabel,
-  destructive = false,
+  destructive,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -38,18 +62,13 @@ export function ConfirmDialog({
       onRequestClose={onCancel}
       onBackdropPress={onCancel}
       footer={
-        <HStack space="md" className="justify-end">
-          <Button variant="outline" className="min-h-11" onPress={onCancel}>
-            <ButtonText>{cancelLabel}</ButtonText>
-          </Button>
-          <Button
-            variant={destructive ? 'destructive' : 'default'}
-            className="min-h-11"
-            onPress={onConfirm}
-          >
-            <ButtonText>{confirmLabel}</ButtonText>
-          </Button>
-        </HStack>
+        <ConfirmActions
+          confirmLabel={confirmLabel}
+          cancelLabel={cancelLabel}
+          destructive={destructive}
+          onConfirm={onConfirm}
+          onCancel={onCancel}
+        />
       }
     >
       <Text>{message}</Text>

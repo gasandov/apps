@@ -58,6 +58,20 @@ describe('useRecipeImport', () => {
     expect(state().pending).toBe(false);
   });
 
+  it('sends an import once, however many taps', async () => {
+    jest
+      .mocked(chefClient.importLink)
+      .mockClear()
+      .mockReturnValue(new Promise(() => undefined));
+    const { current } = await renderHook(useRecipeImport);
+    const { start } = current();
+    await act(async () => {
+      start(REQUEST, jest.fn());
+      start(REQUEST, jest.fn());
+    });
+    expect(chefClient.importLink).toHaveBeenCalledTimes(1);
+  });
+
   it('shows why an import failed', async () => {
     const { fail, state } = await startImport();
     await fail(new ChefApiError('offline'));

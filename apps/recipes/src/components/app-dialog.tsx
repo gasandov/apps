@@ -28,6 +28,8 @@ type AppDialogProps = Readonly<{
   title: string;
   /** Escape, Android's back button and the X. */
   onRequestClose: () => void;
+  /** The dialog is on screen. */
+  onShow?: () => void;
   /** A tap outside the card. Leave it out to ignore those taps. */
   onBackdropPress?: () => void;
   /** `bottom` is at the bottom on phones and centered from `md` up. */
@@ -81,6 +83,7 @@ export function AppDialog({
   visible,
   title,
   onRequestClose,
+  onShow,
   onBackdropPress,
   placement = 'center',
   role = 'dialog',
@@ -112,14 +115,21 @@ export function AppDialog({
   const { height, fontScale } = useWindowDimensions();
   const fixedFooter = height / fontScale >= MIN_HEIGHT_FOR_FIXED_FOOTER;
   const styles = PLACEMENTS[placement];
+  // The dialog is still drawn while it fades out, and nothing in it may answer by then.
+  const requestClose = () => {
+    if (visible) onRequestClose();
+  };
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onShow={() => setOpenings((count) => count + 1)}
-      onRequestClose={onRequestClose}
+      onShow={() => {
+        setOpenings((count) => count + 1);
+        onShow?.();
+      }}
+      onRequestClose={requestClose}
     >
       <OverlayContext value={topOverlay}>
         <DialogBackdrop onPress={visible ? onBackdropPress : undefined} />
@@ -127,8 +137,9 @@ export function AppDialog({
           <View className={`flex-1 ${styles.safeArea}`} pointerEvents="box-none">
             <View
               className={`flex-1 items-center ${styles.position} ${frameClassName ?? styles.frame}`}
-              // The card is still there while it fades out; a late tap must not press its buttons.
               pointerEvents={visible ? 'box-none' : 'none'}
+              // Web: the focused button would still take Enter and Space. React Native has no `inert`.
+              {...(Platform.OS === 'web' ? { inert: !visible } : null)}
             >
               <VStack
                 space="md"
@@ -153,9 +164,10 @@ export function AppDialog({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="min-h-12 min-w-12"
+                      // Pixels, so large text keeps room for the title. The margin lines up the icon.
+                      className="-mr-3 min-h-[48px] min-w-[48px]"
                       aria-label={closeLabel}
-                      onPress={onRequestClose}
+                      onPress={requestClose}
                     >
                       <Icon name="xmark" size={20} colorClassName="accent-foreground" />
                     </Button>

@@ -20,6 +20,7 @@ import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { LoadingScreen } from '@/components/loading-screen';
 import { ScreenHeader } from '@/components/navigation/screen-header';
 import { TabBar } from '@/components/navigation/tab-bar';
+import { AddRecipeProvider } from '@/components/recipes/add/add-recipe-provider';
 import { StorageBanner } from '@/components/storage-banner';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
@@ -82,8 +83,9 @@ function AppNavigator() {
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="recipes/[id]" options={{ title: '' }} />
             <Stack.Screen name="recipes/cook" options={{ title: es.cookWith.title }} />
-            <Stack.Screen name="recipes/dictate" options={{ title: es.dictate.title }} />
-            <Stack.Screen name="recipes/import" options={{ title: es.importRecipe.title }} />
+            {/* Old addresses that only open the «Nueva receta» dialog, so they show nothing. */}
+            <Stack.Screen name="recipes/dictate" options={{ headerShown: false }} />
+            <Stack.Screen name="recipes/import" options={{ headerShown: false }} />
             <Stack.Screen name="recipes/new" options={{ title: es.recipeForm.newTitle }} />
             <Stack.Screen name="recipes/edit/[id]" options={{ title: es.recipeForm.editTitle }} />
             <Stack.Screen name="menu/add" options={{ title: es.dishForm.addTitle }} />
@@ -110,7 +112,9 @@ function ThemedApp() {
   return (
     <GluestackUIProvider mode={scheme}>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
-      <AppNavigator />
+      <AddRecipeProvider>
+        <AppNavigator />
+      </AddRecipeProvider>
       {/* Runs the CHEF bot check on phones; draws nothing unless Cloudflare needs a tap. */}
       <TurnstileHost />
     </GluestackUIProvider>

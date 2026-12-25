@@ -18,6 +18,11 @@ export function setImportedDraft(imported: ImportedDraft): void {
   pending = imported;
 }
 
+/** The draft that is waiting, if any. It stays: React may render a screen more than once while it opens. */
+export function peekImportedDraft(): ImportedDraft | undefined {
+  return pending;
+}
+
 /** Takes the imported draft, if any; it is handed over once. */
 export function takeImportedDraft(): ImportedDraft | undefined {
   const imported = pending;

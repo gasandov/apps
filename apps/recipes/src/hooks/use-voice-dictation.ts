@@ -12,13 +12,13 @@ import {
   type DictationSession,
 } from '@/lib/voice/dictation';
 import { createExpoRecorderEngine } from '@/lib/voice/expo-recorder';
-import { createExpoSpeechEngine, probeExpoRecognizerSupport } from '@/lib/voice/expo-engine';
+import { loadExpoEngine } from '@/lib/voice/load-expo-engine';
 import { createOnDeviceTranscriber } from '@/lib/voice/on-device';
 import { createVoiceRecorder, type RecordedAudio } from '@/lib/voice/recorder';
 
 /** Why a dictation did not produce a draft; each has a Spanish message in `es.dictate.errors`. */
 export type DictationError =
-  ChefErrorKind | 'permission-denied' | 'transcription-failed' | 'nothing_found';
+  ChefErrorKind | 'permission-denied' | 'cannot-start' | 'transcription-failed' | 'nothing_found';
 
 export type VoiceDictation = Readonly<{
   phase: DictationPhase;
@@ -47,6 +47,8 @@ export function useVoiceDictation(): VoiceDictation {
   const [error, setError] = useState<DictationError | null>(null);
   const session = useRef<DictationSession | null>(null);
   const starting = useRef(false);
+  // A ref, because a second tap can come before `working` is on screen; it would spend an import.
+  const submitting = useRef(false);
   // Aborted when the user leaves: a request not sent yet is cancelled, a late result is dropped.
   const visit = useRef<AbortController | null>(null);
 
@@ -82,6 +84,12 @@ export function useVoiceDictation(): VoiceDictation {
     setLiveText('');
     setSeconds(0);
     try {
+      const engine = await loadExpoEngine().catch(() => undefined);
+      if (!engine) {
+        if (!signal.aborted) reset('cannot-start');
+        return;
+      }
+      const { createExpoSpeechEngine, probeExpoRecognizerSupport } = engine;
       const support = await probeExpoRecognizerSupport();
       if (signal.aborted) return; // The user left: don't ask for the microphone.
       const next = createDictationSession(
@@ -118,7 +126,8 @@ export function useVoiceDictation(): VoiceDictation {
     async (onDraft: () => void) => {
       const current = session.current;
       const signal = visit.current?.signal;
-      if (current === null || !signal || phase !== 'review') return;
+      if (current === null || !signal || phase !== 'review' || submitting.current) return;
+      submitting.current = true;
       setPhase('working');
       let failure: DictationError | null = null;
       try {
@@ -140,6 +149,7 @@ export function useVoiceDictation(): VoiceDictation {
       } catch (caught) {
         failure = caught instanceof ChefApiError ? caught.kind : dictationFailure(caught);
       } finally {
+        submitting.current = false;
         audio?.release();
         if (!signal.aborted) reset(failure);
       }
