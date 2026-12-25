@@ -212,9 +212,43 @@ export const es = {
     },
     discard: 'Descartar',
   },
+  /** The «Nueva receta» dialog: how to add a recipe. */
+  addRecipe: {
+    title: '¿Cómo quieres agregar tu receta?',
+    close: 'Cerrar',
+    choices: {
+      import: {
+        title: 'Importar',
+        description: 'Enlace, texto, captura o video de una publicación',
+      },
+      dictate: { title: 'Dictar', description: 'Dila en voz alta' },
+      write: { title: 'Escribir', description: 'Captura los datos tú' },
+    },
+    choiceLabel: (title: string, description: string) => `${title}. ${description}`,
+    /** Before leaving something that would be lost. */
+    leave: {
+      importing: {
+        title: '¿Detener la importación?',
+        message:
+          'Lo que escribiste se queda aquí por si quieres intentarlo de nuevo, pero es posible que ya se haya usado una de tus importaciones de hoy.',
+        confirm: 'Detener',
+      },
+      recording: {
+        title: '¿Descartar la grabación?',
+        message: 'Se borrará lo que dictaste.',
+        confirm: 'Descartar',
+      },
+      building: {
+        title: '¿Descartar la receta?',
+        message:
+          'Todavía la estamos armando. Se perderá lo que dictaste y es posible que ya se haya usado una de tus importaciones de hoy.',
+        confirm: 'Descartar',
+      },
+    },
+    stay: 'Seguir',
+  },
   importRecipe: {
     title: 'Importar receta',
-    open: 'Importar receta',
     intro:
       'Comparte el texto de la publicación de Instagram o Facebook, una captura o un video guardado; el enlace es opcional. Armamos un borrador que podrás revisar antes de guardar.',
     linkLabel: 'Enlace de la publicación (opcional)',
@@ -257,7 +291,6 @@ export const es = {
   },
   dictate: {
     title: 'Dictar receta',
-    open: 'Dictar receta',
     intro:
       'Cuéntanos la receta en voz alta: el nombre, los ingredientes y los pasos. Armamos un borrador que podrás revisar antes de guardar.',
     start: 'Empezar a dictar',

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 
 import { Icon } from '@/components/icon';
 import { RecordingReview } from '@/components/recipes/add/recording-review';
@@ -16,21 +16,14 @@ type DictateStepProps = Readonly<{
   /** After an error, the user prefers to type the recipe. */
   onWriteByHand: () => void;
   /** Reports the state on mounting and on each change, to know what closing would lose. */
-  onStateChange?: (state: AddRecipeState) => void;
-  /** Draws the review over this content, e.g. in a dialog. Without it, the review takes its place. */
-  renderReview?: (review: ReactNode) => ReactNode;
+  onStateChange: (state: AddRecipeState) => void;
 }>;
 
 /**
  * The user says the recipe aloud and gets a draft to review. Unmounting it deletes the recording,
  * frees the microphone and drops a late draft, so mount it only while it is shown.
  */
-export function DictateStep({
-  onDraft,
-  onWriteByHand,
-  onStateChange,
-  renderReview,
-}: DictateStepProps) {
+export function DictateStep({ onDraft, onWriteByHand, onStateChange }: DictateStepProps) {
   const { phase, seconds, liveText, recordingUri, error, start, stop, submit, discard } =
     useVoiceDictation();
   const strings = es.dictate;
@@ -39,18 +32,19 @@ export function DictateStep({
   const denied = error === 'permission-denied';
   const state = dictationState(phase);
 
-  useEffect(() => onStateChange?.(state), [state, onStateChange]);
+  // Before the screen can answer another tap, so closing never goes by an old state.
+  useLayoutEffect(() => onStateChange(state), [state, onStateChange]);
 
-  const review =
-    phase === 'review' && recordingUri !== null ? (
+  if (phase === 'review' && recordingUri !== null) {
+    return (
       <RecordingReview
         uri={recordingUri}
         seconds={seconds}
         onSubmit={() => submit(onDraft)}
         onDelete={discard}
       />
-    ) : null;
-  if (review && !renderReview) return review;
+    );
+  }
 
   return (
     <VStack className="gap-5">
@@ -107,8 +101,6 @@ export function DictateStep({
           <ButtonText>{strings.typeIt}</ButtonText>
         </Button>
       ) : null}
-
-      {review ? renderReview?.(review) : null}
     </VStack>
   );
 }

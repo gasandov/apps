@@ -1,6 +1,6 @@
 import { cleanPostUrl } from '@apps/shared';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
+import { type Dispatch, type SetStateAction, useLayoutEffect, useState } from 'react';
 
 import { FieldButton } from '@/components/fields/field-button';
 import { TextField } from '@/components/fields/text-field';
@@ -30,7 +30,7 @@ type ImportStepProps = Readonly<{
   /** After an import that can't work, the user prefers to type the recipe. `url` may be empty. */
   onWriteByHand: (url: string) => void;
   /** Reports the state on mounting and on each change, to know what closing would lose. */
-  onStateChange?: (state: AddRecipeState) => void;
+  onStateChange: (state: AddRecipeState) => void;
 }>;
 
 /**
@@ -51,7 +51,8 @@ export function ImportStep({
   const strings = es.importRecipe;
   const state = importState(pending);
 
-  useEffect(() => onStateChange?.(state), [state, onStateChange]);
+  // Before the screen can answer another tap, so closing never goes by an old state.
+  useLayoutEffect(() => onStateChange(state), [state, onStateChange]);
 
   function choose(next: ImportSource) {
     onContentChange((current) => withSource(current, next));
