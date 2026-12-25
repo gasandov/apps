@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError, LinkImportError, type LinkImportErrorKind } from '@/lib/chef/client';
@@ -61,6 +61,14 @@ async function send(request: ImportRequest, url: string) {
 export function useRecipeImport(): RecipeImport {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ImportError | null>(null);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const start = useCallback(
     (request: ImportRequest, onDraft: () => void) => {
@@ -78,6 +86,8 @@ export function useRecipeImport(): RecipeImport {
       send(request, url)
         .then(
           (result) => {
+            // The user left: a late draft must not pull them into "Nueva receta".
+            if (!mounted.current) return;
             if (result.status === 'none') {
               setError('nothing_found');
               return;
@@ -90,12 +100,15 @@ export function useRecipeImport(): RecipeImport {
             onDraft();
           },
           (failure: unknown) => {
+            if (!mounted.current) return;
             if (failure instanceof FileRejected) setError(failure.problem);
             else if (failure instanceof LinkImportError) setError(failure.kind);
             else setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
           },
         )
-        .finally(() => setPending(false));
+        .finally(() => {
+          if (mounted.current) setPending(false);
+        });
     },
     [pending],
   );
