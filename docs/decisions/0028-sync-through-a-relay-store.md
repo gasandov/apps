@@ -20,7 +20,7 @@ The owner chose **option 2** on 2026-12-24. The lists and the copy are in `apps/
 - **Lists say what syncs.** Each table, each setting and each cell of a recipe is marked as syncing or not. A new one doesn't compile until someone chooses.
 - **The copy goes both ways and keeps the original time stamps.** It copies only what differs, so running it again changes nothing.
 - **`photoUri` never crosses**, in either direction.
-- **A recipe deleted on another device also loses its `photoUri` here**, with the time of the deletion. Otherwise the leftover link could bring the recipe back, empty, the next time the app opens.
+- **Deletions are finished by one rule, not by the copy** (`deletion-rule.ts`, changed on 2026-12-25). Each table has a cell that edits never rewrite. If it was deleted, so was the row, and the rest of its cells are deleted too, those of a newer version of the app included. The rows of a deleted recipe go with it. The rule already runs on the saved store after loading and after merging tabs; the sync client must also run it on the relay, and on the saved store after each copy. That is how a recipe deleted on another device loses its `photoUri` here: the relay can't say it, as it knows nothing of photos.
 - **Mock recipes are skipped** by the start of their IDs (`mock-`), deleted ones included.
 - **Values without a time stamp are skipped.** They are defaults, and each device has its own.
 - **What the lists don't know is ignored** on the device, such as a table from a newer version of the app. The relay keeps it, so that it still matches the server.
@@ -32,4 +32,4 @@ The owner also decided that **sync ships (S5) before photos do (S8)**. Until the
 - With 1,000 recipes, in Node on a Mac, the first copy takes about 0.4 to 0.5 seconds and a later edit about 4 ms. Phones are not measured yet: S4 does it before S5 ships.
 - The relay is rebuilt from the saved store each time the app opens, so changes made offline are never only in the relay.
 - Changes dated more than 5 minutes ahead don't enter the relay, just as the server ignores them. They stay on the device.
-- Deleting a recipe on one device while another edits it, or changes its photo, still ends badly. So does deleting a dish, a grocery line, a step or an ingredient that another device edits. S4 owns these conflicts.
+- Deleting something on one device while another edits it ends with it deleted, whichever came last ([0024](0024-sync-code-and-google.md)). «Limpiar marcados» deletes nothing, so a grocery tick made meanwhile is never lost to it.

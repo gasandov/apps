@@ -7,6 +7,7 @@ import {
 import { isRecord } from '@apps/shared';
 
 import { type AppSchemas, type AppStore, createAppStore } from './create-store';
+import { type Changes, toStampedTables } from './mergeable-stamps';
 
 /**
  * The store's full content as text: every value with its time stamp, deletions
@@ -19,7 +20,7 @@ import { type AppSchemas, type AppStore, createAppStore } from './create-store';
 /** What TinyBase writes for a deleted value, as JSON has no `undefined`. */
 const DELETED = '\uFFFC';
 
-type Content = PersistedContent<AppSchemas, Persists.MergeableStoreOnly, true>;
+export type Content = PersistedContent<AppSchemas, Persists.MergeableStoreOnly, true>;
 
 /** Changes when any value or time stamp in the store does. Quick, whatever the store's size. */
 export function contentHash(store: AppStore): string {
@@ -53,7 +54,7 @@ export type ContentHashes = Readonly<{
   tables: ReadonlyMap<string, Readonly<{ hash: number; rows: ReadonlyMap<string, number> }>>;
 }>;
 
-function hashesOf([[tables, , tablesHash], [, , valuesHash]]: Content): ContentHashes {
+export function hashesOf([[tables, , tablesHash], [, , valuesHash]]: Content): ContentHashes {
   return {
     all: `${tablesHash}:${valuesHash}`,
     tables: new Map(
@@ -105,28 +106,19 @@ export function exportUnsaved(store: AppStore, saved: ContentHashes | undefined)
   return toText([tables, store.getMergeableValueDiff({})]);
 }
 
-/**
- * Merges saved content into the store: for each value, the newest one stays.
- * Returns the saved content's hashes. Rejects, changing nothing, if the text
- * can't be read. `whole` is false for what `exportUnsaved` returns.
- */
-export async function mergeContent(
-  store: AppStore,
-  text: string,
-  whole = true,
-): Promise<ContentHashes> {
-  const content = parseContent(text);
-  const [tables, values] = content;
-  // TinyBase replaces the whole store with content in its plain form, which is
-  // twice as fast but only safe with whole content in a store nobody has
-  // changed. The final 1 makes it merge instead; its types leave that form out,
-  // hence the cast.
-  const canReplace = whole && contentHash(store) === contentHash(createAppStore());
-  const toLoad = canReplace ? content : ([tables, values, 1] as unknown as Content);
+/** Marks tables and values as something to merge. */
+function toMerge(tables: unknown, values: unknown): Content {
+  // TinyBase replaces the whole store with content in its plain form. The final
+  // 1 makes it merge instead; its types leave that form out, hence the cast.
+  return [tables, values, 1] as unknown as Content;
+}
+
+/** Rejects, changing nothing, if TinyBase can't take the content. */
+async function loadContent(store: AppStore, content: Content): Promise<void> {
   const errors: unknown[] = [];
   const persister = createCustomPersister(
     store,
-    async () => toLoad,
+    async () => content,
     async () => undefined,
     () => undefined,
     () => undefined,
@@ -138,7 +130,27 @@ export async function mergeContent(
   if (errors.length > 0) {
     throw errors[0];
   }
-  return hashesOf(content);
+}
+
+/** Merges changes into the store, those stamped in the future included. */
+export async function mergeChanges(store: AppStore, changes: Changes): Promise<void> {
+  const tables = toStampedTables(changes);
+  if (Object.keys(tables).length > 0) {
+    await loadContent(store, toMerge([tables], [{}]));
+  }
+}
+
+/**
+ * Merges saved content into the store: for each value, the newest one stays.
+ * Returns what was saved. Rejects, changing nothing, if the text can't be read.
+ * `whole` is false for what `exportUnsaved` returns.
+ */
+export async function mergeContent(store: AppStore, text: string, whole = true): Promise<Content> {
+  const content = parseContent(text);
+  // Replacing is twice as fast, but only safe with whole content in a store nobody has changed.
+  const canReplace = whole && contentHash(store) === contentHash(createAppStore());
+  await loadContent(store, canReplace ? content : toMerge(...content));
+  return content;
 }
 
 /** Whether `saved` holds each value of `old`, or a newer one. Both are `[thing, time, hash]`. */

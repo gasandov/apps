@@ -1,4 +1,5 @@
 import type { AppStore } from './create-store';
+import type { MergeKeepingDeletions } from './keep-deletions';
 
 /**
  * Where the store is kept: `persister.ts` on phones, `persister.web.ts` on web.
@@ -23,4 +24,8 @@ export type StorageBackend = Readonly<{
   close: () => void;
 }>;
 
-export type CreateStorageBackend = (store: AppStore) => StorageBackend;
+/** Whatever the backend reads into the store must go through `merge`. */
+export type CreateStorageBackend = (
+  store: AppStore,
+  merge: MergeKeepingDeletions,
+) => StorageBackend;

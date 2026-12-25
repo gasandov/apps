@@ -26,7 +26,7 @@ function backendWith({
         destroy: async () => undefined,
       };
     },
-  })(createAppStore());
+  })(createAppStore(), (merge) => merge());
 }
 
 describe('createTinyBaseBackend', () => {

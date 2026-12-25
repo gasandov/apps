@@ -4,12 +4,14 @@ import { withTimeLimit } from '@/lib/time-limit';
 import { newId } from '@/lib/uuid';
 
 import type { AppStore } from './create-store';
+import type { MergeKeepingDeletions } from './keep-deletions';
 import {
   type ContentHashes,
   contentCovers,
   contentHash,
   exportContent,
   exportUnsaved,
+  hashesOf,
   mergeContent,
 } from './mergeable-content';
 import { type OtherTabs, watchOtherTabs } from './other-tabs.web';
@@ -89,7 +91,10 @@ function readUnsavedCopies(): UnsavedCopy[] {
  * again. This is what keeps a stale tab, or a write we gave up on that ends
  * late, from overwriting anything newer.
  */
-export function createStorageBackend(store: AppStore): StorageBackend {
+export function createStorageBackend(
+  store: AppStore,
+  merge: MergeKeepingDeletions,
+): StorageBackend {
   const database = createDatabase(DB_NAME, OBJECT_STORE);
   let otherTabs: OtherTabs | undefined;
   /** The store holds all of this saved version, whose content has these hashes. */
@@ -135,7 +140,7 @@ export function createStorageBackend(store: AppStore): StorageBackend {
   async function mergeSaved(signal: AbortSignal): Promise<void> {
     const saved = await readSaved(signal);
     signal.throwIfAborted();
-    seenHashes = saved && (await mergeContent(store, saved.content));
+    seenHashes = saved && hashesOf(await merge(() => mergeContent(store, saved.content)));
     seenVersion = saved?.version;
   }
 
@@ -198,7 +203,7 @@ export function createStorageBackend(store: AppStore): StorageBackend {
         mergedCopies.some(({ key }) => key === copy.key);
       if (!isKnown) {
         try {
-          await mergeContent(store, copy.text, false);
+          await merge(() => mergeContent(store, copy.text, false));
           mergedCopies = [...mergedCopies, copy];
         } catch (error) {
           // A few last changes are no reason to stop saving everything else.

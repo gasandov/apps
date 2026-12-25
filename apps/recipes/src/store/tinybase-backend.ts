@@ -24,22 +24,23 @@ export function createTinyBaseBackend({
   hasSavedData,
   createPersister,
 }: PersisterSource): CreateStorageBackend {
-  return (store) => {
+  return (store, merge) => {
     let errors: unknown[] = [];
     let persister: StorePersister | undefined;
     /** Opened on first use, so a failure is handled like any unreadable data. */
     const open = () => (persister ??= createPersister(store, (error) => errors.push(error)));
 
     return {
-      async load() {
-        const hadSavedData = hasSavedData();
-        await open().load();
-        // On a first launch there is nothing to read, and TinyBase reports that
-        // as an error, which is expected.
-        if (hadSavedData && errors.length > 0) {
-          throw errors[0];
-        }
-      },
+      load: () =>
+        merge(async () => {
+          const hadSavedData = hasSavedData();
+          await open().load();
+          // On a first launch there is nothing to read, and TinyBase reports that
+          // as an error, which is expected.
+          if (hadSavedData && errors.length > 0) {
+            throw errors[0];
+          }
+        }),
       async save() {
         errors = [];
         const current = open();

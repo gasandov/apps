@@ -6,6 +6,7 @@ import {
   contentHash,
   exportContent,
   exportUnsaved,
+  hashesOf,
   mergeContent,
 } from '../mergeable-content';
 import { addRecipe, deleteRecipe, listRecipeIds } from '../recipes';
@@ -22,7 +23,7 @@ describe('exportContent and mergeContent', () => {
     const { text, hashes } = exportContent(store);
 
     const copy = createAppStore();
-    await expect(mergeContent(copy, text)).resolves.toEqual(hashes);
+    expect(hashesOf(await mergeContent(copy, text))).toEqual(hashes);
     expect(contentHash(copy)).toBe(hashes.all);
     expect(copy.getMergeableContent()).toEqual(store.getMergeableContent());
     expect(listRecipeIds(copy)).toEqual([kept]);
