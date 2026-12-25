@@ -231,7 +231,7 @@ Each task is one PR. R1 and R2 are independent; R3, R4 and R5 go in order.
 - [x] **R1. One input height.** The heights above on every field and on the buttons beside them, a tap area that fills the box, and a lint rule so that screens only use the app's own fields. *Manual check:* every field on iPhone, Android and web, light and dark, text at 200%, taps near a field's edges.
 - [ ] **R2. Bot check above dialogs.** The Cloudflare check shows on top of an open dialog, and an import that ends after the user left no longer opens the form. *Tests:* which dialog shows the check, closing during a check. *Manual check:* a check that needs a tap, on phone and web.
 - [ ] **R3. Dialog shell and closing rules.** One shared dialog, also used by the confirmations. *Tests:* every cell of the table above. *Manual check:* confirmations look and behave the same.
-- [ ] **R4. Import and dictation as components.** No visible change. *Manual check:* the four kinds of import and one full dictation.
+- [x] **R4. Import and dictation as components.** No visible change. *Manual check:* the four kinds of import and one full dictation.
 - [ ] **R5. The «Nueva receta» dialog.** Opens from "+", the empty list and the menu's recipe picker; old import and dictation links open it at that step. *Manual check:* tap counts, the table above, permission denied, daily limit, offline, screen readers.
 
 ### Milestone 7: Google Play (later)
