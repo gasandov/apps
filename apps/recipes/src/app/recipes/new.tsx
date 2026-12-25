@@ -1,10 +1,10 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { RecipeForm } from '@/components/recipes/recipe-form';
 import { useGoBack } from '@/hooks/use-go-back';
-import { takeImportedDraft } from '@/lib/import/import-handoff';
+import { peekImportedDraft, takeImportedDraft } from '@/lib/import/import-handoff';
 import { manualEntryStart } from '@/lib/import/manual-entry';
 import { addRecipe } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
@@ -14,7 +14,9 @@ export default function NewRecipeScreen() {
   const router = useRouter();
   const goBack = useGoBack();
   const { url } = useLocalSearchParams<{ url?: string }>();
-  const [imported] = useState(takeImportedDraft);
+  const [imported] = useState(peekImportedDraft);
+  // Taken only once the form is on screen, so the next one doesn't start with it.
+  useEffect(() => void takeImportedDraft(), []);
   // An import that found nothing sends the user here with the post link, to type the recipe.
   const [manual] = useState(() => manualEntryStart(url));
   const initialDraft = imported?.draft ?? manual.draft;

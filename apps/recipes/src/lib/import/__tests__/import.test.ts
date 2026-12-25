@@ -9,7 +9,7 @@ import {
 
 import { parseImportResult } from '../../chef/parse-reply';
 import { recipeDraftFromImport } from '../draft-from-import';
-import { setImportedDraft, takeImportedDraft } from '../import-handoff';
+import { peekImportedDraft, setImportedDraft, takeImportedDraft } from '../import-handoff';
 import { fileProblem } from '../import-file';
 import { fieldsToReview } from '../review';
 import { sourceTypeFromUrl } from '../source-type';
@@ -79,8 +79,10 @@ describe('import handoff', () => {
       sourceType: 'manual' as const,
     };
     setImportedDraft(imported);
+    expect(peekImportedDraft()).toBe(imported);
     expect(takeImportedDraft()).toBe(imported);
     expect(takeImportedDraft()).toBeUndefined();
+    expect(peekImportedDraft()).toBeUndefined();
   });
 });
 
