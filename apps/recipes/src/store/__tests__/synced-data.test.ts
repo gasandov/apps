@@ -109,6 +109,7 @@ function expectNothingPrivate(...relays: Relay[]) {
       'recipeMessages',
       'colorScheme',
       'sampleRecipesAdded',
+      'storageNoticeDismissed',
     ]) {
       expect(text).not.toContain(secret);
     }
@@ -120,6 +121,7 @@ function addPrivateData({ store }: Device, recipeId: string) {
   addChatMessage(store, { role: 'user', content: PRIVATE }, deps);
   addRecipeMessage(store, recipeId, { role: 'user', content: PRIVATE }, deps);
   store.setValue('colorScheme', 'dark');
+  store.setValue('storageNoticeDismissed', true);
   let row = 0;
   const mockDeps = { newId: () => `${MOCK_ID_PREFIX}1-${row++}`, now };
   const mockId = addRecipe(store, pastaInput({ title: PRIVATE }), mockDeps);

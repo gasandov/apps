@@ -43,3 +43,12 @@ describe('recipe filter labels', () => {
     expect(es.recipeFilters.resultsCount(1, 1)).toBe('1 de 1 receta');
   });
 });
+
+describe('used space', () => {
+  it('gives a round figure, or says that it is very little', () => {
+    expect(es.deviceStorage.used({ amount: 0, unit: 'MB' })).toBe('Espacio usado: menos de 1 MB');
+    expect(es.deviceStorage.used({ amount: 1.3, unit: 'GB' })).toBe(
+      'Espacio usado: aproximadamente 1.3 GB',
+    );
+  });
+});

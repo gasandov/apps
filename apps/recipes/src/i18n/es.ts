@@ -1,3 +1,5 @@
+import type { RoundedSpace } from '@/lib/space-use';
+
 /**
  * All user-facing text for the Recipes app (Mexican Spanish).
  * Components must read strings from here; never hard-code UI text.
@@ -29,6 +31,39 @@ export const es = {
       message:
         'Puedes usar la app, pero lo que hagas se perderá al cerrarla o recargarla. Revisa si tu navegador bloquea el almacenamiento o si estás en modo privado.',
     },
+  },
+  deviceStorage: {
+    section: 'Almacenamiento',
+    browser: {
+      where: 'Tus recetas, fotos y menús se guardan solo en este navegador.',
+      // Safari does it after 7 days of using the browser without a visit.
+      loss: 'Si borras los datos del navegador, también se borrarán. Algunos navegadores también las borran si pasas tiempo sin abrir la app.',
+    },
+    phone: {
+      where: 'Tus recetas, fotos y menús se guardan solo en este dispositivo.',
+      loss: 'Si desinstalas la app, también se borrarán.',
+    },
+    used: ({ amount, unit }: RoundedSpace) =>
+      amount === 0
+        ? 'Espacio usado: menos de 1 MB'
+        : `Espacio usado: aproximadamente ${amount} ${unit}`,
+    lowSpace: {
+      title: 'Queda poco espacio para tus recetas',
+      message:
+        'Si se acaba, no podremos guardar tus cambios. Para liberar espacio, elimina recetas que ya no uses o quita fotos.',
+    },
+    firstRecipes: {
+      browser: {
+        title: 'Tus recetas se guardan solo en este navegador',
+        message:
+          'Si borras los datos del navegador, también se borrarán. Al tocar «Entendido», el navegador puede pedirte permiso para conservarlas.',
+      },
+      phone: {
+        title: 'Tus recetas se guardan solo en este dispositivo',
+        message: 'Si desinstalas la app, también se borrarán.',
+      },
+    },
+    dismiss: 'Entendido',
   },
   tabs: {
     recipes: 'Recetas',
