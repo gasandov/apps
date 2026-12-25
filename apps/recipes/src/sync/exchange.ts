@@ -7,6 +7,7 @@ import { copyFromRelay } from '@/store/relay-copy';
 import { copyPartToRelay, type PartResult } from '@/store/upload-parts';
 
 import { type Delivery, hashOf } from './delivery';
+import { findLostRecipes, type LostRecipe } from './lost-recipes';
 
 /** What an exchange needs from the app. */
 export type ExchangeAccess = Readonly<{
@@ -18,6 +19,8 @@ export type ExchangeAccess = Readonly<{
   now: () => number;
   /** The server's clock (ms), as well as it is known. */
   serverNow: () => number;
+  /** Gets, once each, the recipes edited here that another device deleted. Never an empty list. */
+  onRecipesLost: (recipes: readonly LostRecipe[]) => void;
 }>;
 
 export type Exchange = Readonly<{
@@ -38,7 +41,7 @@ export type Exchange = Readonly<{
  * those of other people.
  */
 export function createExchange(
-  { store, relay, merge, now, serverNow }: ExchangeAccess,
+  { store, relay, merge, now, serverNow, onRecipesLost }: ExchangeAccess,
   delivery: Delivery,
   write: (action: () => void) => void,
 ): Exchange {
@@ -67,21 +70,36 @@ export function createExchange(
     }
   }
 
+  /** Only those that are really gone: the copy leaves out a deletion dated too far ahead. */
+  function reportLost(candidates: readonly LostRecipe[]) {
+    const lost = candidates.filter(({ id }) => !store.hasRow('recipes', id));
+    if (lost.length > 0) {
+      try {
+        onRecipesLost(lost);
+      } catch (error) {
+        console.error('The recipes lost to a deletion could not be shown', error);
+      }
+    }
+  }
+
   return {
     async receive() {
       if (heldHere === undefined && hashOf(relay) === received) {
         return;
       }
       let copied: string | undefined;
+      let mayBeLost: LostRecipe[] = [];
       await merge(async () => {
         writeToRelay(() => {
           finishRelayDeletions();
           return 0;
         });
+        mayBeLost = findLostRecipes(store, relay, checked?.deletedRecipes ?? new Map());
         write(() => (heldHere = copyFromRelay(relay, store, now()).heldUntil));
         copied = hashOf(relay);
       });
       received = copied;
+      reportLost(mayBeLost);
     },
     send(size) {
       const time = serverNow();
