@@ -10,6 +10,7 @@ import {
 import { createAppStore, type AppStore } from './create-store';
 import { createDeviceStorage, type DeviceStorage, type StorageStatus } from './device-storage';
 import { TinyBaseProvider } from './hooks';
+import { moveOldSamples } from './old-samples';
 import { createStorageBackend } from './persister';
 import { addSampleRecipes } from './sample-recipes';
 
@@ -43,6 +44,7 @@ export function StoreProvider({
 
     async function prepare() {
       addSampleRecipes(store);
+      moveOldSamples(store);
       // Mock recipes for local testing (`start:mock`). The import must stay
       // inside `if (__DEV__)`: that is what keeps them out of production builds.
       if (__DEV__) {
