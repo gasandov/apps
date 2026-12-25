@@ -13,9 +13,11 @@ export type FirstSyncAccess = Readonly<{
    * The samples are back and saved, so this space is no longer new to the device.
    * It runs in the same instant as the first upload: note it at once, or start to
    * without waiting. If it throws, nothing is uploaded and the first sync starts
-   * again. If the app closes just after it, nothing is lost: the next sync uploads
-   * what is missing. If it closes before the note is written, the next sync is a
-   * first one again, which may only bring back a sample deleted meanwhile.
+   * again. If the app closes just after it, the next sync uploads what is missing.
+   * Until then the server doesn't know which samples were deleted here, so one that
+   * another device adds meanwhile is deleted there later. If the app closes before
+   * the note is written, the next sync is a first one again, which may only bring
+   * back a sample deleted meanwhile.
    */
   onFirstSyncDone: () => void;
 }>;
