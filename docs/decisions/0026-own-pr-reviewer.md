@@ -16,8 +16,10 @@ Our own reviewer: the `review-pr` skill, which runs static tools, writes a brief
 
 To compare, the owner also turned on [Sourcery](https://sourcery.ai/pricing) on 2026-12-24. It is free for public repos, up to 10,000 reviewed lines a month. CodeRabbit was postponed. Whether Sourcery stays is decided after the comparison.
 
+**Amended by the owner on 2026-12-24**, after the [first comparison](../review-benchmark.md#results): `review-pr` found the most but costs about 3.5 times as much as Claude Code's `/code-review`. So it is only for risky changes, other code gets `/code-review high`, and docs-only changes get no review ([rules](../workflow.md#which-review)). `review-pr` also lists the risks it accepted. Sourcery stays on for now.
+
 ## Consequences
-- Risky changes use up to three finders and a verifier, so they cost more tokens; docs-only and trivial ones use none.
+- Risky changes use up to three finders and a verifier, so they cost more tokens.
 - It runs when we start it, not on its own for each PR. No CI job.
 - The agents have a shell, so "read-only" is an instruction to them, not something enforced.
 - [review-benchmark.md](../review-benchmark.md) says how to measure it. Its first baselines need no service.

@@ -110,14 +110,14 @@ export default function RecipesScreen() {
               returnKeyType="search"
             />
           </Input>
-          <Link href="/recipes/cook" asChild>
-            <Button size="sm" variant="outline" className="min-h-11 self-start">
-              <ButtonText>{es.cookWith.open}</ButtonText>
-            </Button>
-          </Link>
           <View>
             <VStack space="md">
               <HStack space="sm" className="flex-wrap items-center">
+                <Link href="/recipes/cook" asChild>
+                  <Button size="sm" variant="outline" className="min-h-11 self-start">
+                    <ButtonText>{es.cookWith.open}</ButtonText>
+                  </Button>
+                </Link>
                 <Button
                   variant="outline"
                   className="min-h-11"

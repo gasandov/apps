@@ -1,8 +1,10 @@
 ---
 name: review-pr
-description: Deep review of a pull request, branch or worktree - static tools, a brief of the concrete risks, finder agents, and a separate agent that tries to disprove each finding. Use before opening a PR with logic changes, or when the owner asks for a review.
+description: Deep review of a pull request, branch or worktree - static tools, a brief of the concrete risks, finder agents, and a separate agent that tries to disprove each finding. Use before opening a PR that touches data, sync, sign-in, security, money, SQL or deploys, or when the owner asks for a deep review.
 ---
 # Review a pull request
+
+For risky changes: data, sync, sign-in or security, money, SQL or deploys. Other code gets `/code-review high`, which costs far less (`docs/workflow.md`, "Which review").
 
 Arguments: `[PR number | branch | worktree path] [--since <sha>] [--comment]`. Default: the current branch against `main`.
 
@@ -30,8 +32,8 @@ Run this from the main session: it starts subagents. If you are a subagent, stop
 | Change | `code-reviewer` agents |
 |---|---|
 | Docs only, or trivial (a small change to risky code is not trivial) | None. Read the diff yourself. |
-| Normal | One, with the whole brief |
-| Touches data, auth, sync, money or migrations | Two or three in parallel, one focus each: correctness and data loss; security and access; platform limits, cost and performance |
+| Small, or with one kind of risk | One, with the whole brief |
+| Large, or with several kinds of risk | Two or three in parallel, one focus each: correctness and data loss; security and access; platform limits, cost and performance |
 
 Give each one the brief and its focus.
 
@@ -45,7 +47,7 @@ Most severe first; few and high-signal. Nothing ESLint already covers. For each 
 
 > **[critical | major | minor] `file:line` Title.** What goes wrong, for whom and when. *Evidence:* what was read or run. *Fix:* one or two sentences.
 
-Then: plausible findings; what was **not** checked (skipped tools, code not run, platforms not tried); and the last line `Reviewed <base sha>..<head sha>`. With no findings, say so and still list what was not checked.
+Then: plausible findings; **accepted risks**, one line each: real problems that a finder, the verifier or you judged intended or not worth fixing, and why, so the owner can disagree; what was **not** checked (skipped tools, code not run, platforms not tried); and the last line `Reviewed <base sha>..<head sha>`. With no findings, say so and still list the accepted risks and what was not checked.
 
 **`--comment`, only when the owner asks for it here:** first check that the PR's head is still the reviewed commit; if not, re-review (step 5). Then post one review with `gh api repos/{owner}/{repo}/pulls/<n>/reviews --input <file>`: `commit_id` = reviewed head, `event: "COMMENT"`, the summary as `body`, and confirmed findings as `comments` (`path`, `line`, `side: "RIGHT"`). Findings on lines outside the diff go in the body. Ask first if a finding describes a security hole in code already live: the comment is public.
 
