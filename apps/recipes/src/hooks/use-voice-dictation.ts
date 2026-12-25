@@ -12,7 +12,7 @@ import {
   type DictationSession,
 } from '@/lib/voice/dictation';
 import { createExpoRecorderEngine } from '@/lib/voice/expo-recorder';
-import { createExpoSpeechEngine, probeExpoRecognizerSupport } from '@/lib/voice/expo-engine';
+import { loadExpoEngine } from '@/lib/voice/load-expo-engine';
 import { createOnDeviceTranscriber } from '@/lib/voice/on-device';
 import { createVoiceRecorder, type RecordedAudio } from '@/lib/voice/recorder';
 
@@ -82,6 +82,7 @@ export function useVoiceDictation(): VoiceDictation {
     setLiveText('');
     setSeconds(0);
     try {
+      const { createExpoSpeechEngine, probeExpoRecognizerSupport } = await loadExpoEngine();
       const support = await probeExpoRecognizerSupport();
       if (signal.aborted) return; // The user left: don't ask for the microphone.
       const next = createDictationSession(
