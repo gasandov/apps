@@ -89,7 +89,7 @@ export function ChefMenuSheet({
   onClose,
 }: ChefMenuSheetProps) {
   const store = useAppStore();
-  const { pending, error, reply, generate, reset } = useChefMenu(visible);
+  const { pending, error, reply, generate, reset } = useChefMenu();
   const [cuisines, setCuisines] = useState<string[]>([]);
   const [extraMeals, setExtraMeals] = useState<string[]>([
     ...(showBreakfast ? ['breakfast'] : []),
