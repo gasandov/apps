@@ -1,6 +1,6 @@
 import { cleanPostUrl } from '@apps/shared';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { type Dispatch, type SetStateAction, useLayoutEffect, useState } from 'react';
+import { type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 
 import { FieldButton } from '@/components/fields/field-button';
@@ -48,6 +48,8 @@ export function ImportStep({
   const { pending, error, start, reset } = useRecipeImport();
   const [pickFailed, setPickFailed] = useState(false);
   const [picking, setPicking] = useState(false);
+  // A ref, because a second tap can come before the buttons look disabled.
+  const pickerOpen = useRef(false);
   const busy = pending || picking;
   const { source, url, text, file } = content;
   const request = importRequest(content);
@@ -64,11 +66,13 @@ export function ImportStep({
   }
 
   async function pick(kind: 'image' | 'video') {
+    if (pickerOpen.current) return;
     setPickFailed(false);
     reset();
     // iPhones can't close the dialog under the picker, so nothing starts while it is open. Browsers
     // open theirs outside the page, and don't always say when it is cancelled.
-    setPicking(Platform.OS !== 'web');
+    pickerOpen.current = Platform.OS !== 'web';
+    setPicking(pickerOpen.current);
     try {
       const result = await launchImageLibraryAsync({
         mediaTypes: kind === 'image' ? 'images' : 'videos',
@@ -85,6 +89,7 @@ export function ImportStep({
     } catch {
       setPickFailed(true);
     } finally {
+      pickerOpen.current = false;
       setPicking(false);
     }
   }
