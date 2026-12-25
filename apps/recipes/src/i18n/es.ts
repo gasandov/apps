@@ -351,6 +351,8 @@ export const es = {
       'Sin acceso al micrófono no podemos escuchar tu receta. Puedes permitirlo en los ajustes de tu dispositivo o escribirla tú.',
     errors: {
       'permission-denied': 'No tenemos permiso para usar el micrófono.',
+      'cannot-start':
+        'No pudimos empezar a dictar en este dispositivo. Puedes escribir la receta tú.',
       'transcription-failed': 'No pudimos entender el audio. Inténtalo de nuevo.',
       nothing_found: 'No escuchamos una receta. Inténtalo de nuevo o escríbela tú.',
       offline: 'No hay conexión. Revisa tu internet e inténtalo de nuevo.',

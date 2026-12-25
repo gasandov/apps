@@ -120,6 +120,23 @@ describe('useVoiceDictation', () => {
     expect(release).toHaveBeenCalled();
   });
 
+  it('sends a recording once, however many taps', async () => {
+    const { current, review, transcribe } = await setup();
+    await review();
+    const { submit } = current();
+    await act(async () => {
+      submit(jest.fn());
+      submit(jest.fn());
+    });
+    expect(transcribe).toHaveBeenCalledTimes(1);
+  });
+
+  it("doesn't blame the audio when the speech library is missing", async () => {
+    jest.mocked(loadExpoEngine).mockRejectedValueOnce(new Error('Not in Expo Go'));
+    const { current } = await setup();
+    expect(current()).toMatchObject({ phase: 'idle', error: 'cannot-start' });
+  });
+
   it('has nothing left to lose after an error', async () => {
     const { current, build, draft, release } = await setup();
     await build();
