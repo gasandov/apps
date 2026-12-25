@@ -1,10 +1,19 @@
+import { SYNC_PING } from '@apps/shared';
+import type { Cell } from 'tinybase';
+
 import { timeJustAfter } from './change-times';
-import type { AppStore } from './create-store';
-import { recipeOfRow } from './deletion-rule';
+import { type AppStore, createAppStore } from './create-store';
+import { checkDeletions, hasMarker, recipeOfRow } from './deletion-rule';
 import { mergeChanges } from './mergeable-content';
-import { allCells, type Changes, mapIds } from './mergeable-stamps';
+import {
+  allCells,
+  applyStamped,
+  type ById,
+  type Cells,
+  type Changes,
+  mapIds,
+} from './mergeable-stamps';
 import { allowUploads, type Relay } from './relay';
-import { finishRevived } from './revived-rows';
 import { SAMPLE_ID_PREFIX } from './sample-recipes';
 import { cellSyncs } from './synced-data';
 
@@ -14,41 +23,89 @@ import { cellSyncs } from './synced-data';
  * would delete the sample everywhere, even where it is in use.
  */
 
-/** The samples in the relay that aren't on this device, by id. */
-function samplesOnlyIn(relay: Relay, store: AppStore): ReadonlySet<string> {
+/** The hashes of everything a store holds, as `getMergeableContentHashes` returns them. */
+export type ContentHashes = readonly [tables: number, values: number];
+
+/**
+ * The server's content hashes, if this message has them. The arguments are those
+ * of TinyBase's `onReceive`, after the sender. The room's answer to a ping looks
+ * like the hashes of an empty space but says nothing, so it is ignored.
+ *
+ * The server only sends its hashes when asked: call the synchronizer's `load()`.
+ */
+export function readServerHashes(
+  requestId: string | null | undefined,
+  message: number,
+  body: unknown,
+): ContentHashes | undefined {
+  // TinyBase's `Message.Response` and `Message.ContentHashes`, const enums that can't be read at run time.
+  if (requestId === SYNC_PING.id || (message !== 0 && message !== 2) || !Array.isArray(body)) {
+    return undefined;
+  }
+  const [tables, values, ...rest]: unknown[] = body;
+  return typeof tables === 'number' && typeof values === 'number' && rest.length === 0
+    ? [tables, values]
+    : undefined;
+}
+
+/** The samples that are in the relay and were deleted on this device, by id. */
+function samplesDeletedHere(store: AppStore, relay: Relay): ReadonlySet<string> {
+  // The rule, not what shows: an edit from the relay may already be on top of the deletion.
+  const { deletedRecipes } = checkDeletions(store).checked;
   return new Set(
-    relay.getRowIds('recipes').filter(
-      (id) =>
-        id.startsWith(SAMPLE_ID_PREFIX) &&
-        // Without it, the recipe was deleted there too (see `deletion-rule.ts`).
-        relay.hasCell('recipes', id, 'createdAt') &&
-        !store.hasRow('recipes', id),
+    [...deletedRecipes.keys()].filter(
+      (id) => id.startsWith(SAMPLE_ID_PREFIX) && hasMarker(relay, 'recipes', id),
     ),
   );
 }
 
 /**
- * The relay's version of what was deleted here in those recipes. Its new time is
- * just after the deletion, not now: a change that another device made later, and
- * hasn't sent yet, still wins.
+ * The relay's version of those recipes, for every cell that is deleted here. A
+ * row gets one new time, just after the last deletion in it: not now, so that a
+ * change that another device made later, and hasn't sent yet, still wins.
+ *
+ * No cell stays deleted, or the rule would take the row for deleted, and TinyBase
+ * could not load it. What the relay doesn't have, such as the photo, gets its
+ * default value.
  */
-function undoDeletions(store: AppStore, relay: Relay, recipeIds: ReadonlySet<string>): Changes {
+async function undoDeletions(
+  store: AppStore,
+  relay: Relay,
+  recipeIds: ReadonlySet<string>,
+): Promise<Changes> {
   const rows = mapIds(relay.getTables(), (table, tableId) =>
     mapIds(table, (row, rowId) =>
       recipeIds.has(recipeOfRow(tableId, rowId, row.recipeId) ?? '') ? true : undefined,
     ),
   );
-  const here = allCells(store, rows);
-  return mapIds(allCells(relay, rows), (tableRows, tableId) =>
+  const theirs = mapIds(allCells(relay, rows), (tableRows, tableId) =>
+    mapIds(tableRows, (cells) =>
+      mapIds(cells, (stamp, cellId) => (cellSyncs(tableId, cellId) ? stamp : undefined)),
+    ),
+  );
+  // The app's store fills in the default of each cell that a row doesn't have.
+  const filled = createAppStore();
+  await mergeChanges(filled, theirs);
+  const defaults: ById<ById<ById<Cell>>> = filled.getTables();
+
+  return mapIds(allCells(store, rows), (tableRows, tableId) =>
     mapIds(tableRows, (cells, rowId) => {
-      const restored = mapIds(cells, ([value, time = ''], cellId) => {
-        const [valueHere, timeHere = ''] = here[tableId]?.[rowId]?.[cellId] ?? [];
-        const deletionWouldWin = valueHere === undefined && timeHere > time;
-        return value !== undefined && deletionWouldWin && cellSyncs(tableId, cellId)
-          ? ([value, timeJustAfter(timeHere)] satisfies [typeof value, string])
-          : undefined;
+      const deleted = mapIds(cells, ([value, time]) =>
+        value === undefined && time ? time : undefined,
+      );
+      const lastDeletion = Object.values(deleted).reduce(
+        (last, time) => (time > last ? time : last),
+        '',
+      );
+      const returnedAt = timeJustAfter(lastDeletion);
+      return mapIds(deleted, (deletedAt, cellId): Cells[string] | undefined => {
+        const [value, time = ''] = theirs[tableId]?.[rowId]?.[cellId] ?? [];
+        if (value !== undefined) {
+          return [value, time > deletedAt ? time : returnedAt];
+        }
+        const byDefault = defaults[tableId]?.[rowId]?.[cellId];
+        return byDefault === undefined ? undefined : [byDefault, returnedAt];
       });
-      return Object.keys(restored).length > 0 ? restored : undefined;
     }),
   );
 }
@@ -56,9 +113,11 @@ function undoDeletions(store: AppStore, relay: Relay, recipeIds: ReadonlySet<str
 /**
  * Ends the download of a relay made with `createFirstRelay`, and only then lets
  * anything be copied to it. `serverHashes` are the last content hashes that the
- * server sent. TinyBase doesn't fail if a download is cut short, but then they
- * aren't those of the relay: this returns false, changes nothing, and the relay
- * keeps refusing uploads. Wait for more or connect again.
+ * server sent (see `readServerHashes`). TinyBase doesn't fail if a download is
+ * cut short, but then they aren't those of the relay: this returns false, changes
+ * nothing, and the relay keeps refusing uploads. The same happens if another
+ * device changed something meanwhile. Call the synchronizer's `load()`, which
+ * brings the rest and asks for the hashes again, and try once more.
  *
  * After true, samples deleted here that the others still have are back in the
  * saved store. Save it before noting that the first sync is done: if the app
@@ -67,17 +126,17 @@ function undoDeletions(store: AppStore, relay: Relay, recipeIds: ReadonlySet<str
 export async function finishFirstDownload(
   store: AppStore,
   relay: Relay,
-  serverHashes: readonly [tables: number, values: number],
+  serverHashes: ContentHashes,
 ): Promise<boolean> {
   const [tables, values] = relay.getMergeableContentHashes();
   if (tables !== serverHashes[0] || values !== serverHashes[1]) {
     return false;
   }
-  const samples = samplesOnlyIn(relay, store);
+  // What is left of the relay's deleted rows must not come back.
+  applyStamped(relay, checkDeletions(relay).changes);
+  const samples = samplesDeletedHere(store, relay);
   if (samples.size > 0) {
-    const undone = undoDeletions(store, relay, samples);
-    await mergeChanges(store, undone);
-    await mergeChanges(store, finishRevived(store, undone));
+    await mergeChanges(store, await undoDeletions(store, relay, samples));
   }
   allowUploads(relay);
   return true;

@@ -6,11 +6,11 @@ import { applyStamped, type Changes, type RowHashes, type StampedStore } from '.
 import { assertCanUpload, type Relay } from './relay';
 import {
   type CopyResult,
-  createCopyFilter,
+  createCopyClock,
   differingRows,
   newerCells,
   newerValues,
-} from './synced-data';
+} from './relay-copy';
 
 /**
  * Uploads in parts. The room refuses a message that is too large, and TinyBase
@@ -86,10 +86,13 @@ function groupRows(
 
 /**
  * Copies to the relay as much of what it lacks as fits in one message. Call it
- * until `done`, each time after the server has the last part (both have the same
- * content hashes): TinyBase joins what wasn't sent yet in one answer. Also call
- * the synchronizer's `save()` after each part, as TinyBase by itself doesn't
- * send what only got a new time, such as a sample that came back.
+ * until `done`, each time after the server has the last part: TinyBase joins what
+ * wasn't sent yet in one answer.
+ *
+ * After each part, call the synchronizer's `save()`, as TinyBase by itself doesn't
+ * send what only got a new time, such as a sample that came back. The server
+ * doesn't say when it has the part: call `load()`, which asks for its hashes (see
+ * `readServerHashes`), until they are those of the relay.
  *
  * A recipe goes with all its rows. If it is larger than a part, it gets parts of
  * its own, cut between rows; a single row is never cut, even if it is larger.
@@ -104,7 +107,7 @@ export function copyPartToRelay(
   { size: maxSize = PART_SIZE, now = Date.now() }: Readonly<{ size?: number; now?: number }> = {},
 ): PartResult {
   assertCanUpload(relay);
-  const filter = createCopyFilter(now);
+  const clock = createCopyClock(now);
   const { recipes, others } = groupRows(differingRows(store, relay), store, relay);
 
   const part: Changes = {};
@@ -116,7 +119,7 @@ export function copyPartToRelay(
   const readGroup = (group: readonly Row[]) => {
     const rows: Record<string, Record<string, true>> = {};
     group.forEach(({ tableId, rowId }) => ((rows[tableId] ??= {})[rowId] = true));
-    const changes = newerCells(store, relay, rows, filter);
+    const changes = newerCells(store, relay, rows, clock);
     return group.flatMap(({ tableId, rowId }) => {
       const cells = changes[tableId]?.[rowId];
       return cells ? [{ tableId, rowId, cells, size: sizeOf({ [rowId]: [cells] }) }] : [];
@@ -142,11 +145,11 @@ export function copyPartToRelay(
       }
     }
     applyStamped(relay, part);
-    return { ...filter.result(), done: false, recipesLeft: Math.max(0, recipes.length - index) };
+    return { ...clock.result(), done: false, recipesLeft: Math.max(0, recipes.length - index) };
   }
 
-  const values = newerValues(store, relay, filter);
+  const values = newerValues(store, relay, clock);
   const done = isEmpty() || fits(sizeOf(values));
   applyStamped(relay, part, done ? values : {});
-  return { ...filter.result(), done, recipesLeft: 0 };
+  return { ...clock.result(), done, recipesLeft: 0 };
 }

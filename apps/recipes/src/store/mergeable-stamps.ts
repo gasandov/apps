@@ -65,10 +65,13 @@ export function toStampedTables(changes: Changes): StampedTables {
   );
 }
 
+export function hasChanges(changes: Changes, values: Values = {}): boolean {
+  return [...Object.values(changes), values].some((things) => Object.keys(things).length > 0);
+}
+
 /** Applies nothing at all when there are no changes, so that no listener runs. */
 export function applyStamped(store: StampedStore, changes: Changes, values: Values = {}): void {
-  const tables = toStampedTables(changes);
-  if (Object.keys(tables).length > 0 || Object.keys(values).length > 0) {
-    store.applyMergeableChanges([[tables], [values], 1]);
+  if (hasChanges(changes, values)) {
+    store.applyMergeableChanges([[toStampedTables(changes)], [values], 1]);
   }
 }

@@ -1,5 +1,7 @@
+import { SYNC_PING } from '@apps/shared';
+
 import { createAppStore } from '../create-store';
-import { finishFirstDownload } from '../first-sync';
+import { finishFirstDownload, readServerHashes } from '../first-sync';
 import {
   addRecipe,
   deleteRecipe,
@@ -11,7 +13,7 @@ import {
 } from '../recipes';
 import { createFirstRelay, createRelay, type Relay } from '../relay';
 import { addSampleRecipes } from '../sample-recipes';
-import { copyFromRelay, copyToRelay } from '../synced-data';
+import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { copyPartToRelay } from '../upload-parts';
 import { orphansIn, pastaInput, randomFrom, SAMPLE_IDS } from './helpers';
 import {
@@ -187,6 +189,81 @@ describe('samples deleted before the first sync', () => {
   });
 });
 
+describe('a sample brought back and deleted at the same time', () => {
+  /** Three devices: one brings the sample back while the other two changed it offline. */
+  async function threeDevices(
+    offline: (old: Device) => void,
+    edited: Parameters<typeof pastaInput>[0],
+  ) {
+    const { old, server } = await spaceWithSamples();
+    const [third, fresh] = [withSamples(), withSamples()];
+    await firstSync(server, third);
+    offline(old);
+    deleteRecipe(fresh.store, PASTA);
+    updateRecipe(third.store, PASTA, pastaInput(edited), deps);
+    sync(server, third);
+    // The new device closes after bringing it back, before it uploads.
+    fresh.relay = createFirstRelay();
+    fresh.relay.merge(server);
+    await finishFirstDownload(fresh.store, fresh.relay, server.getMergeableContentHashes());
+    copyFromRelay(fresh.relay, fresh.store);
+    await reopen(fresh);
+    const devices = [old, third, fresh];
+    [old, third, fresh, old, third, fresh, old].forEach((device) => sync(server, device));
+    for (const device of devices) {
+      expect(seenOn(device)).toEqual(seenOn(old));
+      await reopen(device);
+      expect(seenOn(device)).toEqual(seenOn(old));
+      expect(orphansIn(device.store)).toEqual([]);
+    }
+    return old.store;
+  }
+
+  it('is deleted, never left without its title', async () => {
+    const store = await threeDevices((old) => deleteRecipe(old.store, PASTA), { title: 'Mía' });
+    expect(store.hasRow('recipes', PASTA)).toBe(false);
+  });
+
+  it('loses a line that was taken out, never leaves it without its name', async () => {
+    const [first] = pastaInput().ingredients;
+    const store = await threeDevices(
+      (old) =>
+        updateRecipe(old.store, PASTA, pastaInput({ ingredients: first ? [first] : [] }), deps),
+      { title: 'Mía' },
+    );
+    expect(getRecipe(store, PASTA)).toMatchObject({ title: 'Mía', ingredients: [first] });
+  });
+
+  it('comes back if an edit from the relay was already on top of the deletion', async () => {
+    const { old, server } = await spaceWithSamples();
+    const fresh = withSamples();
+    deleteRecipe(fresh.store, PASTA);
+    updateRecipe(old.store, PASTA, pastaInput({ title: 'Mi pasta' }), deps);
+    sync(server, old);
+    fresh.relay = createFirstRelay();
+    fresh.relay.merge(server);
+    copyFromRelay(fresh.relay, fresh.store);
+    await finishFirstDownload(fresh.store, fresh.relay, server.getMergeableContentHashes());
+    [fresh, old].forEach((device) => sync(server, device));
+    for (const device of [old, fresh]) {
+      expect(getRecipe(device.store, PASTA)).toMatchObject({ title: 'Mi pasta' });
+      expect(getRecipe(device.store, PASTA)?.steps).toEqual(pastaInput().steps);
+    }
+  });
+
+  it('comes back in one change, so that no save has half of it', async () => {
+    const { server } = await spaceWithSamples();
+    const fresh = withSamples();
+    deleteRecipe(fresh.store, PASTA);
+    fresh.relay = createFirstRelay();
+    fresh.relay.merge(server);
+    let changes = 0;
+    fresh.store.addDidFinishTransactionListener(() => changes++);
+    await finishFirstDownload(fresh.store, fresh.relay, server.getMergeableContentHashes());
+    expect(changes).toBe(1);
+  });
+});
+
 describe('a first download that did not finish', () => {
   it('lets nothing be uploaded, whatever the caller does', async () => {
     const { server } = await spaceWithSamples();
@@ -241,6 +318,31 @@ it('is not needed by a relay for later syncs', () => {
   expect(() => copyToRelay(store, createRelay())).not.toThrow();
 });
 
+describe('the hashes of the server', () => {
+  it('are read from its answers and announcements, those of an empty space included', () => {
+    expect(readServerHashes('~id.x', 0, [1, 2])).toEqual([1, 2]);
+    expect(readServerHashes('~id', 2, [1, 2])).toEqual([1, 2]);
+    expect(readServerHashes(null, 2, [0, 0])).toEqual([0, 0]);
+    expect(readServerHashes('~id.x', 0, [0, 0])).toEqual([0, 0]);
+  });
+
+  it('are not in the answer to a ping, whenever it comes', () => {
+    const [id, message, body] = JSON.parse(SYNC_PING.reply.slice(SYNC_PING.reply.indexOf('\n')));
+    expect(body).toEqual([0, 0]);
+    expect(readServerHashes(id, message, body)).toBeUndefined();
+  });
+
+  it.each([
+    ['changes', 3, [[{}], [{}], 1]],
+    ['a question', 1, ''],
+    ['differing tables', 0, [[{}], {}]],
+    ['something longer', 0, [1, 2, 3]],
+    ['nothing', 0, undefined],
+  ])('are not in %s', (_name, message, body) => {
+    expect(readServerHashes('~id', message, body)).toBeUndefined();
+  });
+});
+
 describe('random first syncs', () => {
   const seeds = Array.from({ length: 20 }, (_seed, index) => index + 1);
 
@@ -261,5 +363,103 @@ describe('random first syncs', () => {
     expect(seenOn(old)).toEqual(seenOn(fresh));
     expect(orphansIn(old.store)).toEqual([]);
     expectEqualContent(old.relay, fresh.relay, server);
+  });
+});
+
+describe('random first syncs of three devices, cut off at any step', () => {
+  /** Rows that show something other than what they hold, or show no name. */
+  function brokenIn({ store }: Device): string[] {
+    const { recipes = {}, recipeIngredients = {}, recipeSteps = {} } = store.getTables();
+    return [
+      ...Object.entries(recipes).filter(([, { title, createdAt }]) => !title || !createdAt),
+      ...Object.entries(recipeIngredients).filter(([, { ingredientName }]) => !ingredientName),
+      ...Object.entries(recipeSteps).filter(([, { text }]) => !text),
+    ].map(([id]) => id);
+  }
+
+  // Without the rule for samples in `deletion-rule.ts`, 68 ends with lines without a name.
+  it.each([3, 21, 68, 90])('end equal and whole (seed %i)', async (seed) => {
+    const random = randomFrom(seed);
+    const server = newServer();
+    const people = Array.from({ length: 3 }, () => ({
+      device: newDevice(),
+      person: createRandomPerson(random),
+      joined: false,
+    }));
+    people.forEach(({ device }) => addSampleRecipes(device.store));
+
+    async function syncOnce(who: (typeof people)[number], isCut: () => boolean) {
+      const { device, person } = who;
+      if (!who.joined) {
+        device.relay = createFirstRelay();
+        device.relay.merge(server);
+        const hashes = server.getMergeableContentHashes();
+        if (isCut()) {
+          return reopen(device);
+        }
+        expect(await finishFirstDownload(device.store, device.relay, hashes)).toBe(true);
+        if (isCut()) {
+          return reopen(device);
+        }
+        who.joined = true;
+      } else {
+        if (random(3) === 0) {
+          device.relay = createRelay();
+        }
+        device.relay.merge(server);
+      }
+      finishDeletions(device.relay);
+      copyFromRelay(device.relay, device.store);
+      if (isCut()) {
+        return reopen(device);
+      }
+      finishDeletions(device.store);
+      if (random(3) === 0 && isCut !== never) {
+        person.act(device);
+      }
+      for (let done = false; !done;) {
+        ({ done } = copyPartToRelay(device.store, device.relay, { size: 700 + random(8000) }));
+        if (isCut()) {
+          if (random(2) !== 0) {
+            return reopen(device);
+          }
+          device.relay = createRelay();
+          return undefined;
+        }
+        finishDeletions(device.relay);
+        device.relay.merge(server);
+        if (!done && random(4) === 0 && isCut !== never) {
+          person.act(device);
+        }
+      }
+      return undefined;
+    }
+    const never = () => false;
+    const pick = () => people[random(3)] ?? people[0];
+
+    for (let round = 0; round < 6; round++) {
+      for (let count = 0; count < 15; count++) {
+        const who = pick();
+        who?.person.act(who.device);
+      }
+      const who = pick();
+      if (who) {
+        await syncOnce(who, () => random(5) === 0);
+      }
+    }
+    for (const who of [...people, ...people, ...people]) {
+      await syncOnce(who, never);
+    }
+    const [first, ...others] = people.map(({ device }) => device);
+    for (const device of [first, ...others]) {
+      if (device && first) {
+        expect(brokenIn(device)).toEqual([]);
+        expect(orphansIn(device.store)).toEqual([]);
+        const before = seenOn(device);
+        expect(before).toEqual(seenOn(first));
+        await reopen(device);
+        expect(seenOn(device)).toEqual(before);
+      }
+    }
   });
 });

@@ -15,7 +15,8 @@ import {
 } from '../recipes';
 import { createRelay, type Relay } from '../relay';
 import { addSampleRecipes } from '../sample-recipes';
-import { copyFromRelay, copyToRelay, MOCK_ID_PREFIX } from '../synced-data';
+import { copyFromRelay, copyToRelay } from '../relay-copy';
+import { MOCK_ID_PREFIX } from '../synced-data';
 import { orphansIn, pastaInput, randomFrom, SAMPLE_IDS } from './helpers';
 import {
   addPrivateData,
@@ -247,6 +248,63 @@ describe('changes from too far ahead', () => {
     expect(copyToRelay(a.store, a.relay, now())).toEqual({ heldUntil: undefined });
     expect(a.relay.getRowCount('recipes')).toBe(2);
     expect(a.relay.getValue('showDinner')).toBe(true);
+  });
+
+  it('hold back the whole of a new recipe, and only what changed in one already there', () => {
+    const { store, relay } = newDevice();
+    const realTime = now();
+    const [known, renamed, relined] = [0, 1, 2].map(() => addRecipe(store, pastaInput(), deps));
+    copyToRelay(store, relay, realTime);
+    const other = createRelay();
+    setTime(realTime + 10 * MINUTE);
+    const change = (id = '', input: Partial<RecipeInput>) =>
+      updateRecipe(store, id, pastaInput(input), deps);
+    change(known, { title: 'Del futuro' });
+    change(renamed, { title: 'Del futuro' });
+    const [line] = pastaInput().ingredients;
+    change(relined, { ingredients: line ? [{ ...line, ingredientName: 'fideo' }] : [] });
+    const last = now();
+
+    // The recipes are there already: they stay as they were.
+    copyToRelay(store, relay, realTime);
+    expect(relay.getCell('recipes', known ?? '', 'title')).toBe(pastaInput().title);
+
+    // In an empty one, neither may arrive without its title or a name. Then all at once.
+    const { heldUntil = 0 } = copyToRelay(store, other, realTime);
+    expect(other.getRowIds('recipes')).toEqual([]);
+    expect(heldUntil).toBeGreaterThan(realTime);
+    const names = () => Object.values(other.getTable('recipeIngredients'));
+    expect(names().every(({ ingredientName }) => Boolean(ingredientName))).toBe(true);
+    let until: number | undefined = heldUntil;
+    for (let count = 0; until !== undefined && count < 20; count++) {
+      const before = other.getMergeableContentHashes();
+      ({ heldUntil: until } = copyToRelay(store, other, until));
+      expect(other.getMergeableContentHashes()).not.toEqual(before);
+      for (const recipe of Object.values(other.getTable('recipes'))) {
+        expect(recipe.title).toBeTruthy();
+      }
+    }
+    expect(until).toBeUndefined();
+    copyToRelay(store, relay, last);
+    expect(other.getTables()).toEqual(relay.getTables());
+  });
+
+  it('hold back a new recipe that only has a changed line, in both directions', () => {
+    const [from, to] = [newDevice(), newDevice()];
+    const realTime = now();
+    const id = addRecipe(from.store, pastaInput(), deps);
+    const [line = ''] = from.store.getRowIds('recipeIngredients');
+    setTime(realTime + 10 * MINUTE);
+    from.store.setCell('recipeIngredients', line, 'ingredientName', 'fideo');
+    const { heldUntil = 0 } = copyToRelay(from.store, from.relay, realTime);
+    expect(from.relay.hasRow('recipes', id)).toBe(false);
+    copyToRelay(from.store, from.relay, heldUntil);
+    expect(copyFromRelay(from.relay, to.store, realTime)).toEqual({ heldUntil });
+    expect(to.store.hasRow('recipes', id)).toBe(false);
+    copyFromRelay(from.relay, to.store, heldUntil);
+    expect(
+      getRecipe(to.store, id)?.ingredients.map(({ ingredientName }) => ingredientName),
+    ).toEqual(['fideo', 'sal']);
   });
 
   it('do not hold back the rest, nor count if they never sync', () => {

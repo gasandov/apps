@@ -1,14 +1,14 @@
-import { countNested, SYNC_MESSAGE_LIMITS } from '@apps/shared';
+import { countNested, SYNC_MESSAGE_LIMITS, SYNC_PING } from '@apps/shared';
 import { createMergeableStore, type MergeableStore } from 'tinybase';
 import { createCustomSynchronizer } from 'tinybase/synchronizers';
 
 import { type AppStore, createAppStore } from '../create-store';
-import { finishFirstDownload } from '../first-sync';
+import { type ContentHashes, finishFirstDownload, readServerHashes } from '../first-sync';
 import { mergeContent, exportContent } from '../mergeable-content';
 import { addRecipe, deleteRecipe, getRecipe, listRecipeIds, updateRecipe } from '../recipes';
 import { createFirstRelay, createRelay, type Relay } from '../relay';
 import { addSampleRecipes } from '../sample-recipes';
-import { copyFromRelay, copyToRelay } from '../synced-data';
+import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { copyPartToRelay } from '../upload-parts';
 import { pastaInput, SAMPLE_IDS } from './helpers';
 import { deps, expectEqualContent, finishDeletions } from './sync-helpers';
@@ -38,16 +38,15 @@ function restoreDeleted(value: unknown): unknown {
     : value;
 }
 
-const isHashes = (body: unknown): body is [number, number] =>
-  Array.isArray(body) && body.length === 2 && body.every((hash) => typeof hash === 'number');
-
 type Connection = Readonly<{
   sent: string[];
   isOpen: () => boolean;
   /** The last content hashes that the server sent. */
-  serverHashes: () => readonly [number, number] | undefined;
+  serverHashes: () => ContentHashes | undefined;
   /** Offers the server what TinyBase didn't send by itself: what only got a new time. */
   save: () => Promise<void>;
+  /** Asks the server for what is new and its hashes, until they are those of the relay. */
+  catchUp: () => Promise<void>;
   close: () => Promise<void>;
 }>;
 
@@ -67,7 +66,7 @@ async function connect(
 ): Promise<Connection> {
   let isOpen = true;
   let received = 0;
-  let serverHashes: [number, number] | undefined;
+  let serverHashes: ContentHashes | undefined;
   const sent: string[] = [];
   const receivers: { client?: Receive; server?: Receive } = {};
 
@@ -88,9 +87,6 @@ async function connect(
       }
       // Our own text a moment ago, with nothing but its deleted values changed.
       const message = restoreDeleted(JSON.parse(text)) as Message;
-      if (to === 'client' && isHashes(message[3])) {
-        serverHashes = message[3];
-      }
       receivers[to]?.(...message);
     }, 0);
   }
@@ -122,7 +118,9 @@ async function connect(
     () => undefined,
     0.3,
     undefined,
-    undefined,
+    (_from, id, message, body) => {
+      serverHashes = readServerHashes(id, message, body) ?? serverHashes;
+    },
     onIgnoredError,
   );
   const connection: Connection = {
@@ -133,9 +131,22 @@ async function connect(
       await waitUntil(() => clientSide.getStatus() === 0);
       await clientSide.save();
     },
+    async catchUp() {
+      for (let count = 0; isOpen; count++) {
+        await waitUntil(() => clientSide.getStatus() === 0);
+        await clientSide.load();
+        if (serverHashes?.join(':') === hashOf(relay)) {
+          return;
+        }
+        expect(count).toBeLessThan(100);
+        await wait(5);
+      }
+    },
     async close() {
       isOpen = false;
       open.delete(connection);
+      // The room may answer a ping before anything else.
+      deliver('client', JSON.stringify(['server', ...JSON.parse(SYNC_PING.reply.slice(2))]));
       await Promise.all([clientSide.destroy(), serverSide.destroy()]);
     },
   };
@@ -159,7 +170,6 @@ async function waitUntil(isTrue: () => boolean) {
 
 /** Sends everything in parts, waiting for the server after each. False if it was cut off. */
 async function uploadInParts(
-  server: MergeableStore,
   store: AppStore,
   relay: Relay,
   connection: Connection,
@@ -168,7 +178,7 @@ async function uploadInParts(
   for (let done = false; !done;) {
     ({ done } = copyPartToRelay(store, relay, { size }));
     await connection.save();
-    await waitUntil(() => !connection.isOpen() || hashOf(relay) === hashOf(server));
+    await connection.catchUp();
     if (!connection.isOpen()) {
       return false;
     }
@@ -220,7 +230,7 @@ it('uploads in parts, goes on after the room refuses one, and another device get
 
   let relay = createRelay();
   let connection = await connect(server, relay, { limit });
-  expect(await uploadInParts(server, store, relay, connection, 20_000)).toBe(true);
+  expect(await uploadInParts(store, relay, connection, 20_000)).toBe(true);
   const largest = Math.max(...connection.sent.map((text) => text.length));
   expect(largest).toBeGreaterThan(10_000);
   expect(largest).toBeLessThanOrEqual(20_000);
@@ -230,13 +240,13 @@ it('uploads in parts, goes on after the room refuses one, and another device get
   await mergeContent(store, exportContent(storeWithRecipes(40)).text);
   relay = createRelay();
   connection = await connect(server, relay, { limit });
-  await waitUntil(() => hashOf(relay) === hashOf(server));
-  expect(await uploadInParts(server, store, relay, connection, 40_000)).toBe(false);
+  await connection.catchUp();
+  expect(await uploadInParts(store, relay, connection, 40_000)).toBe(false);
   await connection.close();
   relay = createRelay();
   connection = await connect(server, relay, { limit });
-  await waitUntil(() => hashOf(relay) === hashOf(server));
-  expect(await uploadInParts(server, store, relay, connection, 20_000)).toBe(true);
+  await connection.catchUp();
+  expect(await uploadInParts(store, relay, connection, 20_000)).toBe(true);
   expectEqualContent(relay, server);
 
   const other = createAppStore();
@@ -314,7 +324,7 @@ it('lets nothing out if the first download is cut short, and then restores the s
 
   // TinyBase doesn't fail: starting to sync ends as usual.
   let relay = createFirstRelay();
-  const lost = await connect(server, relay, { loseAfter: 2 });
+  const lost = await connect(server, relay, { loseAfter: 3 });
   expect(lost.serverHashes()).toBeDefined();
   expect(await finishFirstDownload(fresh, relay, lost.serverHashes() ?? [0, 0])).toBe(false);
   expect(() => copyPartToRelay(fresh, relay)).toThrow();
@@ -322,9 +332,16 @@ it('lets nothing out if the first download is cut short, and then restores the s
 
   relay = createFirstRelay();
   const connection = await connect(server, relay);
-  await waitUntil(() => hashOf(relay) === connection.serverHashes()?.join(':'));
+  // Another device changes something just after the download: TinyBase brings it, but
+  // the server's hashes known here are the old ones until someone asks again.
+  await connection.catchUp();
+  updateRecipe(old, SAMPLE_IDS[1], pastaInput({ title: 'Mi arroz' }), deps);
+  copyToRelay(old, oldRelay);
+  await waitUntil(() => relay.getCell('recipes', SAMPLE_IDS[1], 'title') === 'Mi arroz');
+  expect(await finishFirstDownload(fresh, relay, connection.serverHashes() ?? [0, 0])).toBe(false);
+  await connection.catchUp();
   expect(await finishFirstDownload(fresh, relay, connection.serverHashes() ?? [0, 0])).toBe(true);
-  expect(await uploadInParts(server, fresh, relay, connection, 2_000)).toBe(true);
+  expect(await uploadInParts(fresh, relay, connection, 2_000)).toBe(true);
   // TinyBase's server doesn't pass on what only got a new time, so the old device
   // gets that the next time it connects. Until then it shows the same.
   const nextRelay = createRelay();

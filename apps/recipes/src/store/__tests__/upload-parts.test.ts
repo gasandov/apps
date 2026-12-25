@@ -13,7 +13,7 @@ import {
 } from '../recipes';
 import { createRelay, type Relay } from '../relay';
 import { addSampleRecipes } from '../sample-recipes';
-import { copyFromRelay, copyToRelay } from '../synced-data';
+import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { copyPartToRelay, PART_SIZE } from '../upload-parts';
 import { orphansIn, pastaInput, randomFrom } from './helpers';
 import {

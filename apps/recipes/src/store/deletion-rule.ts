@@ -11,6 +11,8 @@ import {
   type Stamp,
   type StampedStore,
 } from './mergeable-stamps';
+import { SAMPLE_ID_PREFIX } from './sample-recipes';
+import { cellSyncs } from './synced-data';
 
 /**
  * "The deletion wins" (decision 0024).
@@ -77,10 +79,46 @@ export type DeletionCheck = Readonly<{
   checked: CheckedRows;
 }>;
 
+type StampedCells = ById<Stamp<CellOrUndefined>>;
+
 /** When a cell was deleted; undefined if it wasn't, or was never there. */
 function deletionTime(stamp: Stamp<CellOrUndefined> | undefined): string | undefined {
   // No time means a default of the schema, not something that happened.
   return stamp?.[0] === undefined ? stamp?.[1] || undefined : undefined;
+}
+
+/** Whether a row is of a sample recipe, the only ones that can come back (see `first-sync.ts`). */
+function isOfSample(tableId: string, rowId: string, recipeId: unknown): boolean {
+  return [rowId, recipeOfRow(tableId, rowId, recipeId)].some((id) =>
+    id?.startsWith(SAMPLE_ID_PREFIX),
+  );
+}
+
+/**
+ * When a row was deleted; undefined if it wasn't. The marker says so, except in a
+ * sample: one device may bring it back while another one deletes it, and TinyBase
+ * keeps the newest of each cell. Then the marker can be back and a newer deletion
+ * have taken the title. No edit deletes a single cell, so any deletion after the
+ * marker's time is one of the whole row. Cells that never sync don't count: what
+ * is left of them says nothing about the others.
+ */
+function rowDeletedAt(
+  tableId: string,
+  rowId: string,
+  marker: string,
+  cells: StampedCells,
+): string | undefined {
+  const markerDeletedAt = deletionTime(cells[marker]);
+  if (markerDeletedAt !== undefined || !isOfSample(tableId, rowId, cells.recipeId?.[0])) {
+    return markerDeletedAt;
+  }
+  return Object.entries(cells)
+    .map(([cellId, stamp]) => (cellSyncs(tableId, cellId) ? deletionTime(stamp) : undefined))
+    .reduce(
+      (last, time) =>
+        time !== undefined && time > (last ?? cells[marker]?.[1] ?? '') ? time : last,
+      undefined,
+    );
 }
 
 /** After every id that TinyBase gives a store, so it makes the last time of an instant. */
@@ -98,8 +136,6 @@ function timeToDelete(deletedAt: string, cellTime: string): string {
     ? deletedAt
     : `${cellTime.slice(0, -LAST_STORE_ID.length)}${LAST_STORE_ID}`;
 }
-
-type StampedCells = ById<Stamp<CellOrUndefined>>;
 
 /**
  * Calls `action` with each of these rows and all its cells, deleted ones and
@@ -178,12 +214,15 @@ export function checkDeletions(store: StampedStore, last?: CheckedRows): Deletio
   const changedRecipes = Object.keys(changedRows.recipes ?? {});
   // They may not be deleted any more: recipes with a fixed id can be added again.
   changedRecipes.forEach((id) => deletedRecipes.delete(id));
-  const withoutMarker = changedRecipes.filter((id) => !hasMarker(store, 'recipes', id));
+  // A row of a sample is always read: it may be deleted although it has its marker.
+  const mayBeDeleted = (tableId: string, rowId: string, recipeId?: unknown) =>
+    !hasMarker(store, tableId, rowId) || isOfSample(tableId, rowId, recipeId);
+  const toRead = changedRecipes.filter((id) => mayBeDeleted('recipes', id));
   forEachRow(
     store,
-    { recipes: Object.fromEntries(withoutMarker.map((id) => [id, {}])) },
+    { recipes: Object.fromEntries(toRead.map((id) => [id, {}])) },
     (_tableId, id, cells) => {
-      const time = deletionTime(cells.createdAt);
+      const time = rowDeletedAt('recipes', id, TABLE_RULES.recipes?.marker ?? '', cells);
       if (time !== undefined) {
         deletedRecipes.set(id, time);
       }
@@ -199,9 +238,10 @@ export function checkDeletions(store: StampedStore, last?: CheckedRows): Deletio
     return (
       rule &&
       mapIds(candidates, (hash, rowId) => {
-        const recipeId = recipeOf(rule, rowId, store.getCell(tableId, rowId, 'recipeId'));
+        const recipeIdCell = store.getCell(tableId, rowId, 'recipeId');
+        const recipeId = recipeOf(rule, rowId, recipeIdCell);
         const recipeIsDeleted = recipeId !== undefined && deletedRecipes.has(recipeId);
-        return recipeIsDeleted || !hasMarker(store, tableId, rowId) ? hash : undefined;
+        return recipeIsDeleted || mayBeDeleted(tableId, rowId, recipeIdCell) ? hash : undefined;
       })
     );
   });
@@ -214,7 +254,8 @@ export function checkDeletions(store: StampedStore, last?: CheckedRows): Deletio
       return; // Never happens: only tables with a rule are checked.
     }
     const recipeId = recipeOf(rule, rowId, cells.recipeId?.[0]);
-    const deletedAt = deletionTime(cells[rule.marker]) ?? deletedRecipes.get(recipeId ?? '');
+    const deletedAt =
+      rowDeletedAt(tableId, rowId, rule.marker, cells) ?? deletedRecipes.get(recipeId ?? '');
     const left = mapIds(cells, (stamp) => (stamp[0] === undefined ? undefined : stamp));
     if (deletedAt !== undefined && Object.keys(left).length > 0) {
       (changes[tableId] ??= {})[rowId] = deleteRest(left, deletedAt);
