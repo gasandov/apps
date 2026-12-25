@@ -38,7 +38,7 @@ const inputSlotStyle = tva({
 
 // It fills the whole box, side padding included, so a tap anywhere in the box reaches it.
 const inputFieldStyle = tva({
-  base: 'flex-1 self-stretch px-3 text-foreground text-sm md:text-sm py-1 placeholder:text-muted-foreground  web:outline-none ios:leading-[0px] web:cursor-text web:data-[disabled=true]:cursor-not-allowed',
+  base: 'flex-1 self-stretch px-3 text-foreground text-sm md:text-sm py-1 web:outline-none ios:leading-[0px] web:cursor-text web:data-[disabled=true]:cursor-not-allowed',
 });
 
 type IInputProps = Readonly<
@@ -104,6 +104,7 @@ const InputField = React.forwardRef<React.ComponentRef<typeof UIInput.Input>, II
       <UIInput.Input
         ref={ref}
         {...props}
+        placeholderTextColorClassName="accent-muted-foreground"
         className={inputFieldStyle({
           class: className,
         })}
