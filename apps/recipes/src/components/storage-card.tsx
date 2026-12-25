@@ -1,0 +1,40 @@
+import { Platform } from 'react-native';
+
+import { Icon } from '@/components/icon';
+import { Heading } from '@/components/ui/heading';
+import { HStack } from '@/components/ui/hstack';
+import { Text } from '@/components/ui/text';
+import { VStack } from '@/components/ui/vstack';
+import { useSpaceUse } from '@/hooks/use-space-use';
+import { es } from '@/i18n/es';
+import { isSpaceLow, roundSpace } from '@/lib/space-use';
+import { useStorageStatus } from '@/store/store-provider';
+
+/** The Ajustes card that says where recipes are stored, what deletes them and the space they use. */
+export function StorageCard() {
+  const strings = es.deviceStorage;
+  const status = useStorageStatus();
+  const spaceUse = useSpaceUse();
+  // Nothing is stored here then, and the banner on every screen says so.
+  if (status === 'refused') {
+    return null;
+  }
+  const place = Platform.OS === 'web' ? strings.browser : strings.phone;
+  return (
+    <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
+      <Heading size="lg">{strings.section}</Heading>
+      <Text>{place.where}</Text>
+      <Text className="text-muted-foreground">{place.loss}</Text>
+      {spaceUse ? <Text>{strings.used(roundSpace(spaceUse.usedBytes))}</Text> : null}
+      {spaceUse && isSpaceLow(spaceUse) ? (
+        <HStack space="md" className="items-center" role="status">
+          <Icon name="triangle-exclamation" size={20} colorClassName="accent-highlight" />
+          <VStack className="flex-1">
+            <Text bold>{strings.lowSpace.title}</Text>
+            <Text size="sm">{strings.lowSpace.message}</Text>
+          </VStack>
+        </HStack>
+      ) : null}
+    </VStack>
+  );
+}

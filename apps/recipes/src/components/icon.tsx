@@ -13,6 +13,7 @@ type SolidGlyph =
   | 'chevron-left'
   | 'chevron-right'
   | 'chevron-up'
+  | 'circle-info'
   | 'file-import'
   | 'gear'
   | 'kitchen-set'
