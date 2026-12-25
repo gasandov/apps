@@ -8,6 +8,7 @@ import { setImportedDraft } from '@/lib/import/import-handoff';
 import {
   createDictationSession,
   dictationFailure,
+  type DictationPhase,
   type DictationSession,
 } from '@/lib/voice/dictation';
 import { createExpoRecorderEngine } from '@/lib/voice/expo-recorder';
@@ -20,7 +21,7 @@ export type DictationError =
   ChefErrorKind | 'permission-denied' | 'transcription-failed' | 'nothing_found';
 
 export type VoiceDictation = Readonly<{
-  phase: 'idle' | 'recording' | 'review' | 'working';
+  phase: DictationPhase;
   /** Whole seconds recorded so far. */
   seconds: number;
   /** Live text while recording on-device; empty on the Whisper path. */
@@ -39,20 +40,22 @@ export type VoiceDictation = Readonly<{
 
 /** Records one dictation and, once the user accepts it, turns it into a draft: one dictation is one import. */
 export function useVoiceDictation(): VoiceDictation {
-  const [phase, setPhase] = useState<VoiceDictation['phase']>('idle');
+  const [phase, setPhase] = useState<DictationPhase>('idle');
   const [seconds, setSeconds] = useState(0);
   const [liveText, setLiveText] = useState('');
   const [audio, setAudio] = useState<RecordedAudio | null>(null);
   const [error, setError] = useState<DictationError | null>(null);
   const session = useRef<DictationSession | null>(null);
   const starting = useRef(false);
-  const mounted = useRef(false);
+  // Aborted when the user leaves: a request not sent yet is cancelled, a late result is dropped.
+  const visit = useRef<AbortController | null>(null);
 
-  // Leaving the screen deletes the recording and frees the microphone.
+  // Leaving also deletes the recording and frees the microphone.
   useEffect(() => {
-    mounted.current = true;
+    const controller = new AbortController();
+    visit.current = controller;
     return () => {
-      mounted.current = false;
+      controller.abort();
       session.current?.discard();
       session.current = null;
     };
@@ -72,7 +75,8 @@ export function useVoiceDictation(): VoiceDictation {
   }, []);
 
   const start = useCallback(async () => {
-    if (starting.current || session.current !== null) return;
+    const signal = visit.current?.signal;
+    if (starting.current || session.current !== null || !signal) return;
     starting.current = true;
     setError(null);
     setLiveText('');
@@ -84,13 +88,13 @@ export function useVoiceDictation(): VoiceDictation {
             onLimit: () => session.current?.stop(),
           }),
           onDevice: createOnDeviceTranscriber(createExpoSpeechEngine()),
-          upload: chefClient.transcribeAudio,
+          upload: (recording, name) => chefClient.transcribeAudio(recording, name, signal),
           support: await probeExpoRecognizerSupport(),
         },
         { onPartial: setLiveText },
       );
       await next.start();
-      if (!mounted.current) {
+      if (signal.aborted) {
         next.discard(); // The user left while the permission question was open.
         return;
       }
@@ -102,7 +106,7 @@ export function useVoiceDictation(): VoiceDictation {
         setPhase('review');
       }
     } catch (failure) {
-      if (mounted.current) reset(dictationFailure(failure));
+      if (!signal.aborted) reset(dictationFailure(failure));
     } finally {
       starting.current = false;
     }
@@ -111,15 +115,16 @@ export function useVoiceDictation(): VoiceDictation {
   const submit = useCallback(
     async (onDraft: () => void) => {
       const current = session.current;
-      if (current === null || phase !== 'review') return;
+      const signal = visit.current?.signal;
+      if (current === null || !signal || phase !== 'review') return;
       setPhase('working');
       let failure: DictationError | null = null;
       try {
         const text = (await current.submit()).trim();
         // The user left, or said nothing: no import is used.
-        if (!mounted.current) return;
-        const result = text === '' ? undefined : await chefClient.importText('', text);
-        if (!mounted.current) return;
+        if (signal.aborted) return;
+        const result = text === '' ? undefined : await chefClient.importText('', text, signal);
+        if (signal.aborted) return;
         if (result === undefined || result.status === 'none') {
           failure = 'nothing_found';
         } else {
@@ -134,7 +139,7 @@ export function useVoiceDictation(): VoiceDictation {
         failure = caught instanceof ChefApiError ? caught.kind : dictationFailure(caught);
       } finally {
         audio?.release();
-        if (mounted.current) reset(failure);
+        if (!signal.aborted) reset(failure);
       }
     },
     [phase, audio, reset],

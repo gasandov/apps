@@ -277,6 +277,20 @@ describe('import', () => {
     expect(body instanceof FormData && body.has('audio')).toBe(true);
   });
 
+  it('does not upload dictation audio when the user left during the bot check', async () => {
+    const controller = new AbortController();
+    const { client, calls } = buildClient(
+      () => Response.json({ text: 'x' }),
+      async () => {
+        controller.abort();
+        return 'token-1';
+      },
+    );
+    const audio = new Blob(['x'], { type: 'audio/mp4' });
+    await expect(client.transcribeAudio(audio, 'a.m4a', controller.signal)).rejects.toThrow();
+    expect(calls).toHaveLength(0);
+  });
+
   it('maps transcription errors like the other calls', async () => {
     const audio = new Blob(['x'], { type: 'audio/mp4' });
     const odd = buildClient(() => Response.json({ nope: true }));
