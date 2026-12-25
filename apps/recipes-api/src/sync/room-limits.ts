@@ -1,4 +1,7 @@
+import { countNested, SYNC_MESSAGE_LIMITS } from '@apps/shared';
 import type { CellOrUndefined } from 'tinybase';
+
+export { countNested };
 
 /** The cells of a record as `[time, value]`, or `[time]` for a deleted one. */
 export type Cells = Readonly<Record<string, readonly [time: string, value?: CellOrUndefined]>>;
@@ -28,17 +31,8 @@ export const MAX_BUCKET = 6_000_000;
  */
 export const MAX_STORED = 7_500_000;
 export const MAX_RECORD = 500_000;
-/**
- * Characters in one message, about 250 full recipes. TinyBase needs some 20 times that in memory to
- * read it, so a device with more to send must do it in parts.
- */
-export const MAX_MESSAGE = 2_000_000;
-/**
- * Objects and arrays in one message. A long message of nothing but `{}` needs far more memory than
- * any real one, enough to stop the room. Real ones have a time of 16 characters in each cell, so
- * even the longest stays well below this.
- */
-export const MAX_NESTED = 100_000;
+export const MAX_MESSAGE = SYNC_MESSAGE_LIMITS.characters;
+export const MAX_NESTED = SYNC_MESSAGE_LIMITS.nested;
 /** Extra room for deletions and edits of what is already there, so a full space can be tidied up. */
 const TIDY_MARGIN = 1.05;
 
@@ -66,16 +60,6 @@ export function isReadable(message: string): boolean {
     message[message.indexOf('\n') + 1] === '[' &&
     countNested(message) <= MAX_NESTED
   );
-}
-
-/** Counts opening brackets, also those inside text: close enough, and nothing is parsed yet. */
-export function countNested(message: string): number {
-  let count = 0;
-  for (const bracket of ['[', '{']) {
-    for (let at = message.indexOf(bracket); at !== -1; at = message.indexOf(bracket, at + 1))
-      count++;
-  }
-  return count;
 }
 
 const encoder = new TextEncoder();

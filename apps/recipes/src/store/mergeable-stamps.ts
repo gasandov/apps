@@ -48,6 +48,16 @@ export function mapIds<From, To>(
   return Object.fromEntries(changed);
 }
 
+/** Every cell of these rows, deleted ones included. Rows the store doesn't have are left out. */
+export function allCells(
+  store: StampedStore,
+  rows: ById<Record<string, unknown>>,
+): ById<ById<ById<Stamp<CellOrUndefined>>>> {
+  // Compared with rows that have no cells, TinyBase returns every cell in them.
+  const [tables] = store.getMergeableCellDiff(mapIds(rows, (ids) => mapIds(ids, () => ({}))));
+  return mapIds(tables, ([tableRows]) => mapIds(tableRows, ([cells]) => cells));
+}
+
 /** The changes in the form TinyBase merges, without the tables that have none. */
 export function toStampedTables(changes: Changes): StampedTables {
   return mapIds(changes, (rows): TableStamp | undefined =>
@@ -55,10 +65,13 @@ export function toStampedTables(changes: Changes): StampedTables {
   );
 }
 
+export function hasChanges(changes: Changes, values: Values = {}): boolean {
+  return [...Object.values(changes), values].some((things) => Object.keys(things).length > 0);
+}
+
 /** Applies nothing at all when there are no changes, so that no listener runs. */
 export function applyStamped(store: StampedStore, changes: Changes, values: Values = {}): void {
-  const tables = toStampedTables(changes);
-  if (Object.keys(tables).length > 0 || Object.keys(values).length > 0) {
-    store.applyMergeableChanges([[tables], [values], 1]);
+  if (hasChanges(changes, values)) {
+    store.applyMergeableChanges([[toStampedTables(changes)], [values], 1]);
   }
 }

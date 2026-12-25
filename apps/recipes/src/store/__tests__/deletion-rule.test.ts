@@ -11,7 +11,8 @@ import { applyStamped, type Cells, type StampedStore } from '../mergeable-stamps
 import { addDish, removeDish, setMealOut } from '../menus';
 import { addRecipeMessage } from '../recipe-chat';
 import { addRecipe, deleteRecipe, listRecipeIds, toggleFavorite, updateRecipe } from '../recipes';
-import { expectSame, orphansIn, pastaInput, testDeps } from './helpers';
+import { addSampleRecipes } from '../sample-recipes';
+import { expectSame, orphansIn, pastaInput, SAMPLE_IDS, testDeps } from './helpers';
 import { SAVED_BEFORE_THE_RULE } from './saved-before-the-rule';
 
 jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
@@ -385,5 +386,49 @@ describe('putting groceries away', () => {
     expectSame(here, there);
     expect(here.getRowIds('groceryItems')).toEqual([]);
     expect(there.getRowIds('groceryItems')).toEqual([]);
+  });
+});
+
+describe('samples, which can come back', () => {
+  const SAMPLE = SAMPLE_IDS[0];
+  /** Deletes only the title, later than the marker's time, as two devices together can do. */
+  function deleteTitle(store: AppStore, id: string) {
+    const deletion = createAppStore(undefined, now);
+    addSampleRecipes(deletion);
+    deletion.setRow('recipes', id, { title: 'x' });
+    deletion.delRow('recipes', id);
+    const title = deletion.getMergeableContent()[0][0].recipes?.[0][id]?.[0].title;
+    applyStamped(store, { recipes: { [id]: { title: [undefined, title?.[1]] } } });
+  }
+
+  it('are deleted if any cell was deleted after the marker', async () => {
+    const store = newStore();
+    addSampleRecipes(store);
+    deleteTitle(store, SAMPLE);
+    await finishDeletions(store);
+    expect(listRecipeIds(store)).not.toContain(SAMPLE);
+    expect(orphansIn(store)).toEqual([]);
+  });
+
+  it('stay whatever is edited in them, now and after reopening', async () => {
+    const store = newStore();
+    addSampleRecipes(store);
+    toggleFavorite(store, SAMPLE, testDeps());
+    toggleFavorite(store, SAMPLE, testDeps());
+    toggleFavorite(store, SAMPLE, testDeps());
+    const input = pastaInput({ photoUri: 'photo:1', steps: [], notes: '' });
+    updateRecipe(store, SAMPLE, input, testDeps());
+    updateRecipe(store, SAMPLE, { ...input, photoUri: '', ingredients: [] }, testDeps());
+    expect(checkDeletions(store).changes).toEqual({});
+    const copy = await reopened(store);
+    expect(copy.getTables()).toEqual(store.getTables());
+    expect(checkDeletions(copy).changes).toEqual({});
+  });
+
+  it('are the only ones: the marker decides for a recipe of the person', () => {
+    const store = newStore();
+    const id = addRecipe(store, pastaInput(), testDeps());
+    deleteTitle(store, id);
+    expect(checkDeletions(store).changes).toEqual({});
   });
 });

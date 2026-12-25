@@ -1,19 +1,10 @@
-import { createMergeableStore } from 'tinybase';
-
 import { sampleRecipes } from '@/i18n/sample-recipes';
 
-import { addChatMessage } from '../chef-chat';
-import { type AppStore, createAppStore } from '../create-store';
-import { checkDeletions } from '../deletion-rule';
+import type { AppStore } from '../create-store';
 import { addExtraItem, removeExtraItem } from '../grocery';
-import { createDeletionKeeper } from '../keep-deletions';
-import { exportContent, mergeContent } from '../mergeable-content';
-import { applyStamped, type StampedStore } from '../mergeable-stamps';
-import { addDish, removeDish, setMealOut, updateDish } from '../menus';
-import { addRecipeMessage } from '../recipe-chat';
+import { addDish, removeDish, setMealOut } from '../menus';
 import {
   addRecipe,
-  type Deps,
   deleteRecipe,
   getRecipe,
   isFavorite,
@@ -22,47 +13,33 @@ import {
   toggleFavorite,
   updateRecipe,
 } from '../recipes';
+import { createRelay, type Relay } from '../relay';
 import { addSampleRecipes } from '../sample-recipes';
-import {
-  copyFromRelay,
-  copyToRelay,
-  createRelay,
-  MOCK_ID_PREFIX,
-  type Relay,
-} from '../synced-data';
+import { copyFromRelay, copyToRelay } from '../relay-copy';
+import { MOCK_ID_PREFIX } from '../synced-data';
 import { orphansIn, pastaInput, randomFrom, SAMPLE_IDS } from './helpers';
+import {
+  addPrivateData,
+  createRandomPerson,
+  deps,
+  type Device,
+  expectEqualContent,
+  expectNothingPrivate,
+  finishDeletions,
+  newDevice,
+  newServer,
+  now,
+  PRIVATE,
+  reopen,
+  resetClock,
+  seenOn,
+  setTime,
+  WEEK,
+} from './sync-helpers';
 
-const WEEK = '2026-12-21';
 const [PASTA, RED_RICE, RICE_PUDDING] = SAMPLE_IDS;
 
-/** In every text that must stay on the device, to look for it later. */
-const PRIVATE = 'PRIVATE';
-
-/** One clock for all devices, so that whatever happens later has a newer time. */
-let time = 0;
-let lastId = 0;
-const now = () => ++time;
-const deps: Deps = { newId: () => `id-${++lastId}`, now };
-
-beforeEach(() => {
-  time = 1_700_000_000_000;
-  lastId = 0;
-});
-
-type Device = { store: AppStore; relay: Relay };
-
-function newDevice(): Device {
-  return { store: createAppStore(undefined, now), relay: createRelay() };
-}
-
-/** Shares the clock, as the devices ignore changes from more than 5 minutes ahead of theirs. */
-function newServer(): Relay {
-  return createMergeableStore(undefined, now);
-}
-
-function finishDeletions(store: StampedStore) {
-  applyStamped(store, checkDeletions(store).changes);
-}
+beforeEach(resetClock);
 
 /** What the sync client will do: copy, exchange with the server, copy back, with deletions finished. */
 function sync(server: Relay, ...devices: Device[]) {
@@ -81,15 +58,6 @@ function syncAll(server: Relay, ...devices: Device[]) {
   sync(server, ...devices, ...devices);
 }
 
-/** Closes and opens the app: only the saved store is left, and the relay starts empty. */
-async function reopen(device: Device) {
-  const store = createAppStore(undefined, now);
-  const { text } = exportContent(device.store);
-  await createDeletionKeeper(store).merge(() => mergeContent(store, text));
-  device.store = store;
-  device.relay = createRelay();
-}
-
 /** Two devices that already have the same recipe, and their server. */
 function twoDevices(input: Partial<RecipeInput> = {}) {
   const [a, b, server] = [newDevice(), newDevice(), newServer()];
@@ -101,46 +69,6 @@ function twoDevices(input: Partial<RecipeInput> = {}) {
 const photoOf = ({ store }: Device, id: string) => store.getCell('recipes', id, 'photoUri');
 const edit = (device: Device, id: string, changes: Partial<RecipeInput>) =>
   updateRecipe(device.store, id, pastaInput({ photoUri: photoOf(device, id), ...changes }), deps);
-
-/** Same values and time stamps in all of them. */
-function expectEqualContent(...relays: Relay[]) {
-  const [first, ...others] = relays.map((relay) => relay.getMergeableContent());
-  others.forEach((content) => expect(content).toEqual(first));
-}
-
-/** Nothing of the device in the whole content: ids, values, deleted things and their stamps. */
-function expectNothingPrivate(...relays: Relay[]) {
-  for (const relay of relays) {
-    const text = JSON.stringify(relay.getMergeableContent());
-    for (const secret of [
-      PRIVATE,
-      MOCK_ID_PREFIX,
-      'photo',
-      'chefMessages',
-      'recipeMessages',
-      'colorScheme',
-      'sampleRecipesAdded',
-      'storageNoticeDismissed',
-    ]) {
-      expect(text).not.toContain(secret);
-    }
-  }
-}
-
-/** Fills everything that stays on a device. */
-function addPrivateData({ store }: Device, recipeId: string) {
-  addChatMessage(store, { role: 'user', content: PRIVATE }, deps);
-  addRecipeMessage(store, recipeId, { role: 'user', content: PRIVATE }, deps);
-  store.setValue('colorScheme', 'dark');
-  store.setValue('storageNoticeDismissed', true);
-  let row = 0;
-  const mockDeps = { newId: () => `${MOCK_ID_PREFIX}1-${row++}`, now };
-  const mockId = addRecipe(store, pastaInput({ title: PRIVATE }), mockDeps);
-  toggleFavorite(store, mockId, mockDeps);
-  const deletedMock = addRecipe(store, pastaInput({ title: PRIVATE }), mockDeps);
-  deleteRecipe(store, deletedMock);
-  return mockId;
-}
 
 describe('what syncs', () => {
   it('copies recipes, favorites, the menu, the grocery list and the household settings', () => {
@@ -282,13 +210,127 @@ describe('copying again', () => {
     expect(cells).toEqual([['recipes', id, 'title']]);
   });
 
-  it('keeps out changes from more than 5 minutes ahead, which stay on the device', () => {
+  it('writes nothing over what is newer on the other side', () => {
+    const { a, b, server, id } = twoDevices();
+    edit(b, id, { title: 'Nuevo' });
+    sync(server, b);
+    a.relay.merge(server);
+    const changed = jest.fn();
+    a.relay.addDidFinishTransactionListener(changed);
+    copyToRelay(a.store, a.relay);
+    expect(changed).not.toHaveBeenCalled();
+    expect(a.relay.getCell('recipes', id, 'title')).toBe('Nuevo');
+  });
+});
+
+describe('changes from too far ahead', () => {
+  const MINUTE = 60_000;
+
+  it('stay on the device, change nothing in the relay, and go once their time comes', () => {
+    const { a, id } = twoDevices();
+    const realTime = now();
+    setTime(realTime + 10 * MINUTE);
+    const early = now() + 1;
+    a.store.setCell('recipes', id, 'title', 'Del futuro');
+    addRecipe(a.store, pastaInput(), deps);
+    a.store.setValue('showDinner', true);
+    const before = a.relay.getMergeableContent();
+    for (let count = 0; count < 3; count++) {
+      expect(copyToRelay(a.store, a.relay, realTime)).toEqual({ heldUntil: early - 5 * MINUTE });
+    }
+    expect(a.relay.getMergeableContent()).toEqual(before);
+
+    expect(copyToRelay(a.store, a.relay, early - 5 * MINUTE - 1).heldUntil).toBeDefined();
+    expect(a.relay.getCell('recipes', id, 'title')).not.toBe('Del futuro');
+    copyToRelay(a.store, a.relay, early - 5 * MINUTE);
+    expect(a.relay.getCell('recipes', id, 'title')).toBe('Del futuro');
+
+    expect(copyToRelay(a.store, a.relay, now())).toEqual({ heldUntil: undefined });
+    expect(a.relay.getRowCount('recipes')).toBe(2);
+    expect(a.relay.getValue('showDinner')).toBe(true);
+  });
+
+  it('hold back the whole of a new recipe, and only what changed in one already there', () => {
     const { store, relay } = newDevice();
-    time = Date.now() + 10 * 60_000;
+    const realTime = now();
+    const [known, renamed, relined] = [0, 1, 2].map(() => addRecipe(store, pastaInput(), deps));
+    copyToRelay(store, relay, realTime);
+    const other = createRelay();
+    setTime(realTime + 10 * MINUTE);
+    const change = (id = '', input: Partial<RecipeInput>) =>
+      updateRecipe(store, id, pastaInput(input), deps);
+    change(known, { title: 'Del futuro' });
+    change(renamed, { title: 'Del futuro' });
+    const [line] = pastaInput().ingredients;
+    change(relined, { ingredients: line ? [{ ...line, ingredientName: 'fideo' }] : [] });
+    const last = now();
+
+    // The recipes are there already: they stay as they were.
+    copyToRelay(store, relay, realTime);
+    expect(relay.getCell('recipes', known ?? '', 'title')).toBe(pastaInput().title);
+
+    // In an empty one, neither may arrive without its title or a name. Then all at once.
+    const { heldUntil = 0 } = copyToRelay(store, other, realTime);
+    expect(other.getRowIds('recipes')).toEqual([]);
+    expect(heldUntil).toBeGreaterThan(realTime);
+    const names = () => Object.values(other.getTable('recipeIngredients'));
+    expect(names().every(({ ingredientName }) => Boolean(ingredientName))).toBe(true);
+    let until: number | undefined = heldUntil;
+    for (let count = 0; until !== undefined && count < 20; count++) {
+      const before = other.getMergeableContentHashes();
+      ({ heldUntil: until } = copyToRelay(store, other, until));
+      expect(other.getMergeableContentHashes()).not.toEqual(before);
+      for (const recipe of Object.values(other.getTable('recipes'))) {
+        expect(recipe.title).toBeTruthy();
+      }
+    }
+    expect(until).toBeUndefined();
+    copyToRelay(store, relay, last);
+    expect(other.getTables()).toEqual(relay.getTables());
+  });
+
+  it('hold back a new recipe that only has a changed line, in both directions', () => {
+    const [from, to] = [newDevice(), newDevice()];
+    const realTime = now();
+    const id = addRecipe(from.store, pastaInput(), deps);
+    const [line = ''] = from.store.getRowIds('recipeIngredients');
+    setTime(realTime + 10 * MINUTE);
+    from.store.setCell('recipeIngredients', line, 'ingredientName', 'fideo');
+    const { heldUntil = 0 } = copyToRelay(from.store, from.relay, realTime);
+    expect(from.relay.hasRow('recipes', id)).toBe(false);
+    copyToRelay(from.store, from.relay, heldUntil);
+    expect(copyFromRelay(from.relay, to.store, realTime)).toEqual({ heldUntil });
+    expect(to.store.hasRow('recipes', id)).toBe(false);
+    copyFromRelay(from.relay, to.store, heldUntil);
+    expect(
+      getRecipe(to.store, id)?.ingredients.map(({ ingredientName }) => ingredientName),
+    ).toEqual(['fideo', 'sal']);
+  });
+
+  it('do not hold back the rest, nor count if they never sync', () => {
+    const { store, relay } = newDevice();
+    const realTime = now();
     const id = addRecipe(store, pastaInput(), deps);
-    copyToRelay(store, relay);
-    expect(relay.getTables()).toEqual({});
-    expect(getRecipe(store, id)).toBeDefined();
+    setTime(realTime + 10 * MINUTE);
+    store.setCell('recipes', id, 'photoUri', 'photo:1');
+    store.setValue('colorScheme', 'dark');
+    expect(copyToRelay(store, relay, realTime)).toEqual({ heldUntil: undefined });
+    expect(relay.getRowIds('recipes')).toEqual([id]);
+  });
+
+  it('come from a server whose clock is ahead of the device without touching its store', () => {
+    const { a, server, id } = twoDevices();
+    const realTime = now();
+    setTime(realTime + 8 * MINUTE);
+    server.setCell('recipes', id, 'title', 'Nuevo');
+    a.relay.merge(server);
+    expectEqualContent(a.relay, server);
+    const before = a.store.getMergeableContent();
+    const { heldUntil = 0 } = copyFromRelay(a.relay, a.store, realTime);
+    expect(heldUntil).toBeGreaterThan(realTime);
+    expect(a.store.getMergeableContent()).toEqual(before);
+    expect(copyFromRelay(a.relay, a.store, heldUntil)).toEqual({ heldUntil: undefined });
+    expect(getRecipe(a.store, id)?.title).toBe('Nuevo');
   });
 });
 
@@ -476,72 +518,14 @@ describe('random edits and deletions on two devices', () => {
 
   it.each(seeds)('end equal everywhere, with nothing private outside (seed %i)', async (seed) => {
     const random = randomFrom(seed);
-    const deletedRecipes = new Set<string>();
     const [a, b, server] = [newDevice(), newDevice(), newServer()];
     const devices = [a, b];
     devices.forEach(({ store }) => addSampleRecipes(store));
-    const done = new Map<string, number>();
-
-    function step(device: Device) {
-      const { store } = device;
-      const pick = (ids: string[]) => ids[random(ids.length)] ?? '';
-      const recipeId = pick(
-        store.getRowIds('recipes').filter((id) => !id.startsWith(MOCK_ID_PREFIX)),
-      );
-      const dishId = pick(store.getRowIds('menuItems'));
-      const lineId = pick(store.getRowIds('groceryItems'));
-      const text = `t${random(1000)}`;
-      const placement = {
-        day: random(5),
-        meal: 'lunch',
-        course: text,
-        servings: 1 + random(8),
-        days: 1 + random(2),
-      } as const;
-      const actions: Record<string, () => unknown> = {
-        addRecipe: () =>
-          addRecipe(store, pastaInput({ title: text, photoUri: `photo:${PRIVATE}` }), deps),
-        editRecipe: () =>
-          updateRecipe(
-            store,
-            recipeId,
-            pastaInput({
-              title: text,
-              photoUri: `photo:${PRIVATE}-${text}`,
-              ingredients: pastaInput().ingredients.slice(random(3)),
-              steps: Array.from({ length: random(4) }, (_step, index) => `${text}-${index}`),
-            }),
-            deps,
-          ),
-        deleteRecipe: () => {
-          deletedRecipes.add(recipeId);
-          return deleteRecipe(store, recipeId);
-        },
-        toggleFavorite: () => toggleFavorite(store, recipeId, deps),
-        addDish: () => addDish(store, { ...placement, weekStart: WEEK, recipeId }, deps),
-        updateDish: () => updateDish(store, dishId, placement),
-        removeDish: () => removeDish(store, dishId),
-        addLine: () => addExtraItem(store, WEEK, { name: text }, deps),
-        tickLine: () => store.setCell('groceryItems', lineId, 'checked', random(2) === 0),
-        removeLine: () => removeExtraItem(store, lineId),
-        settings: () => store.setValue('pantryStaples', text),
-        dinner: () => store.setValue('showDinner', random(2) === 0),
-        privateData: () => addPrivateData(device, recipeId),
-      };
-      const name = pick(Object.keys(actions));
-      const needs = /Recipe$|Favorite$|addDish|private/.test(name) && name !== 'addRecipe';
-      const missing =
-        (needs && recipeId === '') ||
-        (/(update|remove)Dish/.test(name) && dishId === '') ||
-        (/(tick|remove)Line/.test(name) && lineId === '');
-      if (!missing && actions[name]?.() !== false) {
-        done.set(name, (done.get(name) ?? 0) + 1);
-      }
-    }
+    const person = createRandomPerson(random);
 
     for (let round = 0; round < 12; round++) {
       for (let count = 0; count < 15; count++) {
-        step(devices[random(2)] ?? a);
+        person.act(devices[random(2)] ?? a);
       }
       if (random(3) === 0) {
         await reopen(devices[random(2)] ?? a);
@@ -563,26 +547,10 @@ describe('random edits and deletions on two devices', () => {
         await reopen(b);
       }
       expect(seenOn(a)).toEqual(seenOn(b));
-      expect([...deletedRecipes].filter((id) => a.store.hasRow('recipes', id))).toEqual([]);
+      expect([...person.deletedRecipes].filter((id) => a.store.hasRow('recipes', id))).toEqual([]);
       expect(orphansIn(a.store)).toEqual([]);
       expectEqualContent(synced(a), synced(b), server);
     }
-    expect(done.size).toBeGreaterThan(10);
+    expect(person.done.size).toBeGreaterThan(10);
   });
 });
-
-/** The tables that sync as the app shows them, without mocks and photos. */
-function seenOn({ store }: Device) {
-  const { chefMessages, recipeMessages, ...tables } = store.getTables();
-  return Object.fromEntries(
-    Object.entries(tables)
-      .map(([tableId, rows]): [string, [string, object][]] => [
-        tableId,
-        Object.entries(rows)
-          .filter(([rowId]) => !rowId.startsWith(MOCK_ID_PREFIX))
-          .map(([rowId, row]) => [rowId, { ...row, photoUri: undefined }]),
-      ])
-      .filter(([, rows]) => rows.length > 0)
-      .map(([tableId, rows]) => [tableId, Object.fromEntries(rows)]),
-  );
-}
