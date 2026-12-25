@@ -28,7 +28,7 @@ Every PR gets one of these before it is opened ([0026](decisions/0026-own-pr-rev
 | Any other code | Claude Code's `/code-review high` |
 | Docs only | None: read the diff |
 
-When in doubt, use `review-pr`. It finds more, but uses about 3.5 times as many tokens ([results](review-benchmark.md#results)).
+When in doubt, use `review-pr`. It finds more, but uses about four times as many tokens ([results](review-benchmark.md#results)).
 
 ## Branches and PRs
 - Branch names: `feat/<app>/<short-name>`, `fix/<app>/<short-name>`, `kit/<short-name>` for kit changes.
