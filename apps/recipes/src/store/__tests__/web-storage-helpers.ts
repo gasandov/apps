@@ -103,8 +103,14 @@ export function createFakeBrowser() {
 export function openTab(createBackend: CreateStorageBackend = createStorageBackend) {
   const store = createAppStore();
   const statuses: StorageStatus[] = [];
-  const storage = createDeviceStorage(store, createBackend, (status) => statuses.push(status));
-  return { store, storage, statuses, prepare: jest.fn() };
+  const removePhoto = jest.fn<void, [string]>();
+  const storage = createDeviceStorage(
+    store,
+    createBackend,
+    (status) => statuses.push(status),
+    removePhoto,
+  );
+  return { store, storage, statuses, removePhoto, prepare: jest.fn() };
 }
 
 /** Opens a tab and waits until it is ready to use. */

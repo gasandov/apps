@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from 'react';
 
+import { removePhoto } from '@/lib/photo-storage';
+
 import { createAppStore, type AppStore } from './create-store';
 import { createDeviceStorage, type DeviceStorage, type StorageStatus } from './device-storage';
 import { TinyBaseProvider } from './hooks';
@@ -39,7 +41,7 @@ export function StoreProvider({
 
   useEffect(() => {
     let active = true;
-    const opening = createDeviceStorage(store, createStorageBackend, setStatus);
+    const opening = createDeviceStorage(store, createStorageBackend, setStatus, removePhoto);
 
     async function prepare() {
       addSampleRecipes(store);

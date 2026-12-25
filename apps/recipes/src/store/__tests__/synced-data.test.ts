@@ -4,8 +4,11 @@ import { sampleRecipes } from '@/i18n/sample-recipes';
 
 import { addChatMessage } from '../chef-chat';
 import { type AppStore, createAppStore } from '../create-store';
+import { checkDeletions } from '../deletion-rule';
 import { addExtraItem, removeExtraItem } from '../grocery';
+import { createDeletionKeeper } from '../keep-deletions';
 import { exportContent, mergeContent } from '../mergeable-content';
+import { applyStamped, type StampedStore } from '../mergeable-stamps';
 import { addDish, removeDish, setMealOut, updateDish } from '../menus';
 import { addRecipeMessage } from '../recipe-chat';
 import {
@@ -27,7 +30,7 @@ import {
   MOCK_ID_PREFIX,
   type Relay,
 } from '../synced-data';
-import { pastaInput, SAMPLE_IDS } from './helpers';
+import { orphansIn, pastaInput, randomFrom, SAMPLE_IDS } from './helpers';
 
 const WEEK = '2026-12-21';
 const [PASTA, RED_RICE, RICE_PUDDING] = SAMPLE_IDS;
@@ -57,12 +60,19 @@ function newServer(): Relay {
   return createMergeableStore(undefined, now);
 }
 
-/** What the sync client will do: copy, exchange with the server, copy back. */
+function finishDeletions(store: StampedStore) {
+  applyStamped(store, checkDeletions(store).changes);
+}
+
+/** What the sync client will do: copy, exchange with the server, copy back, with deletions finished. */
 function sync(server: Relay, ...devices: Device[]) {
   for (const { store, relay } of devices) {
     copyToRelay(store, relay);
     relay.merge(server);
+    finishDeletions(relay);
+    relay.merge(server);
     copyFromRelay(relay, store);
+    finishDeletions(store);
   }
 }
 
@@ -74,7 +84,8 @@ function syncAll(server: Relay, ...devices: Device[]) {
 /** Closes and opens the app: only the saved store is left, and the relay starts empty. */
 async function reopen(device: Device) {
   const store = createAppStore(undefined, now);
-  await mergeContent(store, exportContent(device.store).text);
+  const { text } = exportContent(device.store);
+  await createDeletionKeeper(store).merge(() => mergeContent(store, text));
   device.store = store;
   device.relay = createRelay();
 }
@@ -330,13 +341,21 @@ describe('deletions', () => {
   it('give the photo the time of the deletion', () => {
     const { a, b, server, id } = twoDevices({ photoUri: 'photo:a' });
     deleteRecipe(b.store, id);
-    const cells = b.store.getMergeableContent()[0][0].recipes?.[0][id]?.[0] ?? {};
-    const times = Object.entries(cells).flatMap(([cellId, stamp]) =>
-      cellId === 'photoUri' ? [] : [stamp?.[1] ?? ''],
-    );
+    const cellsIn = ({ store }: Device) =>
+      store.getMergeableContent()[0][0].recipes?.[0][id]?.[0] ?? {};
+    const deletedAt = cellsIn(b).createdAt?.[1];
     syncAll(server, a, b);
-    const photo = a.store.getMergeableContent()[0][0].recipes?.[0][id]?.[0].photoUri;
-    expect(photo?.slice(0, 2)).toEqual([undefined, times.sort().at(-1)]);
+    expect(cellsIn(a).photoUri?.slice(0, 2)).toEqual([undefined, deletedAt]);
+  });
+
+  it('are finished on the next launch if the app closed right after copying them', async () => {
+    const { a, b, server, id } = twoDevices({ photoUri: 'photo:a' });
+    deleteRecipe(b.store, id);
+    syncAll(server, b);
+    a.relay.merge(server);
+    copyFromRelay(a.relay, a.store);
+    await reopen(a);
+    expect(a.store.getTables()).toEqual({});
   });
 
   it('made on the device itself reach the other one without a word about the photo', async () => {
@@ -352,22 +371,21 @@ describe('deletions', () => {
     expectNothingPrivate(a.relay, b.relay, server);
   });
 
-  // Not what should happen: the deletion should win (decision 0024). Task S4
-  // owns that conflict, and changes this test.
-  it('followed by a newer photo on A bring back an empty recipe there, once it reopens', async () => {
+  it('win over a newer photo and a newer title on A', async () => {
     const [a, b, server] = [newDevice(), newDevice(), newServer()];
     const id = addRecipe(b.store, pastaInput(), deps);
     syncAll(server, b, a);
     deleteRecipe(b.store, id);
-    a.store.setCell('recipes', id, 'photoUri', 'photo:new');
+    edit(a, id, { title: 'Nuevo', photoUri: 'photo:new' });
     syncAll(server, a, b);
-    expect(a.store.hasRow('recipes', id)).toBe(false);
-    expect(b.store.hasRow('recipes', id)).toBe(false);
-    await reopen(a);
-    expect(a.store.getRow('recipes', id)).toMatchObject({ title: '', photoUri: 'photo:new' });
-    // Nothing tells the other device, as photos don't sync.
+    for (const device of [a, b]) {
+      expect(device.store.getTables()).toEqual({});
+      await reopen(device);
+      expect(device.store.getTables()).toEqual({});
+    }
     syncAll(server, a, b);
-    expect(b.store.hasRow('recipes', id)).toBe(false);
+    expectEqualContent(a.relay, b.relay, server);
+    expectNothingPrivate(a.relay, b.relay, server);
   });
 
   it.each([
@@ -453,59 +471,12 @@ it('merges what both devices did offline', () => {
   expect(a.store.getValues()).toMatchObject({ showDinner: true, pantryStaples: 'sal' });
 });
 
-/** Random numbers that are the same in each run, so that a failure can be repeated (mulberry32). */
-function randomFrom(seed: number) {
-  let state = seed;
-  return (below: number) => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
-  };
-}
-
-/**
- * Deleting on one device what the other one edits before they sync is a known
- * conflict, which task S4 settles. To leave it out, a device may only delete
- * what the other hasn't touched since the last sync, and may not touch what the
- * other deleted. A recipe counts as one thing with its favorite and dishes.
- * This also leaves out the same conflict in dishes, grocery lines, steps and
- * ingredients, which S4 must settle too.
- * Edits of the same thing on both devices are allowed.
- */
-function createTurns() {
-  const touched = new Map<string, Set<Device>>();
-  const deleted = new Map<string, Device>();
-  return {
-    mayTouch(device: Device, id: string) {
-      const allowed = (deleted.get(id) ?? device) === device;
-      if (allowed) {
-        touched.set(id, (touched.get(id) ?? new Set()).add(device));
-      }
-      return allowed;
-    },
-    mayDelete(device: Device, id: string) {
-      const allowed =
-        (deleted.get(id) ?? device) === device &&
-        [...(touched.get(id) ?? [])].every((other) => other === device);
-      if (allowed) {
-        deleted.set(id, device);
-      }
-      return allowed;
-    },
-    reset() {
-      touched.clear();
-      deleted.clear();
-    },
-  };
-}
-
 describe('random edits and deletions on two devices', () => {
   const seeds = Array.from({ length: 20 }, (_seed, index) => index + 1);
 
   it.each(seeds)('end equal everywhere, with nothing private outside (seed %i)', async (seed) => {
     const random = randomFrom(seed);
-    const turns = createTurns();
+    const deletedRecipes = new Set<string>();
     const [a, b, server] = [newDevice(), newDevice(), newServer()];
     const devices = [a, b];
     devices.forEach(({ store }) => addSampleRecipes(store));
@@ -518,7 +489,6 @@ describe('random edits and deletions on two devices', () => {
         store.getRowIds('recipes').filter((id) => !id.startsWith(MOCK_ID_PREFIX)),
       );
       const dishId = pick(store.getRowIds('menuItems'));
-      const dishRecipe = store.getCell('menuItems', dishId, 'recipeId') ?? '';
       const lineId = pick(store.getRowIds('groceryItems'));
       const text = `t${random(1000)}`;
       const placement = {
@@ -531,41 +501,29 @@ describe('random edits and deletions on two devices', () => {
       const actions: Record<string, () => unknown> = {
         addRecipe: () =>
           addRecipe(store, pastaInput({ title: text, photoUri: `photo:${PRIVATE}` }), deps),
-        // Always as many lines and steps, or an edit would also delete some.
         editRecipe: () =>
-          turns.mayTouch(device, recipeId) &&
           updateRecipe(
             store,
             recipeId,
-            {
-              ...pastaInput({ title: text, photoUri: `photo:${PRIVATE}-${text}` }),
-              ingredients: (getRecipe(store, recipeId)?.ingredients ?? []).map((line) => ({
-                ...line,
-                note: text,
-              })),
-              steps: (getRecipe(store, recipeId)?.steps ?? []).map(() => text),
-            },
+            pastaInput({
+              title: text,
+              photoUri: `photo:${PRIVATE}-${text}`,
+              ingredients: pastaInput().ingredients.slice(random(3)),
+              steps: Array.from({ length: random(4) }, (_step, index) => `${text}-${index}`),
+            }),
             deps,
           ),
-        deleteRecipe: () => turns.mayDelete(device, recipeId) && deleteRecipe(store, recipeId),
-        toggleFavorite: () =>
-          turns.mayTouch(device, recipeId) && toggleFavorite(store, recipeId, deps),
-        addDish: () =>
-          turns.mayTouch(device, recipeId) &&
-          addDish(store, { ...placement, weekStart: WEEK, recipeId }, deps),
-        updateDish: () =>
-          turns.mayTouch(device, dishRecipe) &&
-          turns.mayTouch(device, dishId) &&
-          updateDish(store, dishId, placement),
-        removeDish: () =>
-          turns.mayTouch(device, dishRecipe) &&
-          turns.mayDelete(device, dishId) &&
-          removeDish(store, dishId),
+        deleteRecipe: () => {
+          deletedRecipes.add(recipeId);
+          return deleteRecipe(store, recipeId);
+        },
+        toggleFavorite: () => toggleFavorite(store, recipeId, deps),
+        addDish: () => addDish(store, { ...placement, weekStart: WEEK, recipeId }, deps),
+        updateDish: () => updateDish(store, dishId, placement),
+        removeDish: () => removeDish(store, dishId),
         addLine: () => addExtraItem(store, WEEK, { name: text }, deps),
-        tickLine: () =>
-          turns.mayTouch(device, lineId) &&
-          store.setCell('groceryItems', lineId, 'checked', random(2) === 0),
-        removeLine: () => turns.mayDelete(device, lineId) && removeExtraItem(store, lineId),
+        tickLine: () => store.setCell('groceryItems', lineId, 'checked', random(2) === 0),
+        removeLine: () => removeExtraItem(store, lineId),
         settings: () => store.setValue('pantryStaples', text),
         dinner: () => store.setValue('showDinner', random(2) === 0),
         privateData: () => addPrivateData(device, recipeId),
@@ -589,7 +547,6 @@ describe('random edits and deletions on two devices', () => {
         await reopen(devices[random(2)] ?? a);
       }
       syncAll(server, ...(random(2) === 0 ? [a, b] : [b, a]));
-      turns.reset();
       expectEqualContent(a.relay, b.relay, server);
       expectNothingPrivate(a.relay, b.relay, server);
     }
@@ -606,6 +563,8 @@ describe('random edits and deletions on two devices', () => {
         await reopen(b);
       }
       expect(seenOn(a)).toEqual(seenOn(b));
+      expect([...deletedRecipes].filter((id) => a.store.hasRow('recipes', id))).toEqual([]);
+      expect(orphansIn(a.store)).toEqual([]);
       expectEqualContent(synced(a), synced(b), server);
     }
     expect(done.size).toBeGreaterThan(10);
