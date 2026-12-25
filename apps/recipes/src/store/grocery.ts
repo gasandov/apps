@@ -154,7 +154,7 @@ export function groceryListFromTables(weekStart: string, tables: GroceryTables):
       section: sectionForIngredient(row.ingredientName, sections),
       checked: row.checked,
       extra: true,
-      cleared: false,
+      cleared: row.checked && row.cleared,
     }));
   // Extras go after the menu's lines of their section, by name.
   return [...fromMenu, ...extras].sort(
@@ -177,7 +177,8 @@ export function setItemChecked(
 ): void {
   if (item.extra) {
     if (store.hasRow('groceryItems', item.id)) {
-      store.setCell('groceryItems', item.id, 'checked', checked);
+      // Either way it goes back on the list, out of «Comprados».
+      store.setPartialRow('groceryItems', item.id, { checked, cleared: false });
     }
     return;
   }
@@ -253,30 +254,24 @@ function tablesOf(store: AppStore): GroceryTables {
 }
 
 /**
- * "Limpiar marcados" for a week: ticked items added by hand are deleted;
- * ticked lines from the menu are put away (`cleared`), so they leave the list
- * but stay bought, and come back unticked only if the menu needs more. The
- * week's unticked rows are deleted too; ticks of lines the menu no longer has
- * are kept, so a dish removed and added back keeps them. Returns how many
- * items were cleared.
+ * "Limpiar marcados" for a week: puts away (`cleared`) every ticked item, from
+ * the menu or added by hand. They leave the list but stay bought; a line from
+ * the menu comes back unticked only if the menu needs more. Returns how many
+ * items were put away.
+ *
+ * It deletes nothing and writes only the `cleared` cell of ticked rows. Anything
+ * more could undo, on sync, a tick made meanwhile in another tab or device.
  */
 export function clearTicked(store: AppStore, weekStart: string): number {
   const items = groceryListFromTables(weekStart, tablesOf(store));
   const ticked = items.filter((item) => item.checked && !item.cleared);
-  const menuId = menuIdForWeek(weekStart);
   store.transaction(() => {
-    for (const item of ticked) {
-      if (item.extra) {
-        store.delRow('groceryItems', item.id);
-      } else {
-        // Saved whole first: the tick may still be only under its old key.
-        setItemChecked(store, weekStart, item, true);
-        store.setCell('groceryItems', item.id, 'cleared', true);
-      }
-    }
-    for (const [id, row] of Object.entries(store.getTable('groceryItems'))) {
-      if (row.menuId === menuId && !row.extra && !row.checked) {
-        store.delRow('groceryItems', id);
+    for (const { id } of ticked) {
+      // The tick may be under its old key, or under both.
+      for (const rowId of [id, legacyTickId(id)]) {
+        if (rowId !== undefined && store.getCell('groceryItems', rowId, 'checked')) {
+          store.setCell('groceryItems', rowId, 'cleared', true);
+        }
       }
     }
   });
