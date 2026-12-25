@@ -1,27 +1,17 @@
+import { StorageRefusedError } from '@/lib/storage-refused-error';
+
 import type { AppStore } from './create-store';
+import { contentHash } from './mergeable-content';
 import { createSaveQueue } from './save-queue';
+import type { CreateStorageBackend } from './storage-backend';
 
 /**
  * - `ok`: changes are being saved.
  * - `saveFailed`: the last save failed, so the newest changes are only in memory.
  * - `memoryOnly`: saved data couldn't be read, so nothing is saved until the app restarts.
+ * - `refused`: the browser doesn't store anything, so nothing is saved either.
  */
-export type StorageStatus = 'ok' | 'saveFailed' | 'memoryOnly';
-
-/** The part of a TinyBase persister used here. Its own auto-save must stay off. */
-type StorePersister = Readonly<{
-  load: () => Promise<unknown>;
-  save: () => Promise<unknown>;
-  getStats: () => Readonly<{ saves?: number }>;
-  destroy: () => Promise<unknown>;
-}>;
-
-/** Where the store is kept: `persister.ts` on phones, `persister.web.ts` on web. */
-export type StorageBackend = Readonly<{
-  /** Whether anything was saved before, so a failed load is not mistaken for a first launch. */
-  hasSavedData: () => boolean | Promise<boolean>;
-  createAppPersister: (store: AppStore, onError: (error: unknown) => void) => StorePersister;
-}>;
+export type StorageStatus = 'ok' | 'saveFailed' | 'memoryOnly' | 'refused';
 
 export type DeviceStorage = Readonly<{
   /**
@@ -40,23 +30,18 @@ export type DeviceStorage = Readonly<{
 }>;
 
 /**
- * Loads and saves the store, and reports whether that works.
- *
- * TinyBase resolves `load` and `save` even when they fail, and only passes the
- * error to a callback that doesn't say which call it belongs to. So this module
- * makes every call itself, one at a time, instead of using TinyBase's auto-save.
+ * Loads and saves the store, one call at a time, and reports whether that works.
  *
  * If saved data exists but can't be read, nothing is ever written, so the
  * unreadable data is not overwritten.
  */
 export function createDeviceStorage(
   store: AppStore,
-  { hasSavedData, createAppPersister }: StorageBackend,
+  createBackend: CreateStorageBackend,
   onStatusChange: (status: StorageStatus) => void,
 ): DeviceStorage {
-  let errors: unknown[] = [];
-  let persister: StorePersister | undefined;
-  let listenerId: string | undefined;
+  const backend = createBackend(store);
+  let stopSaving: (() => void) | undefined;
   let closed = false;
   let afterSave: (() => void)[] = [];
 
@@ -66,56 +51,67 @@ export function createDeviceStorage(
     }
   }
 
-  async function load(): Promise<void> {
-    const hadSavedData = await hasSavedData();
-    if (closed) {
-      return;
-    }
-    persister = createAppPersister(store, (error) => errors.push(error));
-    await persister.load();
-    // On a first launch there is nothing to read, and TinyBase reports that as
-    // an error, which is expected.
-    if (hadSavedData && errors.length > 0) {
-      throw errors[0];
-    }
-  }
-
   async function write(): Promise<boolean> {
-    if (closed || persister === undefined) {
+    if (closed) {
       return false;
     }
-    errors = [];
-    const { saves } = persister.getStats();
-    await persister.save();
-    if (closed) {
-      return false; // Closing drops a write that hadn't started.
-    }
-    errors.forEach((error) => console.error('Device storage error', error));
-    // TinyBase skips a save, without an error, while it is loading.
-    return errors.length === 0 && persister.getStats().saves !== saves;
+    await backend.save();
+    return !closed; // Closing drops a write that hadn't started.
   }
 
   /** Writes, then runs the actions whose changes were made before the write started. */
   async function writeAndFollowUp(): Promise<boolean> {
     const covered = afterSave;
     afterSave = [];
-    const saved = await write();
+    let saved = false;
+    try {
+      saved = await write();
+    } finally {
+      if (!saved) {
+        afterSave = [...covered, ...afterSave];
+      }
+    }
     if (saved) {
       covered.forEach((action) => action());
-    } else {
-      afterSave = [...covered, ...afterSave];
     }
     return saved;
   }
 
-  const queueSave = createSaveQueue(writeAndFollowUp, (saved) =>
-    report(saved ? 'ok' : 'saveFailed'),
-  );
+  const queueSave = createSaveQueue(writeAndFollowUp, (saved) => {
+    // A save also reads what other tabs saved. If only that failed, nothing can be lost.
+    const nothingToLose = saved || backend.hasUnsavedChanges?.() === false;
+    report(nothingToLose ? 'ok' : 'saveFailed');
+  });
+
+  /** Saves after every change, whether made here or somewhere else. */
+  function startSaving(): () => void {
+    let lastHash = contentHash(store);
+    // Compares hashes, as TinyBase's own list of changes leaves out values that
+    // look the same but have a newer time stamp, and those must be saved too.
+    const listenerId = store.addDidFinishTransactionListener(() => {
+      const hash = contentHash(store);
+      if (hash !== lastHash) {
+        lastHash = hash;
+        void queueSave();
+      }
+    });
+    const stopWatching = backend.watch?.(() => void queueSave());
+    return () => {
+      store.delListener(listenerId);
+      stopWatching?.();
+    };
+  }
 
   return {
     async start(prepare) {
+      let refused = false;
       try {
-        await load();
+        await backend.load().catch((error: unknown) => {
+          if (!(error instanceof StorageRefusedError)) {
+            throw error;
+          }
+          refused = true; // Nothing to protect: the app starts as on a first launch.
+        });
         if (closed) {
           return;
         }
@@ -130,29 +126,25 @@ export function createDeviceStorage(
       if (closed) {
         return;
       }
-      listenerId = store.addDidFinishTransactionListener(() => {
-        // The mergeable changes also cover deletions of rows this device never had.
-        const [[tables], [values]] = store.getTransactionMergeableChanges();
-        if (Object.keys(tables).length > 0 || Object.keys(values).length > 0) {
-          void queueSave();
-        }
-      });
+      if (refused) {
+        report('refused');
+        return;
+      }
+      stopSaving = startSaving();
       await queueSave();
     },
-    // Without the listener, saving never started: there is unreadable data to protect.
-    save: () => (listenerId === undefined ? Promise.resolve(false) : queueSave()),
+    // Without it, saving never started: there is unreadable data to protect, or nowhere to save.
+    save: () => (stopSaving === undefined ? Promise.resolve(false) : queueSave()),
     whenSaved(action) {
-      if (listenerId !== undefined) {
+      if (stopSaving !== undefined) {
         afterSave.push(action);
         void queueSave();
       }
     },
     close() {
       closed = true;
-      if (listenerId !== undefined) {
-        store.delListener(listenerId);
-      }
-      void persister?.destroy();
+      stopSaving?.();
+      backend.close();
     },
   };
 }

@@ -24,6 +24,11 @@ export const es = {
       message:
         'No los modificamos, pero lo que hagas ahora se perderá al cerrar o recargar la app. Ciérrala y vuelve a abrirla para intentar leerlos de nuevo.',
     },
+    refused: {
+      title: 'No podemos guardar en este dispositivo.',
+      message:
+        'Puedes usar la app, pero lo que hagas se perderá al cerrarla o recargarla. Revisa si tu navegador bloquea el almacenamiento o si estás en modo privado.',
+    },
   },
   tabs: {
     recipes: 'Recetas',
@@ -141,6 +146,11 @@ export const es = {
     saving: 'Guardando…',
     photoSaveFailed: 'No se pudo guardar la foto. Intenta de nuevo o quítala.',
     fixErrors: 'Revisa los campos marcados.',
+    /** The recipe being edited was deleted in another tab. */
+    deleted: {
+      message: 'Esta receta se borró en otra pestaña.',
+      saveAsNew: 'Guardar como receta nueva',
+    },
     leaveTitle: '¿Salir sin guardar?',
     leaveMessage: 'Se perderá lo que escribiste en esta receta.',
     leaveConfirm: 'Salir sin guardar',

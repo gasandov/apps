@@ -1,4 +1,5 @@
 import {
+  isRecord,
   isUnitCode,
   MISSING_FIELDS,
   type DraftIngredient,
@@ -18,10 +19,6 @@ import {
   type Meal,
   type Usage,
 } from './types';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function isMeal(value: unknown): value is Meal {
   return MEALS.some((meal) => meal === value);

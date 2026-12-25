@@ -31,7 +31,7 @@ export function StorageBanner() {
   return (
     <View className={keyboardShown ? 'hidden' : 'border-t border-highlight bg-card'}>
       <View className={FRAME_CLASS}>
-        {status === 'saveFailed' ? <SaveFailedNotice /> : <Notice {...es.storage.memoryOnly} />}
+        {status === 'saveFailed' ? <SaveFailedNotice /> : <Notice {...es.storage[status]} />}
       </View>
     </View>
   );

@@ -1,55 +1,31 @@
-/**
- * A small IndexedDB store for web photos. Photos don't go in the TinyBase
- * store, which lives in localStorage (about 5 MB) and is rewritten on every
- * change; IndexedDB holds far more and is only touched for the photo itself.
- */
-const DB_NAME = 'recipes-photos';
-const STORE = 'photos';
-
-let opening: Promise<IDBDatabase> | undefined;
-
-function openDb(): Promise<IDBDatabase> {
-  opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
-    request.onsuccess = () => {
-      const db = request.result;
-      // If the browser closes the connection, open a new one next time.
-      db.onclose = () => {
-        opening = undefined;
-      };
-      db.onversionchange = () => {
-        db.close();
-        opening = undefined;
-      };
-      resolve(db);
-    };
-    request.onerror = () => {
-      opening = undefined;
-      reject(request.error ?? new Error('The photo database could not be opened.'));
-    };
-  });
-  return opening;
-}
+import { createDatabase } from './indexed-db.web';
+import { withTimeLimit } from './time-limit';
 
 /**
- * Runs one request and resolves once its transaction is complete, so a write
- * that fails late (a full disk, an abort) is reported as a failure.
+ * A small IndexedDB store for web photos. Photos have a database of their own,
+ * not the recipes' (`persister.web.ts`): that one rewrites everything on every
+ * change, and this one is only touched for the photo itself. Two databases also
+ * mean that an upgrade or a problem in one never blocks the other.
  */
-async function run<T>(
+const database = createDatabase('recipes-photos', 'photos');
+
+/** Longest wait for the browser, so a stuck database can't leave a form saving forever. */
+const TIME_LIMIT_MS = 15_000;
+
+function run<T>(
   mode: IDBTransactionMode,
   action: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
-  const db = await openDb();
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE, mode);
-    const request = action(transaction.objectStore(STORE));
-    const fail = () =>
-      reject(transaction.error ?? request.error ?? new Error('The photo database failed.'));
-    transaction.oncomplete = () => resolve(request.result);
-    transaction.onabort = fail;
-    transaction.onerror = fail;
-  });
+  return withTimeLimit(TIME_LIMIT_MS, (signal) =>
+    database.run(
+      mode,
+      (store) => {
+        const request = action(store);
+        return () => request.result;
+      },
+      signal,
+    ),
+  );
 }
 
 export async function putPhoto(key: string, photo: Blob): Promise<void> {
