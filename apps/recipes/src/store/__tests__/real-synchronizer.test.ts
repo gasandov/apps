@@ -1,15 +1,20 @@
-import { countNested, SYNC_MESSAGE_LIMITS, SYNC_PING } from '@apps/shared';
-import { createMergeableStore, type MergeableStore } from 'tinybase';
-import { createCustomSynchronizer } from 'tinybase/synchronizers';
+import { createMergeableStore } from 'tinybase';
 
 import { type AppStore, createAppStore } from '../create-store';
-import { type ContentHashes, finishFirstDownload, readServerHashes } from '../first-sync';
+import { finishFirstDownload } from '../first-sync';
 import { mergeContent, exportContent } from '../mergeable-content';
 import { addRecipe, deleteRecipe, getRecipe, listRecipeIds, updateRecipe } from '../recipes';
 import { createFirstRelay, createRelay, type Relay } from '../relay';
 import { addSampleRecipes } from '../sample-recipes';
 import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { copyPartToRelay } from '../upload-parts';
+import {
+  closeConnections,
+  connect,
+  type Connection,
+  hashOf,
+  waitUntil,
+} from './connection-helpers';
 import { pastaInput, SAMPLE_IDS } from './helpers';
 import { deps, expectEqualContent, finishDeletions } from './sync-helpers';
 
@@ -18,155 +23,9 @@ import { deps, expectEqualContent, finishDeletions } from './sync-helpers';
  * a WebSocket. The real room comes with task S4.7.
  */
 
-type Receive = Parameters<Parameters<typeof createCustomSynchronizer>[2]>[0];
-type Message = Parameters<Receive>;
+const DAY = 24 * 3600 * 1000;
 
-/** What TinyBase's WebSocket client writes for a deleted value. */
-const DELETED = '\uFFFC';
-const toText = (message: Message) =>
-  JSON.stringify(message, (_key, value: unknown) => (value === undefined ? DELETED : value));
-
-function restoreDeleted(value: unknown): unknown {
-  if (value === DELETED) {
-    return undefined;
-  }
-  if (Array.isArray(value)) {
-    return value.map(restoreDeleted);
-  }
-  return typeof value === 'object' && value !== null
-    ? Object.fromEntries(Object.entries(value).map(([id, child]) => [id, restoreDeleted(child)]))
-    : value;
-}
-
-type Connection = Readonly<{
-  sent: string[];
-  isOpen: () => boolean;
-  /** The last content hashes that the server sent. */
-  serverHashes: () => ContentHashes | undefined;
-  /** Offers the server what TinyBase didn't send by itself: what only got a new time. */
-  save: () => Promise<void>;
-  /** Asks the server for what is new and its hashes, until they are those of the relay. */
-  catchUp: () => Promise<void>;
-  close: () => Promise<void>;
-}>;
-
-const open = new Set<Connection>();
-afterEach(async () => {
-  await Promise.all([...open].map((connection) => connection.close()));
-});
-
-/** Connects a relay to the server's store. A message larger than `limit` closes it, as in the room. */
-async function connect(
-  server: MergeableStore,
-  relay: Relay,
-  {
-    limit = SYNC_MESSAGE_LIMITS.characters,
-    loseAfter = Infinity,
-  }: Readonly<{ limit?: number; loseAfter?: number }> = {},
-): Promise<Connection> {
-  let isOpen = true;
-  let received = 0;
-  let serverHashes: ContentHashes | undefined;
-  const sent: string[] = [];
-  const receivers: { client?: Receive; server?: Receive } = {};
-
-  function deliver(to: 'client' | 'server', text: string) {
-    setTimeout(() => {
-      if (!isOpen) {
-        return;
-      }
-      if (to === 'server') {
-        const nested = (limit * SYNC_MESSAGE_LIMITS.nested) / SYNC_MESSAGE_LIMITS.characters;
-        if (text.length > limit || countNested(text) > nested) {
-          isOpen = false;
-          return;
-        }
-      } else if (++received > loseAfter) {
-        isOpen = false;
-        return;
-      }
-      // Our own text a moment ago, with nothing but its deleted values changed.
-      const message = restoreDeleted(JSON.parse(text)) as Message;
-      receivers[to]?.(...message);
-    }, 0);
-  }
-
-  const onIgnoredError = (error: unknown) => {
-    // A closed connection leaves questions without an answer.
-    if (isOpen) {
-      throw error;
-    }
-  };
-  const serverSide = createCustomSynchronizer(
-    server,
-    (_to, ...message) => deliver('client', toText(['server', ...message])),
-    (receive) => (receivers.server = receive),
-    () => undefined,
-    0.3,
-    undefined,
-    undefined,
-    onIgnoredError,
-  );
-  const clientSide = createCustomSynchronizer(
-    relay,
-    (_to, ...message) => {
-      const text = toText(['client', ...message]);
-      sent.push(text);
-      deliver('server', text);
-    },
-    (receive) => (receivers.client = receive),
-    () => undefined,
-    0.3,
-    undefined,
-    (_from, id, message, body) => {
-      serverHashes = readServerHashes(id, message, body) ?? serverHashes;
-    },
-    onIgnoredError,
-  );
-  const connection: Connection = {
-    sent,
-    isOpen: () => isOpen,
-    serverHashes: () => serverHashes,
-    async save() {
-      await waitUntil(() => clientSide.getStatus() === 0);
-      await clientSide.save();
-    },
-    async catchUp() {
-      for (let count = 0; isOpen; count++) {
-        await waitUntil(() => clientSide.getStatus() === 0);
-        await clientSide.load();
-        if (serverHashes?.join(':') === hashOf(relay)) {
-          return;
-        }
-        expect(count).toBeLessThan(100);
-        await wait(5);
-      }
-    },
-    async close() {
-      isOpen = false;
-      open.delete(connection);
-      // The room may answer a ping before anything else.
-      deliver('client', JSON.stringify(['server', ...JSON.parse(SYNC_PING.reply.slice(2))]));
-      await Promise.all([clientSide.destroy(), serverSide.destroy()]);
-    },
-  };
-  open.add(connection);
-  await Promise.all([clientSide.startSync(), serverSide.startSync()]);
-  return connection;
-}
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const hashOf = (store: Pick<MergeableStore, 'getMergeableContentHashes'>) =>
-  store.getMergeableContentHashes().join(':');
-
-async function waitUntil(isTrue: () => boolean) {
-  for (let count = 0; !isTrue(); count++) {
-    if (count > 400) {
-      throw new Error('Waited too long');
-    }
-    await wait(5);
-  }
-}
+afterEach(closeConnections);
 
 /** Sends everything in parts, waiting for the server after each. False if it was cut off. */
 async function uploadInParts(
@@ -210,7 +69,7 @@ function exchangeOnChange(store: AppStore, relay: Relay) {
   store.addDidFinishTransactionListener(plan);
   relay.addDidFinishTransactionListener(plan);
   plan();
-  return () => exchanges;
+  return { count: () => exchanges, isPlanned: () => isPlanned };
 }
 
 const newServer = () => createMergeableStore();
@@ -259,30 +118,38 @@ it('uploads in parts, goes on after the room refuses one, and another device get
 });
 
 it('goes quiet with a change from the future, which arrives once its time comes', async () => {
-  const [server, a, b] = [newServer(), createAppStore(), createAppStore()];
-  const fast = createAppStore('fast', () => Date.now() + 5 * 60_000 + 700);
-  const future = addRecipe(fast, pastaInput({ title: 'Del futuro' }), deps);
-  await mergeContent(a, exportContent(fast).text);
-  const [relayA, relayB] = [createRelay(), createRelay()];
-  const connection = await connect(server, relayA);
-  await connect(server, relayB);
-  const exchangesA = exchangeOnChange(a, relayA);
-  const exchangesB = exchangeOnChange(b, relayB);
-  const now = addRecipe(a, pastaInput({ title: 'De ahora' }), deps);
-  await wait(300);
-  expect(getRecipe(b, now)?.title).toBe('De ahora');
-  expect(b.hasRow('recipes', future)).toBe(false);
-  const quiet = [exchangesA(), exchangesB(), connection.sent.length];
-  expect(quiet[0]).toBeLessThan(6);
-  await wait(100);
-  expect([exchangesA(), exchangesB(), connection.sent.length]).toEqual(quiet);
+  const realNow = Date.now;
+  let ahead = 0;
+  const clock = jest.spyOn(Date, 'now').mockImplementation(() => realNow() + ahead);
+  try {
+    const [server, a, b] = [newServer(), createAppStore(), createAppStore()];
+    const fast = createAppStore('fast', () => realNow() + DAY);
+    const future = addRecipe(fast, pastaInput({ title: 'Del futuro' }), deps);
+    await mergeContent(a, exportContent(fast).text);
+    const [relayA, relayB] = [createRelay(), createRelay()];
+    const connections = [await connect(server, relayA), await connect(server, relayB)];
+    const exchanges = [exchangeOnChange(a, relayA), exchangeOnChange(b, relayB)];
+    /** Nothing is left that could start anything. It never comes if they go on forever. */
+    const isQuiet = () =>
+      connections.every((connection) => connection.isQuiet()) &&
+      !exchanges.some(({ isPlanned }) => isPlanned());
 
-  const { heldUntil = 0 } = copyToRelay(a, relayA);
-  expect(heldUntil).toBeGreaterThan(Date.now() - 1000);
-  await wait(Math.max(0, heldUntil - Date.now()) + 50);
-  expect(copyToRelay(a, relayA)).toEqual({ heldUntil: undefined });
-  await waitUntil(() => getRecipe(b, future)?.title === 'Del futuro');
-  expectEqualContent(relayA, relayB, server);
+    const now = addRecipe(a, pastaInput({ title: 'De ahora' }), deps);
+    await waitUntil(isQuiet);
+    expect(getRecipe(b, now)?.title).toBe('De ahora');
+    expect(b.hasRow('recipes', future)).toBe(false);
+    exchanges.forEach(({ count }) => expect(count()).toBeLessThan(6));
+
+    const { heldUntil = 0 } = copyToRelay(a, relayA);
+    expect(heldUntil).toBeGreaterThan(Date.now() + DAY / 2);
+    ahead = DAY;
+    expect(copyToRelay(a, relayA)).toEqual({ heldUntil: undefined });
+    await waitUntil(isQuiet);
+    expect(getRecipe(b, future)?.title).toBe('Del futuro');
+    expectEqualContent(relayA, relayB, server);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 it('goes quiet when the clock of the device is behind the others', async () => {
@@ -298,9 +165,7 @@ it('goes quiet when the clock of the device is behind the others', async () => {
     await waitUntil(() => hashOf(relay) === hashOf(server));
     server.setCell('recipes', id, 'title', 'Nuevo');
     await waitUntil(() => hashOf(relay) === hashOf(server));
-    const count = connection.sent.length;
-    await wait(50);
-    expect(connection.sent).toHaveLength(count);
+    await waitUntil(connection.isQuiet); // It never comes if they go on forever.
     expect(copyFromRelay(relay, store).heldUntil).toBeGreaterThan(Date.now());
     expect(getRecipe(store, id)?.title).not.toBe('Nuevo');
     behind = 0;
