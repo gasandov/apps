@@ -6,8 +6,11 @@ import { SOURCE_TYPES, UNIT_CODES } from '@apps/shared';
 /**
  * Creates the app's on-device store with its schema.
  *
- * A MergeableStore is used from the start so that sync through Cloudflare
- * Durable Objects (decision 0009) can be added later without migrating data.
+ * A MergeableStore, as sync through Cloudflare Durable Objects (decision 0009)
+ * needs the time of every change. It never connects to the server itself: each
+ * table, value and recipe cell here is listed in `synced-data.ts`, which says
+ * whether it syncs.
+ *
  * Every row id is a client-generated UUID, except `favorites`, whose row id
  * is the recipe id so a recipe can only be a favorite once, `menus`, whose
  * row id is made from its week (see `menuIdForWeek` and decision 0015), and the
@@ -77,7 +80,7 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
         day: { type: 'number', default: 0 },
         meal: { enum: MEALS, default: 'lunch' },
       },
-      // The one CHEF conversation, kept on the device; synced later with sign-in.
+      // The one CHEF conversation, kept on the device until task S10 syncs it.
       chefMessages: {
         role: { enum: ['user', 'assistant'], default: 'user' },
         content: { type: 'string', default: '' },
