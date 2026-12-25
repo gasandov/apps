@@ -1,6 +1,7 @@
 import { cleanPostUrl } from '@apps/shared';
 import { launchImageLibraryAsync } from 'expo-image-picker';
 import { type Dispatch, type SetStateAction, useLayoutEffect, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { FieldButton } from '@/components/fields/field-button';
 import { TextField } from '@/components/fields/text-field';
@@ -46,6 +47,8 @@ export function ImportStep({
 }: ImportStepProps) {
   const { pending, error, start, reset } = useRecipeImport();
   const [pickFailed, setPickFailed] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const busy = pending || picking;
   const { source, url, text, file } = content;
   const request = importRequest(content);
   const strings = es.importRecipe;
@@ -63,6 +66,9 @@ export function ImportStep({
   async function pick(kind: 'image' | 'video') {
     setPickFailed(false);
     reset();
+    // iPhones can't close the dialog under the picker, so nothing starts while it is open. Browsers
+    // open theirs outside the page, and don't always say when it is cancelled.
+    setPicking(Platform.OS !== 'web');
     try {
       const result = await launchImageLibraryAsync({
         mediaTypes: kind === 'image' ? 'images' : 'videos',
@@ -78,6 +84,8 @@ export function ImportStep({
       }
     } catch {
       setPickFailed(true);
+    } finally {
+      setPicking(false);
     }
   }
 
@@ -108,6 +116,7 @@ export function ImportStep({
             key={option}
             variant={option === source ? 'default' : 'outline'}
             className="grow"
+            isDisabled={busy}
             onPress={() => choose(option)}
           >
             <ButtonText>{strings.sources[option]}</ButtonText>
@@ -117,7 +126,7 @@ export function ImportStep({
 
       {source === 'image' || source === 'video' ? (
         <VStack space="sm">
-          <FieldButton variant="outline" onPress={() => void pick(source)}>
+          <FieldButton variant="outline" isDisabled={busy} onPress={() => void pick(source)}>
             <ButtonText>{file ? strings.pickChange : strings.pick[source]}</ButtonText>
           </FieldButton>
           <Text className="text-sm text-muted-foreground">
@@ -149,7 +158,7 @@ export function ImportStep({
       ) : null}
 
       <FieldButton
-        isDisabled={pending || !request}
+        isDisabled={busy || !request}
         onPress={() => {
           if (request) start(request, onDraft);
         }}
