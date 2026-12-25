@@ -15,7 +15,7 @@ const [, , encodeTime, decodeTime] = getHlcFunctions('');
 
 /** Any time from this text on is too far ahead of `now`. Only text to compare, so it is quick. */
 export function firstTooFarAhead(now: number): string {
-  return encodeTime(Math.floor(now) + MAX_AHEAD_MS + 1, 0).slice(0, INSTANT_LENGTH);
+  return instantOf(now + MAX_AHEAD_MS + 1);
 }
 
 /** From when on (ms) a change with this time is accepted. */
@@ -24,9 +24,17 @@ export function acceptedFrom(time: string): number {
   return instant - MAX_AHEAD_MS;
 }
 
-/** The next possible time after this one. It doesn't come from a clock, so a wrong one can't matter. */
-export function timeJustAfter(time: string): string {
-  const [getNext, see] = getHlcFunctions(undefined, () => 0, Infinity);
+/** How every time from this moment on starts, or is greater than. Only text to compare. */
+export function instantOf(now: number): string {
+  return encodeTime(Math.floor(now), 0).slice(0, INSTANT_LENGTH);
+}
+
+/**
+ * The next possible time after this one, or `now` if that is later. Without `now`
+ * it doesn't come from a clock, so a wrong one can't matter.
+ */
+export function timeJustAfter(time: string, now = 0): string {
+  const [getNext, see] = getHlcFunctions(undefined, () => Math.floor(now), Infinity);
   see(time);
   return getNext();
 }

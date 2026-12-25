@@ -3,6 +3,8 @@ import { createMergeableStore, type MergeableStore } from 'tinybase/with-schemas
 import { MEALS } from '@/lib/menu';
 import { SOURCE_TYPES, UNIT_CODES } from '@apps/shared';
 
+import { acceptFutureEdits, createStoreClock } from './future-edits';
+
 /**
  * Creates the app's on-device store with its schema.
  *
@@ -17,10 +19,12 @@ import { SOURCE_TYPES, UNIT_CODES } from '@apps/shared';
  * sample recipes, whose ids are the same on every device (`sample-recipes.ts`).
  *
  * The app itself passes nothing: a random `uniqueId` and the real time are what
- * its changes must be stamped with.
+ * its changes must be stamped with. What was saved while the clock was ahead can
+ * still be edited (see `future-edits.ts`).
  */
 export function createAppStore(uniqueId?: string, getNow?: () => number) {
-  return createMergeableStore(uniqueId, getNow).setSchema(
+  const clock = createStoreClock(getNow);
+  const store = createMergeableStore(uniqueId, clock.getNow).setSchema(
     {
       recipes: {
         title: { type: 'string', default: '' },
@@ -117,6 +121,7 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
       pantryStaples: { type: 'string', default: 'sal\npimienta\nagua' },
     },
   );
+  return acceptFutureEdits(store, clock);
 }
 
 export type AppStore = ReturnType<typeof createAppStore>;
