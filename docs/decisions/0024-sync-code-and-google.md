@@ -24,6 +24,9 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - **Using both:** connecting Google on a synced device links its space to that account. If the account already has a space, the app asks first and then merges the two. Codes and devices of the old space move to the Google one, and the old space is deleted only after the merge is confirmed.
 - **Disconnecting** a device keeps its local data.
 - **Deleting against editing** (owner, 2026-12-24): if one device deletes a recipe and another edits it before they sync, the deletion wins, whichever came last. The other options were that the latest action wins, or that an edit always brings the recipe back. This one is the easiest to understand, and the case should be rare. Open tabs follow the same rule.
+- **What syncs** (owner, 2026-12-24): recipes, favorites, the weekly menu and its «Comemos fuera» marks, the grocery list and its ticks, whether breakfast and dinner are shown, and the «Siempre tengo» list. The last two describe the household, not the device; if they differ when two devices first connect, the most recent change wins.
+- **What stays on each device:** the light or dark theme, CHEF chats and recipe questions (until S10), photos (until S8), and development mock recipes.
+- **Sample recipes** have the same IDs on every device, and time stamps from 1970, so a device that adds them late never undoes an edit or deletion made elsewhere.
 - **Trust:** a joined device is trusted with its own space's content, so it may delete it or fill it up. It must not be able to lose or corrupt what others stored without them seeing it, crash the room again and again, do more harm after it is removed than leave the space full, or harm other spaces or CHEF.
 
 **Limits**, approved by the owner on 2026-12-24 (how they work: [hosting.md](../hosting.md#sync-rooms-durable-objects)):
