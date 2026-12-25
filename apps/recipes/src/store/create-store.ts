@@ -100,7 +100,7 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
         unit: { enum: UNIT_CODES, allowNull: true, default: null },
         checked: { type: 'boolean', default: false },
         extra: { type: 'boolean', default: false },
-        // A ticked menu line put away with "Limpiar marcados": hidden until the menu needs more.
+        // A ticked item put away with "Limpiar marcados". It only counts while the item is ticked.
         cleared: { type: 'boolean', default: false },
       },
     },

@@ -9,7 +9,7 @@ import {
 } from '../grocery';
 import { addDish, menuIdForWeek, removeDish, setMealOut, updateDish } from '../menus';
 import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
-import { pastaInput, testDeps } from './helpers';
+import { expectSame, pastaInput, testDeps } from './helpers';
 
 const WEEK = '2026-12-21';
 const NEXT_WEEK = '2026-12-28';
@@ -288,22 +288,104 @@ describe('clearTicked', () => {
       .map(({ name, checked }) => `${checked ? '✓ ' : ''}${name}`);
   }
 
-  it('hides ticked menu lines and deletes ticked extras', () => {
+  it('puts away ticked menu lines and extras, and leaves the unticked ones', () => {
     const { store, deps, pastaId, salsaId, dish } = setup();
     addDish(store, { ...dish, recipeId: pastaId }, deps);
     addDish(store, { ...dish, recipeId: salsaId }, deps);
-    const extraId = addExtraItem(store, WEEK, { name: 'servilletas' }, deps);
+    addExtraItem(store, WEEK, { name: 'servilletas' }, deps);
     addExtraItem(store, WEEK, { name: 'café' }, deps);
     setItemChecked(store, WEEK, item(store, 'pasta'), true);
     setItemChecked(store, WEEK, item(store, 'servilletas'), true);
 
     expect(clearTicked(store, WEEK)).toBe(2);
     expect(shown(store)).toEqual(['jitomates', 'sal', 'café']);
-    expect(store.hasRow('groceryItems', extraId)).toBe(false);
     // Still bought, just put away.
     expect(item(store, 'pasta')).toMatchObject({ checked: true, cleared: true });
-    // Nothing left to clear.
+    expect(item(store, 'servilletas')).toMatchObject({ checked: true, cleared: true });
+  });
+
+  it('writes only the put-away mark of ticked rows, and nothing the second time', () => {
+    const { store, deps, pastaId, salsaId, dish } = setup();
+    addDish(store, { ...dish, recipeId: pastaId }, deps);
+    const salsa = addDish(store, { ...dish, recipeId: salsaId }, deps);
+    const extraId = addExtraItem(store, WEEK, { name: 'servilletas' }, deps);
+    addExtraItem(store, WEEK, { name: 'café' }, deps);
+    addDish(store, { ...dish, recipeId: pastaId, weekStart: NEXT_WEEK }, deps);
+    const nextExtraId = addExtraItem(store, NEXT_WEEK, { name: 'velas' }, deps);
+    setItemChecked(store, NEXT_WEEK, item(store, 'pasta', NEXT_WEEK), true);
+    setItemChecked(store, NEXT_WEEK, item(store, 'velas', NEXT_WEEK), true);
+    setItemChecked(store, WEEK, item(store, 'pasta'), true);
+    setItemChecked(store, WEEK, item(store, 'servilletas'), true);
+    setItemChecked(store, WEEK, item(store, 'sal'), true);
+    setItemChecked(store, WEEK, item(store, 'sal'), false);
+    // Ticked, but no longer on the menu: it stays as it is.
+    setItemChecked(store, WEEK, item(store, 'jitomates'), true);
+    removeDish(store, salsa);
+
+    const written: string[] = [];
+    store.addCellListener(null, null, null, (_store, tableId, rowId, cellId) => {
+      written.push(`${tableId} ${rowId} ${cellId}`);
+    });
+    expect(clearTicked(store, WEEK)).toBe(2);
+    expect(written.sort()).toEqual(
+      [
+        `groceryItems ${groceryItemId(WEEK, 'pasta|mass')} cleared`,
+        `groceryItems ${extraId} cleared`,
+      ].sort(),
+    );
+    expect(store.getCell('groceryItems', nextExtraId, 'cleared')).toBe(false);
+
+    written.length = 0;
     expect(clearTicked(store, WEEK)).toBe(0);
+    expect(written).toEqual([]);
+
+    // The salsa comes back: its tick is still there.
+    addDish(store, { ...dish, recipeId: salsaId }, deps);
+    expect(item(store, 'jitomates')).toMatchObject({ checked: true, cleared: false });
+  });
+
+  it('an extra put away can be brought back, ticked again or deleted for good', () => {
+    const { store, deps } = setup();
+    const id = addExtraItem(store, WEEK, { name: 'servilletas' }, deps);
+    setItemChecked(store, WEEK, item(store, 'servilletas'), true);
+    clearTicked(store, WEEK);
+
+    setItemChecked(store, WEEK, item(store, 'servilletas'), false);
+    expect(shown(store)).toEqual(['servilletas']);
+    // Ticking it again leaves it on the list until the next clearing.
+    setItemChecked(store, WEEK, item(store, 'servilletas'), true);
+    expect(shown(store)).toEqual(['✓ servilletas']);
+    clearTicked(store, WEEK);
+    expect(shown(store)).toEqual([]);
+
+    expect(removeExtraItem(store, id)).toBe(true);
+    expect(list(store)).toEqual([]);
+  });
+
+  it('adding again something put away makes a new item to buy', () => {
+    const { store, deps } = setup();
+    addExtraItem(store, WEEK, { name: 'servilletas' }, deps);
+    setItemChecked(store, WEEK, item(store, 'servilletas'), true);
+    clearTicked(store, WEEK);
+
+    addExtraItem(store, WEEK, { name: 'servilletas' }, deps);
+    expect(shown(store)).toEqual(['servilletas']);
+    expect(list(store).filter((entry) => entry.cleared)).toHaveLength(1);
+  });
+
+  it('keeps the amount that was bought when the menu needed less at clearing', () => {
+    const { store, deps, pastaId, dish } = setup();
+    const pasta = addDish(store, { ...dish, recipeId: pastaId, servings: 8 }, deps);
+    const placed = { day: 0, meal: 'lunch', course: 'main', days: 1 } as const;
+    setItemChecked(store, WEEK, item(store, 'pasta'), true);
+    updateDish(store, pasta, { ...placed, servings: 4 });
+    clearTicked(store, WEEK);
+
+    // 1 kg was bought, so 750 g is still covered and 1.25 kg is not.
+    updateDish(store, pasta, { ...placed, servings: 6 });
+    expect(item(store, 'pasta')).toMatchObject({ checked: true, cleared: true });
+    updateDish(store, pasta, { ...placed, servings: 10 });
+    expect(item(store, 'pasta')).toMatchObject({ checked: false, cleared: false });
   });
 
   it('brings a cleared line back unticked when the menu needs more', () => {
@@ -333,21 +415,117 @@ describe('clearTicked', () => {
     setItemChecked(store, WEEK, item(store, 'pasta'), false);
     expect(shown(store)).toEqual(['pasta', 'sal']);
   });
+});
 
-  it('deletes unticked rows, keeps ticks of lines off the menu, and leaves other weeks alone', () => {
-    const { store, deps, pastaId, salsaId, dish } = setup();
-    const salsa = addDish(store, { ...dish, recipeId: salsaId }, deps);
-    addDish(store, { ...dish, recipeId: pastaId, weekStart: NEXT_WEEK }, deps);
-    setItemChecked(store, WEEK, item(store, 'jitomates'), true);
-    setItemChecked(store, WEEK, item(store, 'Sal'), false);
-    setItemChecked(store, NEXT_WEEK, item(store, 'pasta', NEXT_WEEK), true);
-    removeDish(store, salsa);
+describe('clearing on one device while ticking on another', () => {
+  /** Two devices with the same week, and a clock to say who acts first. */
+  function setupTwo() {
+    let time = Date.UTC(2026, 11, 21);
+    const now = () => ++time;
+    const phone = createAppStore('phone', now);
+    const laptop = createAppStore('laptop', now);
+    const deps = testDeps();
+    const recipeId = addRecipe(phone, pastaInput(), deps);
+    const dish = { weekStart: WEEK, day: 0, meal: 'lunch', course: 'main', days: 1 } as const;
+    const dishId = addDish(phone, { ...dish, recipeId, servings: 4 }, deps);
+    for (const name of ['servilletas', 'café']) {
+      addExtraItem(phone, WEEK, { name }, deps);
+    }
+    const tick = (store: AppStore, name: string, checked = true) =>
+      setItemChecked(store, WEEK, item(store, name), checked);
+    const resize = (store: AppStore, servings: number) =>
+      updateDish(store, dishId, { day: 0, meal: 'lunch', course: 'main', days: 1, servings });
+    tick(phone, 'pasta');
+    tick(phone, 'servilletas');
+    // An unticked row, not only a missing one.
+    tick(phone, 'sal');
+    tick(phone, 'sal', false);
+    phone.merge(laptop);
+    return { phone, laptop, tick, resize };
+  }
+  type Two = ReturnType<typeof setupTwo>;
 
-    expect(clearTicked(store, WEEK)).toBe(0);
-    expect(store.hasRow('groceryItems', groceryItemId(WEEK, 'sal|none'))).toBe(false);
-    expect(item(store, 'pasta', NEXT_WEEK).checked).toBe(true);
-    // The salsa comes back: its tick is still there.
-    addDish(store, { ...dish, recipeId: salsaId }, deps);
-    expect(item(store, 'jitomates').checked).toBe(true);
+  /** Runs both acts apart, in the given order, and merges starting from the given side. */
+  function meet(two: Two, acts: readonly (() => void)[], from: 'phone' | 'laptop') {
+    acts.forEach((act) => act());
+    if (from === 'phone') {
+      two.phone.merge(two.laptop);
+    } else {
+      two.laptop.merge(two.phone);
+    }
+    expectSame(two.phone, two.laptop);
+  }
+
+  describe.each([
+    ['clearing first', 'phone'],
+    ['clearing first', 'laptop'],
+    ['ticking first', 'phone'],
+    ['ticking first', 'laptop'],
+  ] as const)('%s, merged from the %s', (order, from) => {
+    const inOrder = (clear: () => void, tick: () => void) =>
+      order === 'clearing first' ? [clear, tick] : [tick, clear];
+
+    it('keeps new ticks of menu lines and extras on the list', () => {
+      const two = setupTwo();
+      const acts = inOrder(
+        () => clearTicked(two.phone, WEEK),
+        () => {
+          two.tick(two.laptop, 'sal');
+          two.tick(two.laptop, 'café');
+        },
+      );
+      meet(two, acts, from);
+      for (const name of ['sal', 'café']) {
+        expect(item(two.phone, name)).toMatchObject({ checked: true, cleared: false });
+      }
+      for (const name of ['pasta', 'servilletas']) {
+        expect(item(two.phone, name)).toMatchObject({ checked: true, cleared: true });
+      }
+    });
+
+    it('keeps the tick of a line whose amount grew after it was put away', () => {
+      const two = setupTwo();
+      clearTicked(two.phone, WEEK);
+      two.resize(two.phone, 8);
+      two.phone.merge(two.laptop);
+      expect(item(two.laptop, 'pasta')).toMatchObject({ quantity: 1, checked: false });
+
+      const acts = inOrder(
+        () => clearTicked(two.phone, WEEK),
+        () => two.tick(two.laptop, 'pasta'),
+      );
+      meet(two, acts, from);
+      expect(item(two.phone, 'pasta')).toMatchObject({ checked: true, cleared: false });
+    });
+
+    it('keeps the larger amount ticked elsewhere while a smaller one is cleared here', () => {
+      const two = setupTwo();
+      const acts = inOrder(
+        () => clearTicked(two.phone, WEEK),
+        () => {
+          two.resize(two.laptop, 8);
+          two.tick(two.laptop, 'pasta');
+        },
+      );
+      meet(two, acts, from);
+      expect(item(two.phone, 'pasta')).toMatchObject({ quantity: 1, checked: true });
+    });
+
+    it('an item unticked elsewhere goes back on the list, and can be ticked again', () => {
+      const two = setupTwo();
+      const acts = inOrder(
+        () => clearTicked(two.phone, WEEK),
+        () => {
+          two.tick(two.laptop, 'servilletas', false);
+          two.tick(two.laptop, 'pasta', false);
+        },
+      );
+      meet(two, acts, from);
+      for (const name of ['servilletas', 'pasta']) {
+        expect(item(two.phone, name)).toMatchObject({ checked: false, cleared: false });
+        two.tick(two.phone, name);
+        expect(item(two.phone, name)).toMatchObject({ checked: true, cleared: false });
+      }
+    });
   });
 });

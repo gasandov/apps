@@ -32,4 +32,4 @@ The owner also decided that **sync ships (S5) before photos do (S8)**. Until the
 - With 1,000 recipes, in Node on a Mac, the first copy takes about 0.4 to 0.5 seconds and a later edit about 4 ms. Phones are not measured yet: S4 does it before S5 ships.
 - The relay is rebuilt from the saved store each time the app opens, so changes made offline are never only in the relay.
 - Changes dated more than 5 minutes ahead don't enter the relay, just as the server ignores them. They stay on the device.
-- Deleting something on one device while another edits it ends with it deleted, whichever came last ([0024](0024-sync-code-and-google.md)). Until «Limpiar marcados» stops deleting grocery lines, which is a later part of S4, a line that it deletes loses a tick made elsewhere at the same time.
+- Deleting something on one device while another edits it ends with it deleted, whichever came last ([0024](0024-sync-code-and-google.md)). «Limpiar marcados» deletes nothing, so a grocery tick made meanwhile is never lost to it.

@@ -5,7 +5,7 @@ import { setMockRecipes } from '@/dev/seed-mock-recipes';
 import { addChatMessage } from '../chef-chat';
 import { type AppStore, createAppStore } from '../create-store';
 import { checkDeletions } from '../deletion-rule';
-import { addExtraItem, removeExtraItem } from '../grocery';
+import { addExtraItem, clearTicked, removeExtraItem } from '../grocery';
 import { contentHash, exportContent, mergeChanges, mergeContent } from '../mergeable-content';
 import { applyStamped, type Cells, type StampedStore } from '../mergeable-stamps';
 import { addDish, removeDish, setMealOut } from '../menus';
@@ -365,5 +365,25 @@ describe('wrong clocks', () => {
     expect(() => deleteRecipe(store, id)).toThrow('tinybase:13');
     expect(checkDeletions(store).changes).toEqual({});
     expect(store.getTables()).toEqual(ahead.getTables());
+  });
+});
+
+describe('putting groceries away', () => {
+  it('leaves nothing of an item deleted elsewhere before it was put away', async () => {
+    const here = newStore();
+    const id = addExtraItem(here, WEEK, { name: 'velas' });
+    here.setCell('groceryItems', id, 'checked', true);
+    const there = await reopened(here);
+    removeExtraItem(there, id);
+    expect(clearTicked(here, WEEK)).toBe(1);
+
+    await mergeFrom(here, there);
+    await finishDeletions(here);
+    await mergeFrom(there, here);
+    await finishDeletions(there);
+
+    expectSame(here, there);
+    expect(here.getRowIds('groceryItems')).toEqual([]);
+    expect(there.getRowIds('groceryItems')).toEqual([]);
   });
 });

@@ -490,8 +490,7 @@ export const es = {
     removeExtra: (name: string) => `Quitar «${name}» de la lista`,
     clearTicked: (count: number) => `Limpiar marcados (${count})`,
     clearTitle: '¿Limpiar lo marcado?',
-    clearMessage:
-      'Lo que agregaste a mano se borra. Lo del menú se oculta; puedes verlo en «Ver comprados».',
+    clearMessage: 'Lo marcado sale de la lista. Puedes verlo en «Ver comprados».',
     clearConfirm: 'Limpiar',
     clearCancel: 'Cancelar',
     showBought: (count: number) => `Ver comprados (${count})`,
