@@ -12,7 +12,12 @@ import { ImportStep } from '@/components/recipes/add/import-step';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { es } from '@/i18n/es';
-import { addBackEntry, type RemoveBackEntry, warnBeforeUnload } from '@/lib/add-recipe/back-entry';
+import {
+  addBackEntry,
+  type RemoveBackEntry,
+  skipLeftoverEntries,
+  warnBeforeUnload,
+} from '@/lib/add-recipe/back-entry';
 import type { AddRecipeState } from '@/lib/add-recipe/close-action';
 import {
   type AddRecipeDialogState,
@@ -59,6 +64,8 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
     dispatch({ type: 'leave', to: 'close', request: 'explicit' });
     return asks;
   });
+  // Before the effect below, so it never takes a new entry for a leftover.
+  useEffect(() => skipLeftoverEntries(), []);
   const removeBackEntry = useRef<RemoveBackEntry>(null);
   useEffect(() => {
     if (!visible) return undefined;
@@ -131,7 +138,8 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
   return (
     <AppDialog
       visible={visible}
-      onShow={() => setShown(true)}
+      // Not when it comes after the timer closed the dialog: the next opening starts from false.
+      onShow={() => setShown(visible)}
       placement="bottom"
       title={asking ? question.title : titleOf(state)}
       role={asking ? 'alertdialog' : 'dialog'}

@@ -1,4 +1,4 @@
-import { addBackEntry, warnBeforeUnload } from '../back-entry.web';
+import { addBackEntry, skipLeftoverEntries, warnBeforeUnload } from '../back-entry.web';
 
 /** A browser with one page in the tab before this one. Going back is asynchronous, as in browsers. */
 function fakeWindow() {
@@ -29,6 +29,10 @@ function fakeWindow() {
       dispatchEvent: target.dispatchEvent.bind(target),
     },
     position: () => index,
+    goForward() {
+      index += 1;
+      target.dispatchEvent(new Event('popstate'));
+    },
   };
 }
 
@@ -56,7 +60,7 @@ describe('addBackEntry', () => {
     addBackEntry(() => false);
     await settle();
     expect(browser.position()).toBe(2);
-    expect(browser.window.history.state).toEqual({ id: 'list' });
+    expect(browser.window.history.state).toMatchObject({ id: 'list' });
   });
 
   it('is gone before the next page is opened', async () => {
@@ -108,6 +112,28 @@ describe('addBackEntry', () => {
     await addBackEntry(() => false)();
     await settle();
     expect(browser.position()).toBe(1);
+  });
+});
+
+describe('skipLeftoverEntries', () => {
+  it('steps over the entry of a closed dialog, reached with the forward button', async () => {
+    const stop = skipLeftoverEntries();
+    addBackEntry(() => false);
+    await settle();
+    await pressBack();
+    browser.goForward();
+    await settle();
+    expect(browser.position()).toBe(1);
+    stop();
+  });
+
+  it('leaves an open dialog alone when Back asks', async () => {
+    const stop = skipLeftoverEntries();
+    addBackEntry(() => true);
+    await settle();
+    await pressBack();
+    expect(browser.position()).toBe(2);
+    stop();
   });
 });
 

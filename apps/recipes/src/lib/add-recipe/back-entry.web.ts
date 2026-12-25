@@ -6,9 +6,26 @@ const GO_BACK_TIMEOUT_MS = 1000;
 /** The removal in progress. The next entry waits for it: going back is asynchronous. */
 let removal: Promise<void> = Promise.resolve();
 
-/** Same address and state as the page, so for the router both entries are the same screen. */
+/** Same address and router state as the page, so for the router both entries are the same screen. */
 function pushCopy() {
-  window.history.pushState(window.history.state, '', window.location.href);
+  window.history.pushState({ ...window.history.state, isDialog: true }, '', window.location.href);
+}
+
+function isOnCopy(): boolean {
+  return typeof window !== 'undefined' && window.history?.state?.isDialog === true;
+}
+
+/** Read when the file loads, because the router soon writes its own state over it. */
+const reloadedOnCopy = isOnCopy();
+
+/** Web: leaves an entry whose dialog is gone, after a reload or with the forward button. */
+export function skipLeftoverEntries(): () => void {
+  const skip = () => {
+    if (isOnCopy()) window.history.back();
+  };
+  if (reloadedOnCopy) window.history.back();
+  window.addEventListener('popstate', skip);
+  return () => window.removeEventListener('popstate', skip);
 }
 
 function goBack(): Promise<void> {
@@ -58,7 +75,10 @@ export function addBackEntry(onBack: () => boolean): RemoveBackEntry {
 
 /** Web: the browser asks before it reloads, closes or leaves the page. Returns how to stop it. */
 export function warnBeforeUnload(): () => void {
-  const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+  const ask = (event: BeforeUnloadEvent) => {
+    event.preventDefault();
+    event.returnValue = true; // Chrome and Edge before version 119 need it.
+  };
   window.addEventListener('beforeunload', ask);
   return () => window.removeEventListener('beforeunload', ask);
 }
