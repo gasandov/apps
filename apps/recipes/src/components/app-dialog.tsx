@@ -122,12 +122,13 @@ export function AppDialog({
       onRequestClose={onRequestClose}
     >
       <OverlayContext value={topOverlay}>
-        <DialogBackdrop onPress={onBackdropPress} />
+        <DialogBackdrop onPress={visible ? onBackdropPress : undefined} />
         <KeyboardAvoidingView className="flex-1" behavior="padding" pointerEvents="box-none">
           <View className={`flex-1 ${styles.safeArea}`} pointerEvents="box-none">
             <View
               className={`flex-1 items-center ${styles.position} ${frameClassName ?? styles.frame}`}
-              pointerEvents="box-none"
+              // The card is still there while it fades out; a late tap must not press its buttons.
+              pointerEvents={visible ? 'box-none' : 'none'}
             >
               <VStack
                 space="md"
