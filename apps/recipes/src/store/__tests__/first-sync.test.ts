@@ -1,6 +1,7 @@
 import { SYNC_PING } from '@apps/shared';
 
 import { createAppStore } from '../create-store';
+import { checkDeletions } from '../deletion-rule';
 import { finishFirstDownload, readServerHashes } from '../first-sync';
 import {
   addRecipe,
@@ -248,6 +249,37 @@ describe('a sample brought back and deleted at the same time', () => {
     for (const device of [old, fresh]) {
       expect(getRecipe(device.store, PASTA)).toMatchObject({ title: 'Mi pasta' });
       expect(getRecipe(device.store, PASTA)?.steps).toEqual(pastaInput().steps);
+    }
+  });
+
+  it.each([
+    ['at once', false],
+    ['after the relay was copied here and the rule ran', true],
+  ])('keeps an edit that a third device has not sent, if it comes back %s', async (_, isLate) => {
+    const { old, server } = await spaceWithSamples();
+    const [third, fresh] = [withSamples(), withSamples()];
+    await firstSync(server, third);
+    deleteRecipe(fresh.store, PASTA);
+    third.store.setCell('recipes', PASTA, 'notes', 'Nota sin enviar');
+    // Newer than the note, so what the rule deletes on top of it is newer too.
+    old.store.setCell('recipes', PASTA, 'title', 'Mi pasta');
+    sync(server, old);
+    if (isLate) {
+      fresh.relay = createFirstRelay();
+      fresh.relay.merge(server);
+      copyFromRelay(fresh.relay, fresh.store);
+      finishDeletions(fresh.store);
+      expect(fresh.store.hasRow('recipes', PASTA)).toBe(false);
+    }
+    await firstSync(server, fresh);
+    [third, old, fresh, third, old, fresh].forEach((device) => sync(server, device));
+    for (const device of [old, third, fresh]) {
+      expect(getRecipe(device.store, PASTA)).toMatchObject({
+        title: 'Mi pasta',
+        notes: 'Nota sin enviar',
+      });
+      expect(checkDeletions(device.store).changes).toEqual({});
+      expect(seenOn(device)).toEqual(seenOn(old));
     }
   });
 

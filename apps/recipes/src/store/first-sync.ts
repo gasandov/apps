@@ -60,9 +60,10 @@ function samplesDeletedHere(store: AppStore, relay: Relay): ReadonlySet<string> 
 }
 
 /**
- * The relay's version of those recipes, for every cell that is deleted here. A
- * row gets one new time, just after the last deletion in it: not now, so that a
- * change that another device made later, and hasn't sent yet, still wins.
+ * The relay's version of those recipes, for every cell that is deleted here. Each
+ * cell gets a new time just after its own deletion: not now, nor the last one in
+ * the row, so that a change that another device made later, and hasn't sent yet,
+ * still wins.
  *
  * No cell stays deleted, or the rule would take the row for deleted, and TinyBase
  * could not load it. What the relay doesn't have, such as the photo, gets its
@@ -93,18 +94,13 @@ async function undoDeletions(
       const deleted = mapIds(cells, ([value, time]) =>
         value === undefined && time ? time : undefined,
       );
-      const lastDeletion = Object.values(deleted).reduce(
-        (last, time) => (time > last ? time : last),
-        '',
-      );
-      const returnedAt = timeJustAfter(lastDeletion);
       return mapIds(deleted, (deletedAt, cellId): Cells[string] | undefined => {
         const [value, time = ''] = theirs[tableId]?.[rowId]?.[cellId] ?? [];
         if (value !== undefined) {
-          return [value, time > deletedAt ? time : returnedAt];
+          return [value, time > deletedAt ? time : timeJustAfter(deletedAt)];
         }
         const byDefault = defaults[tableId]?.[rowId]?.[cellId];
-        return byDefault === undefined ? undefined : [byDefault, returnedAt];
+        return byDefault === undefined ? undefined : [byDefault, timeJustAfter(deletedAt)];
       });
     }),
   );
