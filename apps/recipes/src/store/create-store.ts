@@ -106,6 +106,8 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
     },
     {
       sampleRecipesAdded: { type: 'boolean', default: false },
+      // The notice about where recipes are stored was read on this device; it never shows again.
+      storageNoticeDismissed: { type: 'boolean', default: false },
       // Optional meals of the weekly menu, turned on in Ajustes; comida is always on.
       showBreakfast: { type: 'boolean', default: false },
       showDinner: { type: 'boolean', default: false },
