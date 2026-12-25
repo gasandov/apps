@@ -9,5 +9,9 @@ overrides:
   # css-select 5 needs vulnerable css-what 6 and domutils 3. Remove when
   # react-native-svg asks for css-select 7 or newer.
   'react-native-svg>css-select@<7': '^7.0.0'
-  # Tests only. Remove when jest-environment-jsdom uses jsdom 27 or newer.
+  # Tests only. Remove when the jsdom that jest uses asks for parse5 8.1.1 or newer.
   'parse5@>=7.0.0 <8.1.1': '^8.1.1'
+  # Tests and Expo tools only. Remove when jest, test-exclude and @expo/fingerprint
+  # ask for glob 14.0.6 and minimatch 11.0.8 or newer.
+  'glob@>=9.0.0 <14.0.6': '^14.0.6'
+  'minimatch@>=7.0.0 <11.0.8': '^11.0.8'
