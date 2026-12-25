@@ -395,6 +395,55 @@ describe('sync room on the real TinyBase server', () => {
     expect(honest.code).toBeUndefined();
   });
 
+  it.each(['[ "q",0,', '["\\u0071",0,', '["q",0.0,', '[null,0,'])(
+    'refuses a message that starts with %s, which TinyBase would understand',
+    async (start) => {
+      const { connect } = await setup();
+      const device = await connect('b');
+      device.send(`S\n${start}[1,1]]`);
+      await settle();
+      expect(device.code).toBe(CLOSE.invalid);
+    },
+  );
+
+  it.each([
+    ['30.5 seconds later', REPLY_MS + 500],
+    ['never', Infinity],
+  ])('closes a connection that answers %s, so that it tries again', async (_when, delay) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const { connect, sync } = await setup();
+    const store = createMergeableStore();
+    const joining = sync('a', store);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const honest = await joining;
+    const late = await connect('b');
+    late.addEventListener('message', ({ data = '' }) => {
+      const [, id] = /^S\n\["([^"]+)",4,/.exec(data) ?? [];
+      if (id && delay < Infinity) {
+        const tables = [{ t: [{ r: [{ c: ['x', 'Nzzzzzzzzzzzzzzz'] }] }] }];
+        setTimeout(() => late.send(`S\n${JSON.stringify([id, 0, [tables, {}]])}`), delay);
+      }
+    });
+    late.send('\n["q",2,[1,0]]');
+    await vi.advanceTimersByTimeAsync(REPLY_MS - 1_000);
+    expect(late.code).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(late.code).toBe(CLOSE.unchecked);
+    expect(store.getTables()).toEqual({});
+    expect(honest.code).toBeUndefined();
+  });
+
+  it('leaves a sleeping device alone that does not answer when the room wakes up', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const { connect, start } = await setup();
+    const asleep = await connect('a');
+    await start();
+    await vi.advanceTimersByTimeAsync(REPLY_MS + 1_000);
+    (await connect('b')).send('\n["q",1,""]');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asleep.code).toBeUndefined();
+  });
+
   describe('when a device leaves pulls unfinished', () => {
     beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }));
     const TEXT = 'x'.repeat(100_000);
@@ -438,6 +487,24 @@ describe('sync room on the real TinyBase server', () => {
       expect(await pullFrom(greedy, 3)).toEqual(['4', '5', '6']);
       expect(greedy.code).toBe(CLOSE.message_too_large);
       expect(honest.code).toBeUndefined();
+    });
+
+    it('counts tiny cells for more than their text', async () => {
+      const { connect } = await withTable();
+      const cells = Object.fromEntries(Array.from({ length: 90_000 }, (_, i) => [i, [1]]));
+      const codes: (number | undefined)[] = [];
+      for (let i = 0; i < 2; i++) {
+        const device = await connect('b');
+        device.addEventListener('message', ({ data = '' }) => {
+          const [, id] = /^S\n\["([^"]+)",4,/.exec(data) ?? [];
+          const answer = [[{ t: [{ r: [cells] }] }], { t: 1 }];
+          if (id) device.send(`S\n${JSON.stringify([id, 0, answer])}`);
+        });
+        device.send('\n["q",2,[1,1]]');
+        await vi.advanceTimersByTimeAsync(1_000);
+        codes.push(device.code);
+      }
+      expect(codes).toEqual([undefined, CLOSE.unchecked]);
     });
 
     it('still counts what closed connections left, until the room stops waiting', async () => {

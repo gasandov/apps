@@ -16,7 +16,7 @@ import {
   updateAttachment,
 } from './connections';
 import type { Database } from './database';
-import { createReplyWaits, REPLY_MS } from './reply-waits';
+import { createReplyWaits, readStart, REPLY_MS } from './reply-waits';
 import { isReadable, RoomLimitError } from './room-limits';
 import { BUCKETS, createRoomRecords, type RoomRecords } from './room-records';
 import { hasLoadableValues } from './stored-values';
@@ -225,7 +225,10 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
       cutOff(socket, 'message_too_large');
       return;
     }
-    if (typeof message === 'string' && !hasLoadableValues(message)) {
+    if (
+      typeof message === 'string' &&
+      !(readStart(message.slice(message.indexOf('\n') + 1)) && hasLoadableValues(message))
+    ) {
       cutOff(socket, 'invalid');
       return;
     }

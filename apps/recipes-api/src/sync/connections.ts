@@ -28,7 +28,7 @@ export const CLOSE = {
   unchecked: 4005,
   /** One message was too long, or had too many cells. Send the changes in smaller parts. */
   message_too_large: 4006,
-  /** A value that TinyBase could not load again. Its own client never sends one. */
+  /** Something TinyBase's own client never sends, such as a value that it could not load again. */
   invalid: 4007,
 } as const;
 

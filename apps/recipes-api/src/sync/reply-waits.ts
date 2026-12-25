@@ -1,12 +1,14 @@
 import type { RoomSocket } from 'cloudflare:workers';
 import { cutOff, isLive, updateAttachment, waitedOf } from './connections';
-import { MAX_MESSAGE } from './room-limits';
+import { countNested, MAX_MESSAGE } from './room-limits';
 
 /**
  * How long the room waits for a device's answer. TinyBase waits 1 second by default, and a slow
  * phone that takes longer never gets its offline changes in, with no error anywhere.
  */
 export const REPLY_MS = 30_000;
+/** TinyBase's timer may end a moment before ours. */
+const LATE_MS = REPLY_MS - 100;
 
 /**
  * How long a connection may keep the room waiting, added up. The room can't sleep while it waits, and
@@ -19,30 +21,38 @@ export const MAX_WAITED_MS = 6 * REPLY_MS;
 /**
  * Characters of answers that all unfinished pulls of a room may hold together, some 17 MB. A pull is
  * the room getting a device's changes with up to four questions; it keeps every answer until the last
- * one, even if the connection closes meanwhile. One pull may need two of the longest messages.
+ * one, even if the connection closes meanwhile.
  */
 export const MAX_HELD = 2 * MAX_MESSAGE;
+/** Characters that each object or array counts for: tiny cells take far more memory than text. */
+const NESTED_WEIGHT = 30;
 
 /** TinyBase's message types: what the room asks a device, and the device's answer. */
 const ANSWER = 0;
+/** The only question for everyone, so one answer is enough and nobody has to give it. */
+const ASK_EVERYONE = 1;
 const QUESTIONS = new Set([1, 4, 5, 6, 7, 8]);
 
 /**
  * Reads the start of a message, `["pull.question",type,…`, without parsing all of it. Undefined if
- * TinyBase would not make such an ID: a device chooses the first part when it starts a pull.
+ * TinyBase would not write it like that. The room must refuse those from devices: TinyBase would
+ * still understand them, and they would not be counted here.
  */
-function readStart(message: string) {
+export function readStart(message: string) {
   const [, id, pull, type] = /^\["(([-~.\w]{1,64}?)(?:\.[-\w]+)?)",(\d),/.exec(message) ?? [];
   return id && pull ? { id, pull, type: Number(type) } : undefined;
 }
 
 /** A question without an answer yet. */
 interface Wait {
+  readonly type: number;
   readonly since: number;
   readonly sockets: readonly RoomSocket[];
   /** Characters of the answers its pull already has. */
   readonly held: number;
 }
+
+const weigh = (answer: string) => answer.length + NESTED_WEIGHT * countNested(answer);
 
 /** Limits how long devices keep the room waiting, and how much it holds meanwhile. */
 export function createReplyWaits(now: () => number = Date.now) {
@@ -63,6 +73,21 @@ export function createReplyWaits(now: () => number = Date.now) {
     return all > MAX_HELD || waitedOf(socket) >= MAX_WAITED_MS ? 'unchecked' : undefined;
   }
 
+  /**
+   * Cuts off who did not answer in time. TinyBase has dropped their pull without telling anyone, so
+   * otherwise their changes would never arrive. This needs no timer: after a pull fails, TinyBase
+   * asks everyone again, which calls `sending`.
+   */
+  function cutOffLate(): void {
+    for (const [id, { type, since, sockets }] of waits) {
+      if (now() - since < LATE_MS) break;
+      waits.delete(id);
+      if (type !== ASK_EVERYONE) {
+        sockets.filter(isLive).forEach((socket) => cutOff(socket, 'unchecked'));
+      }
+    }
+  }
+
   return {
     /**
      * Called before the room sends something to `sockets`. The whole wait is counted at once and what
@@ -73,29 +98,27 @@ export function createReplyWaits(now: () => number = Date.now) {
       const start = readStart(message);
       if (!start) throw new Error('Unknown kind of ID');
       if (!QUESTIONS.has(start.type)) return;
-      for (const [old, { since }] of waits) {
-        if (now() - since < REPLY_MS) break;
-        waits.delete(old);
-      }
+      cutOffLate();
       const held = answered?.pull === start.pull ? answered.held : 0;
-      for (const socket of sockets) {
+      for (const socket of sockets.filter(isLive)) {
         const reason = refusal(socket, held);
         if (reason) cutOff(socket, reason);
         else addWaited(socket, REPLY_MS);
       }
       const asked = sockets.filter(isLive);
       if (asked.length === 0) throw new Error('Nobody to answer');
-      waits.set(start.id, { since: now(), sockets: asked, held });
+      waits.set(start.id, { type: start.type, since: now(), sockets: asked, held });
     },
 
     /** Called with each message that arrives from `socket`. */
     received(message: string, socket: RoomSocket): void {
       answered = undefined;
+      cutOffLate();
       const start = readStart(message);
       const wait = start?.type === ANSWER ? waits.get(start.id) : undefined;
       if (!start || !wait?.sockets.includes(socket)) return;
       waits.delete(start.id);
-      answered = { pull: start.pull, held: wait.held + message.length };
+      answered = { pull: start.pull, held: wait.held + weigh(message) };
       // One answer is enough, so it also settles the wait for the others that were asked.
       const unused = Math.max(0, REPLY_MS - (now() - wait.since));
       wait.sockets.forEach((asked) => addWaited(asked, -unused));
