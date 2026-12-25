@@ -230,7 +230,8 @@ describe('changes from too far ahead', () => {
     const { a, id } = twoDevices();
     const realTime = now();
     setTime(realTime + 10 * MINUTE);
-    const early = now() + 1;
+    // The store looks at this clock, which moves each time, once before it writes.
+    const early = now() + 2;
     a.store.setCell('recipes', id, 'title', 'Del futuro');
     addRecipe(a.store, pastaInput(), deps);
     a.store.setValue('showDinner', true);

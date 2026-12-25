@@ -359,13 +359,13 @@ describe('wrong clocks', () => {
     expect(contentHash(onTime)).toBe(contentHash(editor));
   });
 
-  it('leave nothing half deleted when TinyBase refuses a deletion', async () => {
+  it('leave nothing half deleted when a recipe from the future is deleted', async () => {
     const ahead = newStore(() => now() + DAY);
     const id = addRecipe(ahead, pastaInput(), testDeps());
     const store = await reopened(ahead);
-    expect(() => deleteRecipe(store, id)).toThrow('tinybase:13');
+    expect(deleteRecipe(store, id)).toBe(true);
     expect(checkDeletions(store).changes).toEqual({});
-    expect(store.getTables()).toEqual(ahead.getTables());
+    expect(store.getTables()).toEqual({});
   });
 });
 
