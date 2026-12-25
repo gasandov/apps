@@ -61,11 +61,22 @@ export class ChefApiError extends Error {
 export type ChefClientDeps = Readonly<{
   baseUrl: string;
   getDeviceId: () => string;
-  /** A fresh single-use Turnstile token (the bot check). */
-  getTurnstileToken: () => Promise<string>;
+  /** A fresh single-use Turnstile token (the bot check); the signal cancels the check. */
+  getTurnstileToken: (signal?: AbortSignal) => Promise<string>;
   fetcher?: typeof fetch;
 }>;
 
+/**
+ * What a POST may add. The signal cancels it only until it is sent: after that the use is spent,
+ * so the caller decides what to do with the answer.
+ */
+type PostOptions = Readonly<{
+  headers?: Readonly<Record<string, string>>;
+  onFailure?: (res: Response) => Promise<void>;
+  signal?: AbortSignal;
+}>;
+
+/** The `signal` of an import cancels it until it is sent, so leaving in time costs no import. */
 export type ChefClient = Readonly<{
   chat: (messages: readonly ChefMessage[]) => Promise<ChatReply>;
   menu: (request: MenuRequest) => Promise<MenuReply>;
@@ -73,13 +84,24 @@ export type ChefClient = Readonly<{
   /** Asks about one saved recipe; the API answers only from it. */
   recipeChat: (recipe: ChatRecipe, messages: readonly ChefMessage[]) => Promise<ChatReply>;
   /** Turns pasted post text into a recipe draft. */
-  importText: (url: string, text: string) => Promise<ImportResult>;
+  importText: (url: string, text: string, signal?: AbortSignal) => Promise<ImportResult>;
   /** Finds the recipe of a public Facebook post from its link alone (caption, audio, comments). */
-  importLink: (url: string) => Promise<ImportResult>;
+  importLink: (url: string, signal?: AbortSignal) => Promise<ImportResult>;
   /** Turns a screenshot of a post into a recipe draft. */
-  importImage: (url: string, image: Blob, name: string) => Promise<ImportResult>;
+  importImage: (
+    url: string,
+    image: Blob,
+    name: string,
+    signal?: AbortSignal,
+  ) => Promise<ImportResult>;
   /** Turns a saved video (and its optional caption) into a recipe draft. */
-  importVideo: (url: string, video: Blob, name: string, caption: string) => Promise<ImportResult>;
+  importVideo: (
+    url: string,
+    video: Blob,
+    name: string,
+    caption: string,
+    signal?: AbortSignal,
+  ) => Promise<ImportResult>;
   /** Turns a dictation recording into text only (Whisper). Does not use up an import; the draft step does. */
   transcribeAudio: (audio: Blob, name: string) => Promise<string>;
   usage: () => Promise<Usage>;
@@ -139,27 +161,27 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
   }
 
   /** A POST that counts against the daily limit, so it carries the bot-check token. */
-  async function post(
-    path: string,
-    body: unknown,
-    onFailure?: (res: Response) => Promise<void>,
-  ): Promise<Response> {
-    return postBody(path, JSON.stringify(body), { 'Content-Type': 'application/json' }, onFailure);
+  async function post(path: string, body: unknown, options?: PostOptions): Promise<Response> {
+    return postBody(path, JSON.stringify(body), {
+      ...options,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 
   /** Same as `post`, with a ready body; a FormData body sets its own multipart Content-Type. */
   async function postBody(
     path: string,
     body: string | FormData,
-    headers: Readonly<Record<string, string>> = {},
-    onFailure?: (res: Response) => Promise<void>,
+    { headers, onFailure, signal }: PostOptions = {},
   ): Promise<Response> {
     let token: string;
     try {
-      token = await getTurnstileToken();
+      token = await getTurnstileToken(signal);
     } catch {
       throw new ChefApiError('bot_check');
     }
+    // Cancelled just as the check passed. No message for this: the user has left.
+    if (signal?.aborted) throw new Error('Request cancelled');
     return send(
       path,
       {
@@ -206,24 +228,24 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
     },
-    async importText(url, text) {
-      return readImport(await post('/import/text', { url, text }));
+    async importText(url, text, signal) {
+      return readImport(await post('/import/text', { url, text }, { signal }));
     },
-    async importLink(url) {
-      return readImport(await post('/import/link', { url }, throwLinkError));
+    async importLink(url, signal) {
+      return readImport(await post('/import/link', { url }, { onFailure: throwLinkError, signal }));
     },
-    async importImage(url, image, name) {
+    async importImage(url, image, name, signal) {
       const form = new FormData();
       form.append('url', url);
       form.append('image', image, name);
-      return readImport(await postBody('/import/image', form));
+      return readImport(await postBody('/import/image', form, { signal }));
     },
-    async importVideo(url, video, name, caption) {
+    async importVideo(url, video, name, caption, signal) {
       const form = new FormData();
       form.append('url', url);
       form.append('video', video, name);
       if (caption !== '') form.append('caption', caption);
-      return readImport(await postBody('/import/video', form));
+      return readImport(await postBody('/import/video', form, { signal }));
     },
     async transcribeAudio(audio, name) {
       const form = new FormData();

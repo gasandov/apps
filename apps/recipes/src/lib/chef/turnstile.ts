@@ -28,7 +28,7 @@ export type TurnstileLine = Readonly<{
   /** Called by a host when it mounts; returns the function that removes it. */
   registerHost: (serve: ServeRequest) => () => void;
   /** A fresh single-use token. Rejects when the check fails, times out, is cancelled or its dialog closes. */
-  getToken: () => Promise<string>;
+  getToken: (signal?: AbortSignal) => Promise<string>;
 }>;
 
 export function createTurnstileLine(): TurnstileLine {
@@ -65,6 +65,14 @@ export function createTurnstileLine(): TurnstileLine {
     });
   }
 
+  /** Rejects the checks nobody waits for any more, and goes on with the rest. */
+  function drop(isDropped: (check: Check) => boolean, reason: string): void {
+    const dropped = checks.filter(isDropped);
+    checks = checks.filter((check) => !isDropped(check));
+    update();
+    for (const { reject } of dropped) reject(new Error(reason));
+  }
+
   return {
     registerHost(serve) {
       hosts.push(serve);
@@ -74,21 +82,26 @@ export function createTurnstileLine(): TurnstileLine {
         if (index === -1) return;
         hosts.splice(index, 1);
         if (running?.host === serve) running = undefined;
-        const abandoned = checks.filter(({ asker }) => asker === serve);
-        checks = checks.filter(({ asker }) => asker !== serve);
-        update();
-        for (const { reject } of abandoned) reject(new Error('Turnstile host closed'));
+        drop(({ asker }) => asker === serve, 'Turnstile host closed');
       };
     },
-    getToken() {
+    getToken(signal) {
       return new Promise((resolve, reject) => {
         const asker = hosts.at(-1);
         if (!asker) {
           reject(new Error('No Turnstile host is mounted'));
           return;
         }
-        checks = [...checks, { asker, resolve, reject }];
+        if (signal?.aborted) {
+          reject(new Error('Turnstile cancelled'));
+          return;
+        }
+        const added: Check = { asker, resolve, reject };
+        checks = [...checks, added];
         update();
+        signal?.addEventListener('abort', () =>
+          drop((check) => check === added, 'Turnstile cancelled'),
+        );
       });
     },
   };

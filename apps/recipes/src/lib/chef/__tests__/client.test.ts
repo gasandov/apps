@@ -222,6 +222,24 @@ describe('import', () => {
     expect(await kindOf(client.importLink('https://x.test/p'))).toBe('unavailable');
   });
 
+  it('does not send an import cancelled during the bot check', async () => {
+    const controller = new AbortController();
+    const { client, calls } = buildClient(
+      () => Response.json(none),
+      async () => {
+        controller.abort(); // The user leaves just as the check passes.
+        return 'token-1';
+      },
+    );
+    const { signal } = controller;
+    const image = new Blob(['x'], { type: 'image/png' });
+    await expect(client.importLink('https://x.test/p', signal)).rejects.toThrow('cancelled');
+    await expect(client.importText('', 'receta', signal)).rejects.toThrow('cancelled');
+    await expect(client.importImage('', image, 'a.png', signal)).rejects.toThrow('cancelled');
+    await expect(client.importVideo('', image, 'a.mp4', '', signal)).rejects.toThrow('cancelled');
+    expect(calls).toHaveLength(0);
+  });
+
   it('uploads a screenshot as multipart with the device and bot-check headers', async () => {
     const { client, calls } = buildClient(() => Response.json(none));
     await client.importImage('https://x.test/p', new Blob(['x'], { type: 'image/png' }), 'a.png');

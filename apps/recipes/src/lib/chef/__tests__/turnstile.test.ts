@@ -130,4 +130,23 @@ describe('createTurnstileLine', () => {
     request.resolve('one');
     await expect(token).resolves.toBe('one');
   });
+
+  it('cancels a check nobody waits for, running or in line, and goes on with the rest', async () => {
+    const line = createTurnstileLine();
+    const root = mountHost(line);
+    const [leaving, alsoLeaving] = [new AbortController(), new AbortController()];
+    const running = line.getToken(leaving.signal);
+    const waiting = line.getToken(alsoLeaving.signal);
+    const last = line.getToken();
+
+    alsoLeaving.abort();
+    await expect(waiting).rejects.toThrow('cancelled');
+    leaving.abort();
+    await expect(running).rejects.toThrow('cancelled');
+    root.request().resolve('last');
+    await expect(last).resolves.toBe('last');
+
+    await expect(line.getToken(leaving.signal)).rejects.toThrow('cancelled');
+    expect(root.current()).toBeUndefined();
+  });
 });
