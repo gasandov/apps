@@ -1,4 +1,4 @@
-import { MAX_MESSAGE_LENGTH, MAX_MESSAGES, messagesForApi } from '../chat-history';
+import { isUnanswered, MAX_MESSAGE_LENGTH, MAX_MESSAGES, messagesForApi } from '../chat-history';
 import type { ChefMessage } from '../types';
 
 describe('messagesForApi', () => {
@@ -27,5 +27,16 @@ describe('messagesForApi', () => {
       { role: 'assistant', content: 'a'.repeat(MAX_MESSAGE_LENGTH + 50) },
     ]);
     expect(sent[0].content).toHaveLength(MAX_MESSAGE_LENGTH);
+  });
+});
+
+describe('isUnanswered', () => {
+  it('is true only when the last message is a question', () => {
+    const question: ChefMessage = { role: 'user', content: 'Hola' };
+    const answer: ChefMessage = { role: 'assistant', content: 'Hola' };
+    expect(isUnanswered([])).toBe(false);
+    expect(isUnanswered([question])).toBe(true);
+    expect(isUnanswered([question, answer])).toBe(false);
+    expect(isUnanswered([question, answer, question])).toBe(true);
   });
 });

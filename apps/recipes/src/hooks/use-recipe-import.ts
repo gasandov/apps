@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError, LinkImportError, type LinkImportErrorKind } from '@/lib/chef/client';
@@ -45,26 +45,35 @@ class FileRejected extends Error {
   }
 }
 
-async function send(request: ImportRequest, url: string) {
-  if (request.kind === 'link') return chefClient.importLink(url);
-  if (request.kind === 'text') return chefClient.importText(url, request.text);
+async function send(request: ImportRequest, url: string, signal: AbortSignal) {
+  if (request.kind === 'link') return chefClient.importLink(url, signal);
+  if (request.kind === 'text') return chefClient.importText(url, request.text, signal);
   const { file } = request;
   const blob = await loadFile(file);
   const problem = fileProblem(request.kind, file.mimeType, blob.size);
   if (problem) throw new FileRejected(problem);
   return request.kind === 'image'
-    ? chefClient.importImage(url, blob, file.name)
-    : chefClient.importVideo(url, blob, file.name, request.caption.trim());
+    ? chefClient.importImage(url, blob, file.name, signal)
+    : chefClient.importVideo(url, blob, file.name, request.caption.trim(), signal);
 }
 
 /** Runs one import (link, text, screenshot or video). One of the guest's daily imports per call. */
 export function useRecipeImport(): RecipeImport {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ImportError | null>(null);
+  // Aborted when the user leaves: an import not sent yet is cancelled, a late result is dropped.
+  const visit = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    visit.current = controller;
+    return () => controller.abort();
+  }, []);
 
   const start = useCallback(
     (request: ImportRequest, onDraft: () => void) => {
-      if (pending) return;
+      const signal = visit.current?.signal;
+      if (pending || !signal) return;
       // The link is optional: blank means "no link", anything else must be a real http(s) link.
       // The link-only path has nothing else to read, so there the link is required.
       const blank = request.url.trim() === '';
@@ -75,9 +84,11 @@ export function useRecipeImport(): RecipeImport {
       }
       setPending(true);
       setError(null);
-      send(request, url)
+      send(request, url, signal)
         .then(
           (result) => {
+            // The user left: a late draft must not pull them into "Nueva receta".
+            if (signal.aborted) return;
             if (result.status === 'none') {
               setError('nothing_found');
               return;
@@ -90,6 +101,7 @@ export function useRecipeImport(): RecipeImport {
             onDraft();
           },
           (failure: unknown) => {
+            if (signal.aborted) return;
             if (failure instanceof FileRejected) setError(failure.problem);
             else if (failure instanceof LinkImportError) setError(failure.kind);
             else setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');

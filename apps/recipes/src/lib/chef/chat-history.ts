@@ -14,3 +14,8 @@ export function messagesForApi(history: readonly ChefMessage[]): ChefMessage[] {
     .slice(-MAX_MESSAGES)
     .map(({ role, content }) => ({ role, content: content.slice(0, MAX_MESSAGE_LENGTH) }));
 }
+
+/** True when the last message is a question CHEF has not answered. */
+export function isUnanswered(history: readonly ChefMessage[]): boolean {
+  return history.at(-1)?.role === 'user';
+}

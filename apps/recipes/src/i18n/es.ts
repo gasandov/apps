@@ -494,6 +494,7 @@ export const es = {
       you: 'Tú',
       chef: 'CHEF',
       retry: 'Reintentar',
+      unanswered: 'CHEF no respondió esta pregunta.',
     },
     recipeChat: {
       open: 'Pregúntale a CHEF',
