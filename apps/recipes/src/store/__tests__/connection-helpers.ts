@@ -45,6 +45,17 @@ export type Connection = Readonly<{
   close: () => Promise<void>;
 }>;
 
+type ConnectionOptions = Readonly<{
+  limit?: number;
+  /** After how many messages from the server it closes. */
+  loseAfter?: number;
+  /**
+   * How long an answer may take (seconds). Long enough for a slow computer; a test
+   * whose connection closes with questions still open needs less.
+   */
+  answerLimit?: number;
+}>;
+
 const open = new Set<Connection>();
 
 /** Call it after each test. */
@@ -62,10 +73,9 @@ export async function connect(
   {
     limit = SYNC_MESSAGE_LIMITS.characters,
     loseAfter = Infinity,
-  }: Readonly<{ limit?: number; loseAfter?: number }> = {},
+    answerLimit = 20,
+  }: ConnectionOptions = {},
 ): Promise<Connection> {
-  // Long enough for a slow computer, unless the test is about answers that never come.
-  const answerLimit = limit < SYNC_MESSAGE_LIMITS.characters || loseAfter < Infinity ? 0.3 : 20;
   let isOpen = true;
   let received = 0;
   let onTheWay = 0;

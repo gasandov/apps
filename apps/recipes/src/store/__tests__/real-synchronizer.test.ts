@@ -98,7 +98,7 @@ it('uploads in parts, goes on after the room refuses one, and another device get
   // As many again, now with parts that are too large at first.
   await mergeContent(store, exportContent(storeWithRecipes(40)).text);
   relay = createRelay();
-  connection = await connect(server, relay, { limit });
+  connection = await connect(server, relay, { limit, answerLimit: 0.3 });
   await connection.catchUp();
   expect(await uploadInParts(store, relay, connection, 40_000)).toBe(false);
   await connection.close();
@@ -189,7 +189,7 @@ it('lets nothing out if the first download is cut short, and then restores the s
 
   // TinyBase doesn't fail: starting to sync ends as usual.
   let relay = createFirstRelay();
-  const lost = await connect(server, relay, { loseAfter: 3 });
+  const lost = await connect(server, relay, { loseAfter: 3, answerLimit: 0.3 });
   expect(lost.serverHashes()).toBeDefined();
   expect(await finishFirstDownload(fresh, relay, lost.serverHashes() ?? [0, 0])).toBe(false);
   expect(() => copyPartToRelay(fresh, relay)).toThrow();
