@@ -47,19 +47,21 @@ describe('sync room in the real runtime', () => {
     ({ url } = await server.listen());
     await worker.applyD1Migrations('DB');
     const { DB } = await worker.getEnv();
-    await DB.prepare("INSERT INTO sync_spaces (id, created_at) VALUES ('space', 0)").run();
+    await DB.prepare(
+      "INSERT INTO sync_spaces (id, created_at) VALUES ('space', 0), ('large', 0)",
+    ).run();
   }, 60_000);
   afterAll(() => server.close());
 
-  /** Adds a device to the space and returns its token. */
-  async function addDevice(id: string): Promise<string> {
+  /** Adds a device to a space and returns its token. */
+  async function addDevice(id: string, space = ROOM.name): Promise<string> {
     const token = newToken();
     const { DB } = await worker.getEnv();
     await DB.prepare(
       `INSERT INTO sync_devices (id, space_id, device_id, token_hash, created_at)
-       VALUES (?, 'space', ?, ?, 0)`,
+       VALUES (?, ?, ?, ?, 0)`,
     )
-      .bind(id, id, await hashSecret(token))
+      .bind(id, space, id, await hashSecret(token))
       .run();
     return token;
   }
@@ -93,7 +95,7 @@ describe('sync room in the real runtime', () => {
     }
     const synchronizer = await createWsSynchronizer(store, socket, REPLY_MS / 1000);
     await synchronizer.startSync();
-    return connection;
+    return { ...connection, synchronizer };
   }
 
   async function ping({ socket, seen }: Awaited<ReturnType<typeof open>>): Promise<void> {
@@ -113,6 +115,39 @@ describe('sync room in the real runtime', () => {
     expect(seen.code).toBeUndefined();
     socket.close();
     fast.socket.close();
+  }, 20_000);
+
+  it('takes the first upload of a slow device in parts, while another device stays silent', async () => {
+    const [slow, other] = [createMergeableStore(), createMergeableStore()];
+    // About 800,000 characters, the size the app uses.
+    const addPart = (part: number) =>
+      slow.transaction(() => {
+        for (let i = 0; i < 8; i++) slow.setCell('recipes', `p${part}-${i}`, 'c', 'x'.repeat(1e5));
+      });
+    const fast = await sync(await addDevice('receives', 'large'), other);
+    const silent = await open(await addDevice('silent', 'large'));
+    await vi.waitFor(() => expect(silent.seen.messages).not.toHaveLength(0));
+    for (let i = 1; i <= 5; i++) silent.socket.send(`\n["q",2,[${i},0]]`);
+    // The room asks for the first part, as it was there before connecting. The rest is sent to it.
+    addPart(1);
+    const { socket, seen, synchronizer } = await sync(
+      await addDevice('uploads', 'large'),
+      slow,
+      1_300,
+    );
+    for (let part = 2; part <= 6; part++) {
+      // Like the app: TinyBase doesn't send what changes while it is loading.
+      await vi.waitFor(() => expect(synchronizer.getStatus()).toBe(0), 15_000);
+      addPart(part);
+    }
+    await vi.waitFor(() => expect(other.getContent()).toEqual(slow.getContent()), 15_000);
+    expect(other.getRowIds('recipes')).toHaveLength(48);
+    expect([seen.code, fast.seen.code, silent.seen.code]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    [socket, fast.socket, silent.socket].forEach((open) => open.close());
   }, 20_000);
 
   it('answers pings while it sleeps, and still syncs after them', async () => {

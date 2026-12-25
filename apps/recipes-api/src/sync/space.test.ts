@@ -7,7 +7,7 @@ import {
 } from 'tinybase/synchronizers/synchronizer-ws-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE, MAX_CONNECTIONS, SYNC_DEVICE_HEADER } from './connections';
-import { MAX_WAITED_MS, REPLY_MS } from './reply-waits';
+import { MAX_HELD, MAX_WAITED_MS, REPLY_MS } from './reply-waits';
 import { MAX_RECORD } from './room-limits';
 import { SyncSpace } from './space';
 import { MARK } from './stored-values';
@@ -120,8 +120,10 @@ describe('sync room on the real TinyBase server', () => {
     const pinged = new Map<RoomSocket, Date>();
     let listSockets: RoomContext['getWebSockets'];
 
+    const sockets: { socket: RoomSocket; tags: string[] }[] = [];
+
+    /** Starts the room, or wakes it up: connections stay open. */
     async function start(): Promise<void> {
-      const sockets: { socket: RoomSocket; tags: string[] }[] = [];
       let alarm: number | null = null;
       let ready: Promise<unknown> = Promise.resolve();
       const ctx = {
@@ -152,8 +154,7 @@ describe('sync room on the real TinyBase server', () => {
     await start();
 
     async function connect(device: string): Promise<TestClient> {
-      const current = room;
-      const response = await current.fetch(
+      const response = await room.fetch(
         new Request('https://sync/space', {
           headers: {
             Upgrade: 'websocket',
@@ -166,7 +167,7 @@ describe('sync room on the real TinyBase server', () => {
       if (!(client instanceof TestClient)) throw new Error(`Refused with ${response.status}`);
       const [server] = listSockets(`key ${keys}`);
       client.deliver = (message) => {
-        if (server) void current.webSocketMessage(server, message);
+        if (server) void room.webSocketMessage(server, message);
       };
       return client;
     }
@@ -370,6 +371,91 @@ describe('sync room on the real TinyBase server', () => {
     await settle();
     expect(other.getContent()).toEqual(store.getContent());
     expect(honest.code).toBeUndefined();
+  });
+
+  it('does not charge a sleeping device for the answers another one never gives', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const { connect, start, sync } = await setup();
+    const store = createMergeableStore();
+    const joining = sync('a', store);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const honest = await joining;
+    let asked = 0;
+    honest.addEventListener('message', ({ data }) => {
+      if (/^S?\n\["[^"]+",1,/.test(data ?? '')) asked++;
+    });
+    await start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    for (let round = 0; round < 3; round++) {
+      const silent = await connect('b');
+      for (let i = 1; i <= MAX_WAITED_MS / REPLY_MS; i++) silent.send(`\n["q",2,[${i},0]]`);
+      await vi.advanceTimersByTimeAsync(REPLY_MS + 1_000);
+    }
+    expect(asked).toBe(1);
+    expect(honest.code).toBeUndefined();
+  });
+
+  describe('when a device leaves pulls unfinished', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }));
+    const TEXT = 'x'.repeat(100_000);
+    const PER_ANSWER = MAX_HELD * 0.375;
+
+    /** Starts a pull and gives long answers to its first `answers` questions, then none. */
+    async function pullFrom(client: TestClient, answers: number): Promise<string[]> {
+      const questions: string[] = [];
+      client.addEventListener('message', ({ data = '' }) => {
+        const [, id, type] = /^S\n\["([^"]+)",([4-7]),/.exec(data) ?? [];
+        if (!id || !type || questions.push(type) > answers) return;
+        const rows = Array.from({ length: PER_ANSWER / TEXT.length }, (_, i) => [
+          `r${type}-${i}`,
+          [{ c: [TEXT, 'Nzzzzzzzzzzzzzzz'] }],
+        ]);
+        const tables = [{ t: [Object.fromEntries(rows)] }];
+        // The hashes of what differs make the room ask the next, more detailed question.
+        const differs = { 4: { t: 1 }, 5: { t: { mine: 1 } } }[type];
+        client.send(`S\n${JSON.stringify([id, 0, differs ? [tables, differs] : tables])}`);
+      });
+      client.send('\n["q",2,[1,1]]');
+      await vi.advanceTimersByTimeAsync(1_000);
+      return questions;
+    }
+
+    /** A room that has something in the table the device answers about, so it asks about its rows. */
+    async function withTable() {
+      const made = await setup();
+      const joining = made.sync('a', createMergeableStore().setCell('t', 'mine', 'c', 1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      return { ...made, honest: await joining };
+    }
+
+    it('counts all the answers of a pull', async () => {
+      const { connect, honest } = await withTable();
+      const device = await connect('b');
+      expect(await pullFrom(device, 2)).toEqual(['4', '5', '6']);
+      expect(device.code).toBeUndefined();
+      const greedy = await connect('b');
+      await vi.advanceTimersByTimeAsync(REPLY_MS);
+      expect(await pullFrom(greedy, 3)).toEqual(['4', '5', '6']);
+      expect(greedy.code).toBe(CLOSE.message_too_large);
+      expect(honest.code).toBeUndefined();
+    });
+
+    it('still counts what closed connections left, until the room stops waiting', async () => {
+      const { connect, honest } = await withTable();
+      for (let i = 0; i < 2; i++) {
+        const device = await connect('b');
+        expect(await pullFrom(device, 1)).toEqual(['4', '5']);
+        device.close();
+      }
+      const third = await connect('b');
+      expect(await pullFrom(third, 1)).toEqual(['4']);
+      expect(third.code).toBe(CLOSE.unchecked);
+      await vi.advanceTimersByTimeAsync(REPLY_MS);
+      const later = await connect('b');
+      expect(await pullFrom(later, 1)).toEqual(['4', '5']);
+      expect(later.code).toBeUndefined();
+      expect(honest.code).toBeUndefined();
+    });
   });
 
   it('refuses a message with an invalid time, which reaches nobody', async () => {

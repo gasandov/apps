@@ -46,8 +46,8 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
   declare private budget: WriteBudget;
 
   private readonly waits = createReplyWaits();
-  /** The connections that were already open when the room woke up. */
-  private readonly asleep: ReadonlySet<RoomSocket>;
+  /** The connections that were already open when the room woke up, until it asked them. */
+  private asleep: readonly RoomSocket[];
 
   constructor(ctx: RoomContext, env: SpaceEnv) {
     // TinyBase sends each change to every listed socket in one loop, and sending to a closed one
@@ -56,7 +56,7 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     const listAll = ctx.getWebSockets.bind(ctx);
     ctx.getWebSockets = (tag) => listAll(tag).filter(isLive);
     super(ctx, env);
-    this.asleep = new Set(ctx.getWebSockets());
+    this.asleep = ctx.getWebSockets();
     // Answered by the runtime, without waking the room.
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(SYNC_PING.request, SYNC_PING.reply),
@@ -68,15 +68,18 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
   }
 
   /**
-   * TinyBase calls this before it passes on any message, in both directions. Each time the room
-   * starts, it asks everyone (`toClientId` is empty) for changes it may have missed. New connections
-   * don't count for that: they start by saying what they have, and may not be ready to answer yet.
+   * TinyBase calls this before it passes on any message, in both directions. When the room starts, it
+   * asks everyone (`toClientId` is empty) for changes it may have missed. New connections don't count
+   * for that: they start by saying what they have, and may not be ready to answer yet. TinyBase asks
+   * everyone again each time a pull fails, which would charge that failure to the other devices.
    */
   onMessage(fromClientId: string, toClientId: string, message: string): void {
-    if (fromClientId === ROOM_ID) {
-      const sockets = this.ctx.getWebSockets(toClientId || undefined);
-      const asked = toClientId ? sockets : sockets.filter((socket) => this.asleep.has(socket));
+    if (fromClientId === ROOM_ID && toClientId === '') {
+      const asked = this.asleep.filter(isLive);
+      this.asleep = [];
       this.waits.sending(message, asked);
+    } else if (fromClientId === ROOM_ID) {
+      this.waits.sending(message, this.ctx.getWebSockets(toClientId));
     } else if (toClientId === '' || toClientId === ROOM_ID) {
       const [sender] = this.ctx.getWebSockets(fromClientId);
       if (sender) this.waits.received(message, sender);
