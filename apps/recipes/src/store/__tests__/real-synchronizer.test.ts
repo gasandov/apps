@@ -1,7 +1,6 @@
 import { createMergeableStore } from 'tinybase';
 
 import { type AppStore, createAppStore } from '../create-store';
-import { finishFirstDownload } from '../first-sync';
 import { mergeContent, exportContent } from '../mergeable-content';
 import { addRecipe, deleteRecipe, getRecipe, listRecipeIds, updateRecipe } from '../recipes';
 import { createFirstRelay, createRelay, type Relay } from '../relay';
@@ -16,7 +15,7 @@ import {
   waitUntil,
 } from './connection-helpers';
 import { pastaInput, SAMPLE_IDS } from './helpers';
-import { deps, expectEqualContent, finishDeletions } from './sync-helpers';
+import { deps, expectEqualContent, finishDeletions, finishFirstDownload } from './sync-helpers';
 
 /**
  * The copy with TinyBase's own synchronizer, through messages as text, as over

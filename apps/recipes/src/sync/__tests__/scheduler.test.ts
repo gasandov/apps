@@ -299,6 +299,31 @@ describe('an error', () => {
     expect(space.server.getRowIds('recipes')).toHaveLength(2);
   });
 
+  it('is not tried again sooner because of held changes whose time has passed', async () => {
+    const device = await settledDevice();
+    const ahead = createAppStore(undefined, () => Date.now() + 30 * MINUTE);
+    addRecipe(ahead, pastaInput());
+    await mergeContent(device.store, exportContent(ahead).text);
+    await pass(5_000);
+    expect(lastOf(device.progress)?.heldUntil).toBeDefined();
+    device.onStep = (step) => {
+      if (step === 'merge') {
+        throw new Error('Always');
+      }
+    };
+    addRecipe(device.store, pastaInput());
+    space.server.setCell('recipes', 'x', 'title', 'De otro');
+    device.relay.applyMergeableChanges(space.server.getMergeableContent());
+    await pass(120 * MINUTE);
+    device.steps.length = 0;
+    await pass(60 * MINUTE);
+    expect(count(device, 'merge')).toBeLessThanOrEqual(7);
+    device.onStep = () => undefined;
+    addRecipe(device.store, pastaInput());
+    await pass(5_000);
+    expect(space.server.getRowIds('recipes')).toHaveLength(4);
+  });
+
   it('is not in showing the progress', async () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const device = newDevice(fillWith(2));
@@ -420,27 +445,115 @@ describe('the first sync', () => {
     expect(old.store.hasRow('recipes', SAMPLE_IDS[0])).toBe(true);
   });
 
-  it('brings back a sample that arrives while the device saves', async () => {
+  /** A device that deleted a sample, in a space without samples. */
+  async function withoutSample() {
     const old = await settledDevice(fillWith(1));
     const device = newDevice((store) => {
       addSampleRecipes(store);
       deleteRecipe(store, SAMPLE_IDS[0]);
     });
+    return { old, device };
+  }
+
+  /** A third device joins right now with all samples, and the server has them at once. */
+  function addSamplesToSpace() {
+    const third = createAppStore();
+    addSampleRecipes(third);
+    updateRecipe(third, SAMPLE_IDS[0], pastaInput({ title: 'En uso' }));
+    space.server.applyMergeableChanges(third.getMergeableContent());
+  }
+
+  function expectSampleOn(...all: FakeDevice[]) {
+    for (const { store } of all) {
+      expect(getRecipe(store, SAMPLE_IDS[0])?.title).toBe('En uso');
+    }
+    expect(space.server.hasRow('recipes', SAMPLE_IDS[0])).toBe(true);
+    expectEqual(...all);
+  }
+
+  it('brings back a sample that arrives at any step before it is done', async () => {
+    const steps = await (async () => {
+      const { device } = await withoutSample();
+      device.connect();
+      await pass(MINUTE);
+      return device.steps.indexOf('firstSyncDone');
+    })();
+    expect(steps).toBeGreaterThan(4);
+    for (let chosen = 1; chosen <= steps; chosen++) {
+      space = createFakeSpace();
+      const { old, device } = await withoutSample();
+      device.onStep = () => {
+        if (device.steps.length === chosen) {
+          addSamplesToSpace();
+          device.relay.applyMergeableChanges(space.server.getMergeableContent());
+        }
+      };
+      device.connect();
+      await pass(MINUTE);
+      expect(count(device, 'firstSyncDone')).toBe(1);
+      expectSampleOn(old, device);
+    }
+  });
+
+  it('brings back a sample that arrives while it waits for the synchronizer', async () => {
+    const { old, device } = await withoutSample();
     device.onStep = (step) => {
-      if (step === 'saveToDisk' && count(device, 'saveToDisk') === 1) {
-        // From a third device that joins right now.
-        const third = createAppStore();
-        addSampleRecipes(third);
-        space.server.applyMergeableChanges(third.getMergeableContent());
-        device.relay.applyMergeableChanges(space.server.getMergeableContent());
+      if (step === 'merge' && count(device, 'merge') === 1) {
+        addSamplesToSpace();
+        void device.channel?.load();
       }
     };
     device.connect();
     await pass(MINUTE);
     expect(count(device, 'saveToDisk')).toBe(2);
-    expect(old.store.hasRow('recipes', SAMPLE_IDS[0])).toBe(true);
-    expect(device.store.hasRow('recipes', SAMPLE_IDS[0])).toBe(true);
-    expectEqual(old, device);
+    expectSampleOn(old, device);
+  });
+
+  it('sends in the same instant that it is done', async () => {
+    const { device } = await withoutSample();
+    device.onStep = (step) => {
+      if (step === 'firstSyncDone') {
+        void Promise.resolve().then(() => device.steps.push('loaded'));
+      }
+    };
+    device.connect();
+    await pass(MINUTE);
+    const done = device.steps.indexOf('firstSyncDone');
+    expect(device.steps.slice(done, done + 3)).toEqual(['firstSyncDone', 'send', 'loaded']);
+  });
+
+  it('starts again with the same relay if it was stopped while it saved', async () => {
+    const { old, device } = await withoutSample();
+    device.onStep = (step) => {
+      if (step === 'saveToDisk' && count(device, 'saveToDisk') === 1) {
+        device.scheduler?.stop();
+      }
+    };
+    device.connect();
+    await pass(MINUTE);
+    addSamplesToSpace();
+    device.restart();
+    await pass(MINUTE);
+    expect(count(device, 'firstSyncDone')).toBe(1);
+    expectSampleOn(old, device);
+  });
+
+  it.each([false, true])('uploads nothing until it is saved (restarted: %s)', async (restarts) => {
+    const { old, device } = await withoutSample();
+    device.canSave = false;
+    device.connect();
+    await pass(MINUTE);
+    expect(device.steps).not.toContain('firstSyncDone');
+    expect(device.steps).not.toContain('send');
+    expect(String(lastOf(device.progress)?.error)).toContain('could not be saved');
+    addSamplesToSpace();
+    device.canSave = true;
+    if (restarts) {
+      device.restart();
+    }
+    await pass(10 * MINUTE);
+    expect(count(device, 'firstSyncDone')).toBe(1);
+    expectSampleOn(old, device);
   });
 });
 

@@ -4,7 +4,7 @@ import { PART_SIZE } from '@/store/upload-parts';
 import type { SyncChannel } from './channel';
 import { createDelivery, hashOf } from './delivery';
 import { createExchange, type ExchangeAccess } from './exchange';
-import { downloadFirst } from './first-download';
+import { type FirstSyncAccess, runFirstSync } from './first-download';
 import { createWaits, type SetTimer, setRealTimer } from './waits';
 
 /** How long it stays quiet after a change before an exchange starts. */
@@ -32,13 +32,10 @@ export type SyncProgress = Readonly<{
 }>;
 
 export type SchedulerAccess = ExchangeAccess &
+  FirstSyncAccess &
   Readonly<{
     /** The connection of `relay`, already started. */
     channel: SyncChannel;
-    /** `DeviceStorage.save`: true only if everything is really written. */
-    saveToDisk: () => Promise<boolean>;
-    /** The samples are back and saved. From now on, this space is no longer new to the device. */
-    onFirstSyncDone: () => void;
     onProgress: (progress: SyncProgress) => void;
     setTimer?: SetTimer;
   }>;
@@ -83,7 +80,6 @@ export function createSyncScheduler({
   });
 
   let partSize = PART_SIZE;
-  let isFirstSync = needsFirstDownload(relay);
   let isStopped = false;
   let isRunning = false;
   let progress: SyncProgress = {
@@ -116,13 +112,18 @@ export function createSyncScheduler({
     }
   }
 
-  /** How long until the next exchange; undefined if there is no reason for one. */
+  /**
+   * How long until the next exchange; undefined if there is no reason for one.
+   * After an error, held changes wait for the next try, however old they are.
+   */
   function nextDelay(): number | undefined {
     const heldFor = exchange.heldFor();
     const delays = [
       ...(changedAt === undefined ? [] : [between(0, changedAt + MAX_WAIT_MS - now(), QUIET_MS)]),
       ...(failures === 0 ? [] : [between(0, retryAt - now(), LONGEST_RETRY_MS)]),
-      ...(heldFor === undefined ? [] : [between(QUIET_MS, heldFor, LONGEST_HOLD_MS)]),
+      ...(heldFor === undefined || failures > 0
+        ? []
+        : [between(QUIET_MS, heldFor, LONGEST_HOLD_MS)]),
     ];
     return delays.length === 0 ? undefined : Math.min(...delays);
   }
@@ -143,22 +144,34 @@ export function createSyncScheduler({
     }
   }
 
+  async function receive() {
+    await exchange.receive();
+    waits.check();
+  }
+
+  /** Returns whether that was all. */
+  function sendPart(): boolean {
+    const { done, recipesLeft } = exchange.send(partSize);
+    report({ recipesLeft });
+    return done;
+  }
+
   async function exchangeAll() {
-    if (isFirstSync) {
-      await downloadFirst(access, saveToDisk, channel, delivery, waits);
-      onFirstSyncDone();
-      isFirstSync = false;
-    }
     for (let isDone = false; !isDone;) {
-      await exchange.receive();
-      waits.check();
-      await confirmIfLarge();
-      await waits.until(channel.isIdle, channel.watch);
-      const part = exchange.send(partSize);
-      isDone = part.done;
-      report({ recipesLeft: part.recipesLeft });
-      await exchange.receive();
-      waits.check();
+      if (needsFirstDownload(relay)) {
+        await runFirstSync(
+          { store, relay, channel, delivery, waits },
+          { saveToDisk, onFirstSyncDone },
+          receive,
+          () => (isDone = sendPart()),
+        );
+      } else {
+        await receive();
+        await confirmIfLarge();
+        await waits.until(channel.isIdle, channel.watch);
+        isDone = sendPart();
+      }
+      await receive();
       await delivery.offer();
     }
     await confirmIfLarge();

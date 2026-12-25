@@ -21,7 +21,7 @@ export function createRelay(): Relay {
 
 /**
  * The relay of a device that has never synced with this space. Nothing can be
- * copied to it until `finishFirstDownload` says that it has everything.
+ * copied to it until `endFirstSync`, whatever happens in between.
  */
 export function createFirstRelay(): Relay {
   const relay = createRelay();
@@ -34,7 +34,7 @@ export function needsFirstDownload(relay: Relay): boolean {
   return waitingForDownload.has(relay);
 }
 
-/** Only for `finishFirstDownload`. */
+/** Only for `endFirstSync`. */
 export function allowUploads(relay: Relay): void {
   waitingForDownload.delete(relay);
 }
@@ -42,6 +42,6 @@ export function allowUploads(relay: Relay): void {
 /** Throws if copying to the relay now could delete samples that others use. */
 export function assertCanUpload(relay: Relay): void {
   if (needsFirstDownload(relay)) {
-    throw new Error('Nothing can be uploaded before finishFirstDownload returns true');
+    throw new Error('Nothing can be uploaded before endFirstSync returns true');
   }
 }

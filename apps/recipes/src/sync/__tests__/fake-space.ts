@@ -99,9 +99,13 @@ export type FakeDevice = {
   relay: Relay;
   channel: SyncChannel | undefined;
   scheduler: SyncScheduler | undefined;
+  /** Whether saving to the disk works. */
+  canSave: boolean;
   /** Loses every message from now on, without the scheduler knowing. */
   loseMessages: () => void;
   connect: (partSize?: number) => void;
+  /** Stops the scheduler and makes another one for the same relay and connection. */
+  restart: () => void;
   disconnect: () => void;
   /** Closes the app and opens it: only what is on the disk is left. */
   reopen: () => Promise<void>;
@@ -111,6 +115,43 @@ export function createFakeDevice(space: FakeSpace, fill?: (store: AppStore) => v
   const store = createAppStore();
   fill?.(store);
   let close = () => {};
+  function onStep(step: Step) {
+    device.steps.push(step);
+    device.onStep(step);
+  }
+  function schedule(channel: SyncChannel): SyncScheduler {
+    const { store: opened, relay } = device;
+    const deletions = createDeletionKeeper(opened);
+    return createSyncScheduler({
+      store: opened,
+      relay,
+      channel,
+      merge: async (merge) => {
+        onStep('merge');
+        return deletions.merge(merge);
+      },
+      now: Date.now,
+      serverNow: () => {
+        onStep('send');
+        return Date.now();
+      },
+      async saveToDisk() {
+        onStep('saveToDisk');
+        const { text } = exportContent(opened);
+        await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
+        if (device.canSave) {
+          device.disk = text;
+        }
+        onStep('savedToDisk');
+        return device.canSave;
+      },
+      onFirstSyncDone() {
+        onStep('firstSyncDone');
+        device.joined = true;
+      },
+      onProgress: (progress) => device.progress.push(progress),
+    });
+  }
   const device: FakeDevice = {
     store,
     disk: exportContent(store).text,
@@ -121,50 +162,22 @@ export function createFakeDevice(space: FakeSpace, fill?: (store: AppStore) => v
     relay: createRelay(),
     channel: undefined,
     scheduler: undefined,
+    canSave: true,
     loseMessages: () => close(),
     connect(partSize) {
       device.disconnect();
-      const { store: opened } = device;
-      const onStep = (step: Step) => {
-        device.steps.push(step);
-        device.onStep(step);
-      };
-      const relay = device.joined ? createRelay() : createFirstRelay();
-      const channel = space.connect(relay, onStep);
-      const deletions = createDeletionKeeper(opened);
-      device.relay = relay;
+      device.relay = device.joined ? createRelay() : createFirstRelay();
+      const channel = space.connect(device.relay, onStep);
       device.channel = channel;
-      device.scheduler = createSyncScheduler({
-        store: opened,
-        relay,
-        channel,
-        merge: async (merge) => {
-          onStep('merge');
-          return deletions.merge(merge);
-        },
-        now: Date.now,
-        serverNow: () => {
-          onStep('send');
-          return Date.now();
-        },
-        async saveToDisk() {
-          onStep('saveToDisk');
-          const { text } = exportContent(opened);
-          await new Promise((resolve) => setTimeout(resolve, DELAY_MS));
-          device.disk = text;
-          onStep('savedToDisk');
-          return true;
-        },
-        onFirstSyncDone() {
-          onStep('firstSyncDone');
-          device.joined = true;
-        },
-        onProgress: (progress) => device.progress.push(progress),
-      });
+      close = () => channel.close();
+      device.scheduler = schedule(channel);
       if (partSize !== undefined) {
         device.scheduler.setPartSize(partSize);
       }
-      close = () => channel.close();
+    },
+    restart() {
+      device.scheduler?.stop();
+      device.scheduler = device.channel && schedule(device.channel);
     },
     disconnect() {
       device.scheduler?.stop();

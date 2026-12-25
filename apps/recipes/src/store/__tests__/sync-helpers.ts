@@ -3,6 +3,7 @@ import { createMergeableStore } from 'tinybase';
 import { addChatMessage } from '../chef-chat';
 import { type AppStore, createAppStore } from '../create-store';
 import { checkDeletions } from '../deletion-rule';
+import { type ContentHashes, endFirstSync, restoreSamples } from '../first-sync';
 import { addExtraItem, removeExtraItem } from '../grocery';
 import { createDeletionKeeper } from '../keep-deletions';
 import { exportContent, mergeContent } from '../mergeable-content';
@@ -49,6 +50,11 @@ export function newServer(): Relay {
 
 export function finishDeletions(store: StampedStore) {
   applyStamped(store, checkDeletions(store).changes);
+}
+
+/** The whole first download, for a store that needs no saving. */
+export async function finishFirstDownload(store: AppStore, relay: Relay, hashes: ContentHashes) {
+  return (await restoreSamples(store, relay, hashes)) && endFirstSync(store, relay);
 }
 
 /** Closes and opens the app: only the saved store is left, and the relay starts empty. */

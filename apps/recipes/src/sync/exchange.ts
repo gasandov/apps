@@ -14,7 +14,7 @@ export type ExchangeAccess = Readonly<{
   relay: Relay;
   /** `DeviceStorage.merge`: makes deletions win, and removes the photos of deleted recipes. */
   merge: MergeKeepingDeletions;
-  /** This device's clock (ms). */
+  /** This device's clock (ms). Neither clock may throw. */
   now: () => number;
   /** The server's clock (ms), as well as it is known. */
   serverNow: () => number;

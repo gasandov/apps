@@ -2,7 +2,7 @@ import { SYNC_PING } from '@apps/shared';
 
 import { createAppStore } from '../create-store';
 import { checkDeletions } from '../deletion-rule';
-import { finishFirstDownload, readServerHashes } from '../first-sync';
+import { endFirstSync, readServerHashes, restoreSamples } from '../first-sync';
 import {
   addRecipe,
   deleteRecipe,
@@ -23,6 +23,7 @@ import {
   type Device,
   expectEqualContent,
   finishDeletions,
+  finishFirstDownload,
   newDevice,
   newServer,
   now,
@@ -304,7 +305,7 @@ describe('a first download that did not finish', () => {
     const before = fresh.store.getMergeableContent();
     fresh.relay = createFirstRelay();
     const { store, relay } = fresh;
-    const refused = 'before finishFirstDownload';
+    const refused = 'before endFirstSync';
     expect(() => copyToRelay(store, relay)).toThrow(refused);
     expect(() => copyPartToRelay(store, relay)).toThrow(refused);
     // Only part of the content came.
@@ -339,12 +340,29 @@ describe('a first download that did not finish', () => {
     copyToRelay(old.store, server);
     fresh.relay.merge(server);
     expect(await finishing).toBe(false);
-    expect(() => copyToRelay(fresh.store, fresh.relay)).toThrow('before finishFirstDownload');
+    expect(() => copyToRelay(fresh.store, fresh.relay)).toThrow('before endFirstSync');
     expect(await finish()).toBe(true);
     sync(server, fresh);
     sync(server, old);
     expect(listRecipeIds(old.store).sort()).toEqual([...SAMPLE_IDS].sort());
     expect(seenOn(fresh)).toEqual(seenOn(old));
+  });
+
+  it('allows nothing if noting its end fails, and then can end again', async () => {
+    const { server } = await spaceWithSamples();
+    const { store } = withSamples();
+    const relay = createFirstRelay();
+    relay.merge(server);
+    expect(await restoreSamples(store, relay, server.getMergeableContentHashes())).toBe(true);
+    const upload = () => copyToRelay(store, relay);
+    expect(upload).toThrow('before endFirstSync');
+    const fail = () => {
+      throw new Error('Not noted');
+    };
+    expect(() => endFirstSync(store, relay, fail)).toThrow('Not noted');
+    expect(upload).toThrow('before endFirstSync');
+    expect(endFirstSync(store, relay)).toBe(true);
+    expect(upload).not.toThrow();
   });
 
   it('can be repeated after closing the app at any step', async () => {
