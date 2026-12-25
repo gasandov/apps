@@ -1,4 +1,13 @@
-import { ChefApiError, createChefClient, errorKindForStatus, LinkImportError } from '../client';
+import {
+  ChefApiError,
+  createChefClient,
+  errorKindForStatus,
+  LINK_LIMIT_MS,
+  LinkImportError,
+  MODEL_LIMIT_MS,
+  uploadLimitMs,
+  VIDEO_LIMIT_MS,
+} from '../client';
 import type { ChefErrorKind, MenuRequest } from '../types';
 
 const DEVICE = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
@@ -283,5 +292,55 @@ describe('import', () => {
     expect(await kindOf(limited.client.importText('https://x.test', 'a'))).toBe('daily_limit');
     const odd = buildClient(() => Response.json({ status: 'complete' }));
     expect(await kindOf(odd.client.importText('https://x.test', 'a'))).toBe('unavailable');
+  });
+});
+
+describe('time limits', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const never = () => new Promise<never>(() => undefined);
+  const question = [{ role: 'user', content: 'Hola' }] as const;
+
+  /** Whether the call is still waiting just before `limitMs`, and how it ends at that time. */
+  async function endAt(limitMs: number, call: Promise<unknown>) {
+    const ended = jest.fn();
+    const kind = kindOf(call).finally(ended);
+    await jest.advanceTimersByTimeAsync(limitMs - 1);
+    expect(ended).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    return kind;
+  }
+
+  it('ends and aborts a request that never gets an answer', async () => {
+    const { client, calls } = buildClient(never);
+    expect(await endAt(MODEL_LIMIT_MS, client.chat(question))).toBe('unavailable');
+    expect(calls[0]?.init?.signal?.aborted).toBe(true);
+  });
+
+  it('ends an answer whose body never arrives', async () => {
+    const response = Response.json({});
+    jest.spyOn(response, 'json').mockReturnValue(never());
+    const { client } = buildClient(() => response);
+    expect(await endAt(MODEL_LIMIT_MS, client.chat(question))).toBe('unavailable');
+  });
+
+  it('gives a link the time of all its steps, and a video the time to upload it', async () => {
+    const { client } = buildClient(never);
+    expect(await endAt(LINK_LIMIT_MS, client.importLink('https://x.test/p'))).toBe('unavailable');
+    const video = new Blob(['x'.repeat(64_000)], { type: 'video/mp4' });
+    expect(uploadLimitMs(video.size)).toBe(1000);
+    const upload = client.importVideo('', video, 'a.mp4', '');
+    expect(await endAt(VIDEO_LIMIT_MS + 1000, upload)).toBe('unavailable');
+  });
+
+  it('does not abort an import already sent when the user leaves', async () => {
+    const controller = new AbortController();
+    const { client, calls } = buildClient(never);
+    const call = client.importLink('https://x.test/p', controller.signal);
+    await jest.advanceTimersByTimeAsync(0);
+    controller.abort();
+    expect(calls[0]?.init?.signal?.aborted).toBe(false);
+    expect(await endAt(LINK_LIMIT_MS, call)).toBe('unavailable');
   });
 });

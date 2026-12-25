@@ -1,3 +1,5 @@
+import { withTimeLimit } from '../time-limit';
+
 import {
   parseChatReply,
   parseCookReply,
@@ -58,6 +60,41 @@ export class ChefApiError extends Error {
   }
 }
 
+/**
+ * Longest wait for each kind of request, from sending it to reading the whole answer (the bot
+ * check has its own limit). They only free the app from a connection that died: an answer cut off
+ * has already cost a daily use. So they add up slow versions of the API's own steps
+ * (it sets no limit for models; those times are estimates):
+ * - a model writing up to 2,000 tokens, about 60 s when slow, asked again once if its JSON is bad;
+ * - Whisper, about 60 s for a long recording;
+ * - 30 s to spare for the network, the guard and a cold start.
+ */
+const MODEL_CALL_MS = 60_000;
+const WHISPER_MS = 60_000;
+const SPARE_MS = 30_000;
+
+/** One draft, plan, set of tips or chat answer. */
+export const MODEL_LIMIT_MS = 2 * MODEL_CALL_MS + SPARE_MS;
+/** Text of a recording, without the upload. */
+export const TRANSCRIBE_LIMIT_MS = WHISPER_MS + SPARE_MS;
+/** Text of a video and then its draft, without the upload. */
+export const VIDEO_LIMIT_MS = WHISPER_MS + MODEL_LIMIT_MS;
+/**
+ * The API reads its monthly budget (10 s), the post and its comments (30 s each), downloads the
+ * video (up to 25 MB, about 30 s), transcribes it, and writes up to three drafts. Asking all three
+ * again is not counted: it should only pass the limit with a slow model too.
+ */
+export const LINK_LIMIT_MS = 100_000 + WHISPER_MS + 3 * MODEL_CALL_MS + SPARE_MS;
+/** Only reads a counter: no model, and nothing is spent. */
+export const USAGE_LIMIT_MS = 20_000;
+/** A slow phone connection, 512 kbit/s: 25 MB take almost 7 minutes. */
+const SLOW_UPLOAD_BYTES_PER_MS = 64;
+
+/** Extra time for a file, by its size. */
+export function uploadLimitMs(bytes: number): number {
+  return Math.ceil(bytes / SLOW_UPLOAD_BYTES_PER_MS);
+}
+
 export type ChefClientDeps = Readonly<{
   baseUrl: string;
   getDeviceId: () => string;
@@ -66,15 +103,23 @@ export type ChefClientDeps = Readonly<{
   fetcher?: typeof fetch;
 }>;
 
+type SendOptions = Readonly<{
+  limitMs: number;
+  onFailure?: (res: Response) => Promise<void>;
+}>;
+
 /**
  * What a POST may add. The signal cancels it only until it is sent: after that the use is spent,
  * so the caller decides what to do with the answer.
  */
-type PostOptions = Readonly<{
-  headers?: Readonly<Record<string, string>>;
-  onFailure?: (res: Response) => Promise<void>;
-  signal?: AbortSignal;
-}>;
+type PostOptions = SendOptions &
+  Readonly<{
+    headers?: Readonly<Record<string, string>>;
+    signal?: AbortSignal;
+  }>;
+
+/** A whole answer: its JSON body and the uses left today, if the API said so. */
+type Reply = Readonly<{ body: unknown; remaining: number | undefined }>;
 
 /** The `signal` of an import cancels it until it is sent, so leaving in time costs no import. */
 export type ChefClient = Readonly<{
@@ -133,11 +178,11 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
   const { baseUrl, getDeviceId, getTurnstileToken } = deps;
   const fetcher = deps.fetcher ?? fetch;
 
-  async function send(
+  async function request(
     path: string,
     init: RequestInit,
-    onFailure?: (res: Response) => Promise<void>,
-  ): Promise<Response> {
+    onFailure: SendOptions['onFailure'],
+  ): Promise<Reply> {
     let res: Response;
     try {
       res = await fetcher(`${baseUrl}${path}`, init);
@@ -149,19 +194,27 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
       await onFailure?.(res);
       throw new ChefApiError(errorKindForStatus(res.status));
     }
-    return res;
+    return { body: await res.json(), remaining: remainingFrom(res) };
   }
 
-  async function readJson(res: Response): Promise<unknown> {
+  /** Sends a request and reads its answer; one that takes too long is aborted. */
+  async function send(
+    path: string,
+    init: RequestInit,
+    { limitMs, onFailure }: SendOptions,
+  ): Promise<Reply> {
     try {
-      return await res.json();
-    } catch {
-      throw new ChefApiError('unavailable');
+      return await withTimeLimit(limitMs, (signal) =>
+        request(path, { ...init, signal }, onFailure),
+      );
+    } catch (error) {
+      if (error instanceof ChefApiError || error instanceof LinkImportError) throw error;
+      throw new ChefApiError('unavailable'); // Out of time, or a body that is not JSON.
     }
   }
 
   /** A POST that counts against the daily limit, so it carries the bot-check token. */
-  async function post(path: string, body: unknown, options?: PostOptions): Promise<Response> {
+  async function post(path: string, body: unknown, options: PostOptions): Promise<Reply> {
     return postBody(path, JSON.stringify(body), {
       ...options,
       headers: { 'Content-Type': 'application/json' },
@@ -172,8 +225,8 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
   async function postBody(
     path: string,
     body: string | FormData,
-    { headers, onFailure, signal }: PostOptions = {},
-  ): Promise<Response> {
+    { headers, signal, ...options }: PostOptions,
+  ): Promise<Reply> {
     let token: string;
     try {
       token = await getTurnstileToken(signal);
@@ -193,70 +246,103 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
         },
         body,
       },
-      onFailure,
+      options,
     );
   }
 
-  async function readImport(res: Response): Promise<ImportResult> {
-    const result = parseImportResult(await readJson(res));
+  function readImport({ body }: Reply): ImportResult {
+    const result = parseImportResult(body);
     if (!result) throw new ChefApiError('unavailable');
     return result;
   }
 
   return {
     async chat(messages) {
-      const res = await post('/chef/chat', { messages });
-      const reply = parseChatReply(await readJson(res), remainingFrom(res));
+      const { body, remaining } = await post(
+        '/chef/chat',
+        { messages },
+        { limitMs: MODEL_LIMIT_MS },
+      );
+      const reply = parseChatReply(body, remaining);
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
     },
     async menu(request) {
-      const res = await post('/chef/menu', request);
-      const reply = parseMenuReply(await readJson(res));
+      const { body } = await post('/chef/menu', request, { limitMs: MODEL_LIMIT_MS });
+      const reply = parseMenuReply(body);
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
     },
     async cook(request) {
-      const res = await post('/chef/cook', request);
-      const reply = parseCookReply(await readJson(res));
+      const { body } = await post('/chef/cook', request, { limitMs: MODEL_LIMIT_MS });
+      const reply = parseCookReply(body);
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
     },
     async recipeChat(recipe, messages) {
-      const res = await post('/chef/recipe-chat', { recipe, messages });
-      const reply = parseChatReply(await readJson(res), remainingFrom(res));
+      const { body, remaining } = await post(
+        '/chef/recipe-chat',
+        { recipe, messages },
+        { limitMs: MODEL_LIMIT_MS },
+      );
+      const reply = parseChatReply(body, remaining);
       if (!reply) throw new ChefApiError('unavailable');
       return reply;
     },
     async importText(url, text, signal) {
-      return readImport(await post('/import/text', { url, text }, { signal }));
+      return readImport(
+        await post('/import/text', { url, text }, { limitMs: MODEL_LIMIT_MS, signal }),
+      );
     },
     async importLink(url, signal) {
-      return readImport(await post('/import/link', { url }, { onFailure: throwLinkError, signal }));
+      return readImport(
+        await post(
+          '/import/link',
+          { url },
+          { limitMs: LINK_LIMIT_MS, onFailure: throwLinkError, signal },
+        ),
+      );
     },
     async importImage(url, image, name, signal) {
       const form = new FormData();
       form.append('url', url);
       form.append('image', image, name);
-      return readImport(await postBody('/import/image', form, { signal }));
+      return readImport(
+        await postBody('/import/image', form, {
+          limitMs: MODEL_LIMIT_MS + uploadLimitMs(image.size),
+          signal,
+        }),
+      );
     },
     async importVideo(url, video, name, caption, signal) {
       const form = new FormData();
       form.append('url', url);
       form.append('video', video, name);
       if (caption !== '') form.append('caption', caption);
-      return readImport(await postBody('/import/video', form, { signal }));
+      return readImport(
+        await postBody('/import/video', form, {
+          limitMs: VIDEO_LIMIT_MS + uploadLimitMs(video.size),
+          signal,
+        }),
+      );
     },
     async transcribeAudio(audio, name) {
       const form = new FormData();
       form.append('audio', audio, name);
-      const text = parseTranscript(await readJson(await postBody('/import/transcribe', form)));
+      const { body } = await postBody('/import/transcribe', form, {
+        limitMs: TRANSCRIBE_LIMIT_MS + uploadLimitMs(audio.size),
+      });
+      const text = parseTranscript(body);
       if (text === undefined) throw new ChefApiError('unavailable');
       return text;
     },
     async usage() {
-      const res = await send('/chef/usage', { headers: { 'X-Device-Id': getDeviceId() } });
-      const usage = parseUsage(await readJson(res));
+      const { body } = await send(
+        '/chef/usage',
+        { headers: { 'X-Device-Id': getDeviceId() } },
+        { limitMs: USAGE_LIMIT_MS },
+      );
+      const usage = parseUsage(body);
       if (!usage) throw new ChefApiError('unavailable');
       return usage;
     },
