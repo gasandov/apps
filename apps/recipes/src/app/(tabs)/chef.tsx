@@ -1,14 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  type ScrollViewInstance,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
 
 import { ChatBubble } from '@/components/chef/chat-bubble';
 import { MessageBox } from '@/components/chef/message-box';
+import { UnansweredNotice } from '@/components/chef/unanswered-notice';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
@@ -86,19 +81,7 @@ export default function ChefScreen() {
               {strings.thinking}
             </Text>
           )}
-          {error !== null && (
-            <VStack space="sm" role="alert">
-              <Text className="text-destructive">{es.chef.errors[error]}</Text>
-              {/* A daily limit will not pass by trying again, so only other errors offer it. */}
-              {error !== 'daily_limit' && (
-                <View className="items-start">
-                  <Button variant="outline" className="min-h-11" onPress={retry}>
-                    <ButtonText>{strings.retry}</ButtonText>
-                  </Button>
-                </View>
-              )}
-            </VStack>
-          )}
+          <UnansweredNotice chat={chat} pending={pending} error={error} onRetry={retry} />
         </ScrollView>
         {remaining !== undefined && (
           <Text

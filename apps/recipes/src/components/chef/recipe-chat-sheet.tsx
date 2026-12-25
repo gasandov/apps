@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-n
 import { ChatBubble } from '@/components/chef/chat-bubble';
 import { MessageBox } from '@/components/chef/message-box';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
+import { UnansweredNotice } from '@/components/chef/unanswered-notice';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -34,7 +35,7 @@ export function RecipeChatSheet({ visible, recipe, servings, onClose }: RecipeCh
   const strings = es.chef.recipeChat;
   const store = useAppStore();
   const chatRecipe = useMemo(() => toChatRecipe(recipe, servings), [recipe, servings]);
-  const { pending, error, remaining, send, retry } = useRecipeChat(recipe.id, chatRecipe);
+  const { pending, error, remaining, send, retry } = useRecipeChat(recipe.id, chatRecipe, visible);
   const chat = recipeChatFromTable(useTable('recipeMessages'), recipe.id);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -87,18 +88,7 @@ export function RecipeChatSheet({ visible, recipe, servings, onClose }: RecipeCh
                 {es.chef.chat.thinking}
               </Text>
             )}
-            {error !== null && (
-              <VStack space="sm" role="alert">
-                <Text className="text-destructive">{es.chef.errors[error]}</Text>
-                {error !== 'daily_limit' && (
-                  <View className="items-start">
-                    <Button variant="outline" className="min-h-11" onPress={retry}>
-                      <ButtonText>{es.chef.chat.retry}</ButtonText>
-                    </Button>
-                  </View>
-                )}
-              </VStack>
-            )}
+            <UnansweredNotice chat={chat} pending={pending} error={error} onRetry={retry} />
           </ScrollView>
           {remaining !== undefined && (
             <Text role="status" className="px-5 text-center text-sm text-muted-foreground">
