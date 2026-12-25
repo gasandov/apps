@@ -1,9 +1,9 @@
 import { useState } from 'react';
 
+import { FieldButton } from '@/components/fields/field-button';
+import { TextField } from '@/components/fields/text-field';
 import { Icon } from '@/components/icon';
-import { Button } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
-import { Input, InputField } from '@/components/ui/input';
 import { es } from '@/i18n/es';
 import { MAX_MESSAGE_LENGTH } from '@/lib/chef/chat-history';
 
@@ -30,22 +30,20 @@ export function MessageBox({ disabled, onSend, className }: MessageBoxProps) {
       space="sm"
       className={`items-center border-t border-border bg-background py-3 ${className}`}
     >
-      <Input className="flex-1">
-        <InputField
-          value={text}
-          onChangeText={setText}
-          placeholder={es.chef.chat.inputPlaceholder}
-          // gluestack reads `aria-label` (it defaults to "Input Field"), not accessibilityLabel.
-          aria-label={es.chef.chat.inputLabel}
-          maxLength={MAX_MESSAGE_LENGTH}
-          returnKeyType="send"
-          submitBehavior="submit"
-          onSubmitEditing={submit}
-        />
-      </Input>
-      <Button size="field" isDisabled={!canSend} aria-label={es.chef.chat.send} onPress={submit}>
+      <TextField
+        className="flex-1"
+        value={text}
+        onChangeText={setText}
+        placeholder={es.chef.chat.inputPlaceholder}
+        aria-label={es.chef.chat.inputLabel}
+        maxLength={MAX_MESSAGE_LENGTH}
+        returnKeyType="send"
+        submitBehavior="submit"
+        onSubmitEditing={submit}
+      />
+      <FieldButton isDisabled={!canSend} aria-label={es.chef.chat.send} onPress={submit}>
         <Icon name="paper-plane" size={16} colorClassName="accent-primary-foreground" />
-      </Button>
+      </FieldButton>
     </HStack>
   );
 }

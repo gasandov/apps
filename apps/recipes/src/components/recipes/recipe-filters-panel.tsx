@@ -1,10 +1,9 @@
 import { View } from 'react-native';
 
-import { SelectField, type SelectOption } from '@/components/select-field';
-import { Button, ButtonText } from '@/components/ui/button';
-import { Input, InputField } from '@/components/ui/input';
-import { Text } from '@/components/ui/text';
-import { VStack } from '@/components/ui/vstack';
+import { FieldButton } from '@/components/fields/field-button';
+import { SelectField, type SelectOption } from '@/components/fields/select-field';
+import { FormField } from '@/components/recipes/form-field';
+import { ButtonText } from '@/components/ui/button';
 import { es } from '@/i18n/es';
 import {
   type FilterChoice,
@@ -76,31 +75,25 @@ export function RecipeFiltersPanel({
         value={filters.maxMinutes}
         onChange={(maxMinutes) => onChange({ maxMinutes })}
       />
-      <VStack space="xs" className={FIELD_CLASS}>
-        <Text size="sm" bold>
-          {strings.ingredient}
-        </Text>
-        <Input>
-          <InputField
-            value={filters.ingredient}
-            onChangeText={(ingredient) => onChange({ ingredient })}
-            placeholder={strings.ingredientPlaceholder}
-            aria-label={strings.ingredientLabel}
-            autoCorrect={false}
-            returnKeyType="search"
-          />
-        </Input>
-      </VStack>
-      <Button
+      <FormField
+        className={FIELD_CLASS}
+        label={strings.ingredient}
+        accessibleLabel={strings.ingredientLabel}
+        value={filters.ingredient}
+        onChangeText={(ingredient) => onChange({ ingredient })}
+        placeholder={strings.ingredientPlaceholder}
+        autoCorrect={false}
+        returnKeyType="search"
+      />
+      <FieldButton
         variant={filters.favoritesOnly ? 'default' : 'outline'}
-        size="field"
         // gluestack's Button reads `role`; it ignores accessibilityRole and forces "button".
         role="checkbox"
         aria-checked={filters.favoritesOnly}
         onPress={() => onChange({ favoritesOnly: !filters.favoritesOnly })}
       >
         <ButtonText>{strings.favorites}</ButtonText>
-      </Button>
+      </FieldButton>
     </View>
   );
 }

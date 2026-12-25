@@ -62,7 +62,8 @@ export function SelectField<T>({
       >
         <SelectTrigger
           size="sm"
-          className="justify-between rounded-lg pr-3"
+          // `!` for the same reason as in TextField.
+          className="min-h-field! justify-between rounded-lg pr-3"
           accessibilityLabel={`${accessibleLabel}: ${selectedLabel}`}
         >
           <SelectInput

@@ -2,6 +2,7 @@ import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
+import { TextField } from '@/components/fields/text-field';
 import { Icon } from '@/components/icon';
 import {
   GRID_PADDING_CLASS,
@@ -15,7 +16,6 @@ import { SafeAreaView } from '@/components/safe-area-view';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
-import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
@@ -99,21 +99,15 @@ export default function RecipesScreen() {
       </VStack>
       {hasRecipes ? (
         <>
-          <Input>
-            {/* Drawn over the field, so a tap on the icon also reaches the field. */}
-            <View className="pointer-events-none absolute left-3">
-              <Icon name="magnifying-glass" size={20} colorClassName="accent-muted-foreground" />
-            </View>
-            <InputField
-              className="pl-10"
-              value={query}
-              onChangeText={setQuery}
-              placeholder={es.recipes.searchPlaceholder}
-              aria-label={es.recipes.searchLabel}
-              autoCorrect={false}
-              returnKeyType="search"
-            />
-          </Input>
+          <TextField
+            icon="magnifying-glass"
+            value={query}
+            onChangeText={setQuery}
+            placeholder={es.recipes.searchPlaceholder}
+            aria-label={es.recipes.searchLabel}
+            autoCorrect={false}
+            returnKeyType="search"
+          />
           <View>
             <VStack space="md">
               <HStack space="sm" className="flex-wrap items-center">

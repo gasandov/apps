@@ -2,11 +2,11 @@ import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList } from 'react-native';
 
+import { TextField } from '@/components/fields/text-field';
 import { RecipeRow } from '@/components/menu/recipe-row';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
-import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
@@ -50,16 +50,14 @@ export function RecipePicker({ subtitle, onPick }: RecipePickerProps) {
           </Link>
         </VStack>
       ) : (
-        <Input>
-          <InputField
-            value={query}
-            onChangeText={setQuery}
-            placeholder={strings.searchPlaceholder}
-            aria-label={strings.searchLabel}
-            autoCorrect={false}
-            returnKeyType="search"
-          />
-        </Input>
+        <TextField
+          value={query}
+          onChangeText={setQuery}
+          placeholder={strings.searchPlaceholder}
+          aria-label={strings.searchLabel}
+          autoCorrect={false}
+          returnKeyType="search"
+        />
       )}
       {all.length > 0 && results.length === 0 ? (
         // Shown in the header: FlatList's ListEmptyComponent crashes on web with styled children.

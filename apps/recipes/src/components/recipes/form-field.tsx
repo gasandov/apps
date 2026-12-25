@@ -1,37 +1,28 @@
-import type { KeyboardTypeOptions } from 'react-native';
-
-import { Input, InputField } from '@/components/ui/input';
+import { TextField, type TextFieldProps } from '@/components/fields/text-field';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 
-type FormFieldProps = Readonly<{
-  label: string;
-  /** Screen reader label when it must say more than `label` (e.g. which row). */
-  accessibleLabel?: string;
-  value: string;
-  onChangeText: (text: string) => void;
-  /** Spanish error shown under the field; the field is marked invalid while set. */
-  error?: string;
-  hint?: string;
-  placeholder?: string;
-  keyboardType?: KeyboardTypeOptions;
-  multiline?: boolean;
-  /** Layout classes for the field's wrapper, e.g. `flex-1` inside an HStack. */
-  className?: string;
-}>;
+type FormFieldProps = Readonly<
+  Omit<TextFieldProps, 'aria-label' | 'accessibilityHint' | 'isInvalid' | 'icon' | 'className'> & {
+    label: string;
+    /** Screen reader label when it must say more than `label` (e.g. which row). */
+    accessibleLabel?: string;
+    /** Spanish error shown under the field; the field is marked invalid while set. */
+    error?: string;
+    hint?: string;
+    /** Layout classes for the field's wrapper, e.g. `flex-1` inside an HStack. */
+    className?: string;
+  }
+>;
 
 /** A labelled text field with an optional hint and an error message under it. */
 export function FormField({
   label,
   accessibleLabel,
-  value,
-  onChangeText,
   error,
   hint,
-  placeholder,
-  keyboardType,
-  multiline = false,
   className,
+  ...field
 }: FormFieldProps) {
   const invalid = error !== undefined;
   return (
@@ -39,19 +30,12 @@ export function FormField({
       <Text size="sm" bold>
         {label}
       </Text>
-      <Input isInvalid={invalid} multiline={multiline}>
-        <InputField
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          // gluestack reads `aria-label` (it defaults to "Input Field"), not accessibilityLabel.
-          aria-label={accessibleLabel ?? label}
-          accessibilityHint={invalid ? error : hint}
-          keyboardType={keyboardType}
-          multiline={multiline}
-          textAlignVertical={multiline ? 'top' : undefined}
-        />
-      </Input>
+      <TextField
+        {...field}
+        isInvalid={invalid}
+        aria-label={accessibleLabel ?? label}
+        accessibilityHint={invalid ? error : hint}
+      />
       {hint === undefined || invalid ? null : (
         <Text size="sm" className="text-muted-foreground">
           {hint}
