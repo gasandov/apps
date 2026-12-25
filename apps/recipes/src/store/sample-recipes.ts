@@ -13,13 +13,9 @@ import { addRecipe } from './recipes';
  */
 const SAMPLE_STAMP_TIME = 1;
 
-export function sampleRecipeId(key: string): string {
-  return `sample-${key}`;
-}
-
 /** The ids of the recipe, its ingredient lines and its steps, in the order `addRecipe` asks. */
 function sampleRowIds({ key, ingredients, steps }: SampleRecipe): string[] {
-  const id = sampleRecipeId(key);
+  const id = `sample-${key}`;
   return [
     id,
     ...ingredients.map((_line, index) => `${id}-ingredient-${index + 1}`),
@@ -31,7 +27,7 @@ function sampleRowIds({ key, ingredients, steps }: SampleRecipe): string[] {
  * A store of its own with only this sample in it. The store's clock stands
  * still, which is how the sample gets its old time stamps.
  */
-export function createSampleStore(sample: SampleRecipe): AppStore {
+function createSampleStore(sample: SampleRecipe): AppStore {
   const store = createAppStore('samples', () => SAMPLE_STAMP_TIME);
   const ids = sampleRowIds(sample).values();
   const newId = () => {
@@ -43,12 +39,6 @@ export function createSampleStore(sample: SampleRecipe): AppStore {
   };
   addRecipe(store, sample, { newId, now: () => sample.createdAt });
   return store;
-}
-
-/** Merges the sample in. Whatever the store has with a newer stamp stays. */
-export function mergeSample(store: AppStore, sampleStore: AppStore): void {
-  const [tables] = sampleStore.getMergeableTableDiff({});
-  store.applyMergeableChanges([tables, [{}], 1]);
 }
 
 /**
@@ -64,7 +54,10 @@ export function addSampleRecipes(
   }
   const sampleStores = samples.map(createSampleStore);
   store.transaction(() => {
-    sampleStores.forEach((sampleStore) => mergeSample(store, sampleStore));
+    for (const sampleStore of sampleStores) {
+      const [tables] = sampleStore.getMergeableTableDiff({});
+      store.applyMergeableChanges([tables, [{}], 1]);
+    }
     store.setValue('sampleRecipesAdded', true);
   });
   return true;
