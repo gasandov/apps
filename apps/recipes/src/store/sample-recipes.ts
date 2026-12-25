@@ -13,9 +13,12 @@ import { addRecipe } from './recipes';
  */
 const SAMPLE_STAMP_TIME = 1;
 
+/** Sample recipes and their rows have ids that start with this. */
+export const SAMPLE_ID_PREFIX = 'sample-';
+
 /** The ids of the recipe, its ingredient lines and its steps, in the order `addRecipe` asks. */
 function sampleRowIds({ key, ingredients, steps }: SampleRecipe): string[] {
-  const id = `sample-${key}`;
+  const id = `${SAMPLE_ID_PREFIX}${key}`;
   return [
     id,
     ...ingredients.map((_line, index) => `${id}-ingredient-${index + 1}`),

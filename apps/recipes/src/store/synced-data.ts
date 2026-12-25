@@ -61,6 +61,8 @@ const SYNCED_VALUES = {
   colorScheme: false,
   // Says what this device did, not what the household has.
   sampleRecipesAdded: false,
+  // The notice is about this device, so each one shows its own.
+  storageNoticeDismissed: false,
 } satisfies Record<keyof AppSchemas[1], boolean>;
 
 /** Development mock recipes and their rows have ids that start with this, and never sync. */
