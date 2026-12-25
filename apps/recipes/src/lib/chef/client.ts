@@ -121,7 +121,10 @@ type PostOptions = SendOptions &
 /** A whole answer: its JSON body and the uses left today, if the API said so. */
 type Reply = Readonly<{ body: unknown; remaining: number | undefined }>;
 
-/** The `signal` of an import cancels it until it is sent, so leaving in time costs no import. */
+/**
+ * The `signal` of an import or a transcription cancels it until it is sent, so leaving in time
+ * costs no import.
+ */
 export type ChefClient = Readonly<{
   chat: (messages: readonly ChefMessage[]) => Promise<ChatReply>;
   menu: (request: MenuRequest) => Promise<MenuReply>;
@@ -148,7 +151,7 @@ export type ChefClient = Readonly<{
     signal?: AbortSignal,
   ) => Promise<ImportResult>;
   /** Turns a dictation recording into text only (Whisper). Does not use up an import; the draft step does. */
-  transcribeAudio: (audio: Blob, name: string) => Promise<string>;
+  transcribeAudio: (audio: Blob, name: string, signal?: AbortSignal) => Promise<string>;
   usage: () => Promise<Usage>;
 }>;
 
@@ -326,11 +329,12 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
         }),
       );
     },
-    async transcribeAudio(audio, name) {
+    async transcribeAudio(audio, name, signal) {
       const form = new FormData();
       form.append('audio', audio, name);
       const { body } = await postBody('/import/transcribe', form, {
         limitMs: TRANSCRIBE_LIMIT_MS + uploadLimitMs(audio.size),
+        signal,
       });
       const text = parseTranscript(body);
       if (text === undefined) throw new ChefApiError('unavailable');

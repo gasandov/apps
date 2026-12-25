@@ -4,19 +4,11 @@ import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError, LinkImportError, type LinkImportErrorKind } from '@/lib/chef/client';
 import type { ChefErrorKind } from '@/lib/chef/types';
 import { recipeDraftFromImport } from '@/lib/import/draft-from-import';
+import type { ImportFile, ImportRequest } from '@/lib/import/import-content';
 import { setImportedDraft } from '@/lib/import/import-handoff';
 import { sourceTypeFromUrl } from '@/lib/import/source-type';
 import { fileProblem, type FileProblem } from '@/lib/import/import-file';
 import { cleanPostUrl } from '@apps/shared';
-
-/** A picked screenshot or video. */
-export type ImportFile = Readonly<{ uri: string; name: string; mimeType: string }>;
-
-export type ImportRequest =
-  | Readonly<{ kind: 'link'; url: string }>
-  | Readonly<{ kind: 'text'; url: string; text: string }>
-  | Readonly<{ kind: 'image'; url: string; file: ImportFile }>
-  | Readonly<{ kind: 'video'; url: string; file: ImportFile; caption: string }>;
 
 /** Why an import did not produce a draft; each has a Spanish message in `es.importRecipe.errors`. */
 export type ImportError =

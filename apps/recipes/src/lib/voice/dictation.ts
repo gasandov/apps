@@ -7,6 +7,9 @@ import {
 } from './transcription';
 import { createWhisperTranscriber } from './whisper-transcriber';
 
+/** Where a dictation is; `idle` before it starts and after it ends, well or badly. */
+export type DictationPhase = 'idle' | 'recording' | 'review' | 'working';
+
 /** Why a dictation did not produce text; each has a Spanish message in `es.dictate.errors`. */
 export type DictationFailure = 'permission-denied' | 'transcription-failed';
 
