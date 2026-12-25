@@ -69,7 +69,7 @@ export function isReadable(message: string): boolean {
 }
 
 /** Counts opening brackets, also those inside text: close enough, and nothing is parsed yet. */
-function countNested(message: string): number {
+export function countNested(message: string): number {
   let count = 0;
   for (const bracket of ['[', '{']) {
     for (let at = message.indexOf(bracket); at !== -1; at = message.indexOf(bracket, at + 1))

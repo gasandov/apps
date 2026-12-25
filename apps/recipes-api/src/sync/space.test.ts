@@ -1,3 +1,4 @@
+import { SYNC_PING } from '@apps/shared';
 import type { RoomContext, RoomSocket } from 'cloudflare:workers';
 import { createMergeableStore, type MergeableStore } from 'tinybase';
 import {
@@ -6,6 +7,7 @@ import {
 } from 'tinybase/synchronizers/synchronizer-ws-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE, MAX_CONNECTIONS, SYNC_DEVICE_HEADER } from './connections';
+import { MAX_HELD, MAX_WAITED_MS, REPLY_MS } from './reply-waits';
 import { MAX_RECORD } from './room-limits';
 import { SyncSpace } from './space';
 import { MARK } from './stored-values';
@@ -89,10 +91,12 @@ describe('sync room on the real TinyBase server', () => {
   beforeEach(() => {
     vi.stubGlobal('WebSocketPair', TestSocketPair);
     vi.stubGlobal('Response', TestResponse);
+    vi.stubGlobal('WebSocketRequestResponsePair', class {});
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   async function setup() {
@@ -112,10 +116,14 @@ describe('sync room on the real TinyBase server', () => {
     const abort = vi.fn();
     let room: SyncSpace;
     let keys = 0;
+    /** When the runtime last answered a ping of each connection by itself. */
+    const pinged = new Map<RoomSocket, Date>();
     let listSockets: RoomContext['getWebSockets'];
 
+    const sockets: { socket: RoomSocket; tags: string[] }[] = [];
+
+    /** Starts the room, or wakes it up: connections stay open. */
     async function start(): Promise<void> {
-      const sockets: { socket: RoomSocket; tags: string[] }[] = [];
       let alarm: number | null = null;
       let ready: Promise<unknown> = Promise.resolve();
       const ctx = {
@@ -130,6 +138,8 @@ describe('sync room on the real TinyBase server', () => {
           sockets.find(({ socket }) => socket === wanted)?.tags ?? [],
         acceptWebSocket: (socket: RoomSocket, tags: string[]) =>
           void sockets.push({ socket, tags }),
+        setWebSocketAutoResponse: () => {},
+        getWebSocketAutoResponseTimestamp: (socket: RoomSocket) => pinged.get(socket) ?? null,
         abort,
         blockConcurrencyWhile: <T>(action: () => Promise<T>) => {
           const done = action();
@@ -144,8 +154,7 @@ describe('sync room on the real TinyBase server', () => {
     await start();
 
     async function connect(device: string): Promise<TestClient> {
-      const current = room;
-      const response = await current.fetch(
+      const response = await room.fetch(
         new Request('https://sync/space', {
           headers: {
             Upgrade: 'websocket',
@@ -158,7 +167,7 @@ describe('sync room on the real TinyBase server', () => {
       if (!(client instanceof TestClient)) throw new Error(`Refused with ${response.status}`);
       const [server] = listSockets(`key ${keys}`);
       client.deliver = (message) => {
-        if (server) void current.webSocketMessage(server, message);
+        if (server) void room.webSocketMessage(server, message);
       };
       return client;
     }
@@ -180,7 +189,12 @@ describe('sync room on the real TinyBase server', () => {
       await settle();
       return client;
     }
-    return { db, rows, state, run, abort, start, connect, sync, sendRaw };
+    /** Has the runtime answer a ping of the connection opened last. */
+    function ping(): void {
+      const [server] = listSockets(`key ${keys}`);
+      if (server) pinged.set(server, new Date());
+    }
+    return { db, rows, state, run, abort, start, connect, sync, sendRaw, ping };
   }
 
   it('takes the time stamps of 1970 that sample recipes have, and keeps newer changes', async () => {
@@ -293,5 +307,257 @@ describe('sync room on the real TinyBase server', () => {
     expect(open.every(({ code }) => code === undefined)).toBe(true);
     open[0]?.close();
     expect((await connect('a')).code).toBeUndefined();
+  });
+
+  describe('when a device that has too many connects again', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+    const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    it('closes those that were silent too long, also if they never sent a ping', async () => {
+      const { connect, ping } = await setup();
+      const other = await connect('b');
+      const neverPinged = await connect('a');
+      const stoppedPinging = await connect('a');
+      ping();
+      const talks = await connect('a');
+      later(SYNC_PING.lostAfterMs + 1);
+      talks.send('\n["x",1,""]');
+      await settle();
+      for (let i = 3; i < MAX_CONNECTIONS; i++) await connect('a');
+      expect((await connect('a')).code).toBeUndefined();
+      expect([neverPinged.code, stoppedPinging.code]).toEqual([CLOSE.unchecked, CLOSE.unchecked]);
+      expect(talks.code).toBeUndefined();
+      expect(other.code).toBeUndefined();
+    });
+
+    it('closes none that sent a ping in time, and refuses the new one', async () => {
+      const { connect, ping } = await setup();
+      const open: TestClient[] = [];
+      for (let i = 0; i < MAX_CONNECTIONS; i++) {
+        open.push(await connect('a'));
+        // Opened long ago, but its last ping is recent.
+        later(SYNC_PING.lostAfterMs);
+        ping();
+        later(-SYNC_PING.lostAfterMs);
+      }
+      later(2 * SYNC_PING.lostAfterMs);
+      expect((await connect('a')).code).toBe(CLOSE.too_many);
+      expect(open.every(({ code }) => code === undefined)).toBe(true);
+    });
+
+    it('leaves silent connections alone while there is room', async () => {
+      const { connect } = await setup();
+      const silent = await connect('a');
+      later(SYNC_PING.lostAfterMs * 10);
+      expect((await connect('a')).code).toBeUndefined();
+      expect(silent.code).toBeUndefined();
+    });
+  });
+
+  it('cuts off a connection that never answers, and goes on with the others', async () => {
+    const { connect, sync } = await setup();
+    const store = createMergeableStore();
+    const honest = await sync('a', store);
+    const silent = await connect('b');
+    for (let i = 0; i < MAX_WAITED_MS / REPLY_MS; i++) silent.send(`\n["q${i}",2,[${i + 1},0]]`);
+    await settle();
+    expect(silent.code).toBeUndefined();
+    silent.send('\n["last",2,[99,0]]');
+    await settle();
+    expect(silent.code).toBe(CLOSE.unchecked);
+    const other = createMergeableStore();
+    await sync('b', other);
+    store.setCell('t', 'r', 'c', 1);
+    await settle();
+    expect(other.getContent()).toEqual(store.getContent());
+    expect(honest.code).toBeUndefined();
+  });
+
+  it('does not charge a sleeping device for the answers another one never gives', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const { connect, start, sync } = await setup();
+    const store = createMergeableStore();
+    const joining = sync('a', store);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const honest = await joining;
+    let asked = 0;
+    honest.addEventListener('message', ({ data }) => {
+      if (/^S?\n\["[^"]+",1,/.test(data ?? '')) asked++;
+    });
+    await start();
+    await vi.advanceTimersByTimeAsync(1_000);
+    for (let round = 0; round < 3; round++) {
+      const silent = await connect('b');
+      for (let i = 1; i <= MAX_WAITED_MS / REPLY_MS; i++) silent.send(`\n["q",2,[${i},0]]`);
+      await vi.advanceTimersByTimeAsync(REPLY_MS + 1_000);
+    }
+    expect(asked).toBe(1);
+    expect(honest.code).toBeUndefined();
+  });
+
+  it.each(['[ "q",0,', '["\\u0071",0,', '["q",0.0,', '[null,0,'])(
+    'refuses a message that starts with %s, which TinyBase would understand',
+    async (start) => {
+      const { connect } = await setup();
+      const device = await connect('b');
+      device.send(`S\n${start}[1,1]]`);
+      await settle();
+      expect(device.code).toBe(CLOSE.invalid);
+    },
+  );
+
+  it.each([
+    ['30.5 seconds later', REPLY_MS + 500],
+    ['never', Infinity],
+  ])('closes a connection that answers %s, so that it tries again', async (_when, delay) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const { connect, sync } = await setup();
+    const store = createMergeableStore();
+    const joining = sync('a', store);
+    await vi.advanceTimersByTimeAsync(1_000);
+    const honest = await joining;
+    const late = await connect('b');
+    late.addEventListener('message', ({ data = '' }) => {
+      const [, id] = /^S\n\["([^"]+)",4,/.exec(data) ?? [];
+      if (id && delay < Infinity) {
+        const tables = [{ t: [{ r: [{ c: ['x', 'Nzzzzzzzzzzzzzzz'] }] }] }];
+        setTimeout(() => late.send(`S\n${JSON.stringify([id, 0, [tables, {}]])}`), delay);
+      }
+    });
+    late.send('\n["q",2,[1,0]]');
+    await vi.advanceTimersByTimeAsync(REPLY_MS - 1_000);
+    expect(late.code).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(late.code).toBe(CLOSE.unchecked);
+    expect(store.getTables()).toEqual({});
+    expect(honest.code).toBeUndefined();
+  });
+
+  it('leaves a sleeping device alone that does not answer when the room wakes up', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    const { connect, start } = await setup();
+    const asleep = await connect('a');
+    await start();
+    await vi.advanceTimersByTimeAsync(REPLY_MS + 1_000);
+    (await connect('b')).send('\n["q",1,""]');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(asleep.code).toBeUndefined();
+  });
+
+  describe('when a device leaves pulls unfinished', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }));
+    const TEXT = 'x'.repeat(100_000);
+    const PER_ANSWER = MAX_HELD * 0.375;
+
+    /** Starts a pull and gives long answers to its first `answers` questions, then none. */
+    async function pullFrom(client: TestClient, answers: number): Promise<string[]> {
+      const questions: string[] = [];
+      client.addEventListener('message', ({ data = '' }) => {
+        const [, id, type] = /^S\n\["([^"]+)",([4-7]),/.exec(data) ?? [];
+        if (!id || !type || questions.push(type) > answers) return;
+        const rows = Array.from({ length: PER_ANSWER / TEXT.length }, (_, i) => [
+          `r${type}-${i}`,
+          [{ c: [TEXT, 'Nzzzzzzzzzzzzzzz'] }],
+        ]);
+        const tables = [{ t: [Object.fromEntries(rows)] }];
+        // The hashes of what differs make the room ask the next, more detailed question.
+        const differs = { 4: { t: 1 }, 5: { t: { mine: 1 } } }[type];
+        client.send(`S\n${JSON.stringify([id, 0, differs ? [tables, differs] : tables])}`);
+      });
+      client.send('\n["q",2,[1,1]]');
+      await vi.advanceTimersByTimeAsync(1_000);
+      return questions;
+    }
+
+    /** A room that has something in the table the device answers about, so it asks about its rows. */
+    async function withTable() {
+      const made = await setup();
+      const joining = made.sync('a', createMergeableStore().setCell('t', 'mine', 'c', 1));
+      await vi.advanceTimersByTimeAsync(1_000);
+      return { ...made, honest: await joining };
+    }
+
+    it('counts all the answers of a pull', async () => {
+      const { connect, honest } = await withTable();
+      const device = await connect('b');
+      expect(await pullFrom(device, 2)).toEqual(['4', '5', '6']);
+      expect(device.code).toBeUndefined();
+      const greedy = await connect('b');
+      await vi.advanceTimersByTimeAsync(REPLY_MS);
+      expect(await pullFrom(greedy, 3)).toEqual(['4', '5', '6']);
+      expect(greedy.code).toBe(CLOSE.message_too_large);
+      expect(honest.code).toBeUndefined();
+    });
+
+    it.each(['the same device', 'another one'])(
+      'counts them also if a message of %s waits together with an answer',
+      async (sender) => {
+        vi.setSystemTime('2030-01-01T23:59:50Z');
+        const { connect } = await withTable();
+        const greedy = await connect('b');
+        const other = sender === 'another one' ? await connect('b') : greedy;
+        let answers = 0;
+        greedy.send = (message) => {
+          setTimeout(() => {
+            const together = message.startsWith('S') && ++answers === 2;
+            // On a new day, both messages wait until the room has reserved rows.
+            if (together) vi.setSystemTime('2030-01-02T00:00:00Z');
+            greedy.deliver?.(message);
+            if (together) other.deliver?.('\n["x",1,""]');
+          });
+        };
+        await pullFrom(greedy, 3);
+        expect(greedy.code).toBe(CLOSE.message_too_large);
+      },
+    );
+
+    it('counts tiny cells for more than their text', async () => {
+      const { connect } = await withTable();
+      const cells = Object.fromEntries(Array.from({ length: 90_000 }, (_, i) => [i, [1]]));
+      const codes: (number | undefined)[] = [];
+      for (let i = 0; i < 2; i++) {
+        const device = await connect('b');
+        device.addEventListener('message', ({ data = '' }) => {
+          const [, id] = /^S\n\["([^"]+)",4,/.exec(data) ?? [];
+          const answer = [[{ t: [{ r: [cells] }] }], { t: 1 }];
+          if (id) device.send(`S\n${JSON.stringify([id, 0, answer])}`);
+        });
+        device.send('\n["q",2,[1,1]]');
+        await vi.advanceTimersByTimeAsync(1_000);
+        codes.push(device.code);
+      }
+      expect(codes).toEqual([undefined, CLOSE.unchecked]);
+    });
+
+    it('still counts what closed connections left, until the room stops waiting', async () => {
+      const { connect, honest } = await withTable();
+      for (let i = 0; i < 2; i++) {
+        const device = await connect('b');
+        expect(await pullFrom(device, 1)).toEqual(['4', '5']);
+        device.close();
+      }
+      const third = await connect('b');
+      expect(await pullFrom(third, 1)).toEqual(['4']);
+      expect(third.code).toBe(CLOSE.unchecked);
+      await vi.advanceTimersByTimeAsync(REPLY_MS);
+      const later = await connect('b');
+      expect(await pullFrom(later, 1)).toEqual(['4', '5']);
+      expect(later.code).toBeUndefined();
+      expect(honest.code).toBeUndefined();
+    });
+  });
+
+  it('refuses a message with an invalid time, which reaches nobody', async () => {
+    const { sync, connect, state } = await setup();
+    const store = createMergeableStore();
+    const honest = await sync('a', store);
+    const sender = await connect('b');
+    const { written } = state;
+    sender.send('\n["id",3,[[{"t":[{"r":[{"c":["x","bad"]}]}]}],[{}],1]]');
+    await settle();
+    expect(sender.code).toBe(1007);
+    expect(store.getContent()).toEqual([{}, {}]);
+    expect(state.written).toBe(written);
+    expect(honest.code).toBeUndefined();
   });
 });

@@ -357,6 +357,16 @@ describe('sync tickets', () => {
     expect((await api.askTicket(first.token)).status).toBe(201);
   });
 
+  it('says what time it is with the ticket, for devices whose clock is wrong', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_800_000_000_000 });
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    expect(await (await api.askTicket(token)).json()).toEqual({
+      ticket: expect.any(String),
+      serverTime: 1_800_000_000_000,
+    });
+  });
+
   it('stores only the hash of a ticket', async () => {
     const api = setup();
     const { token } = await secrets(await api.create());
