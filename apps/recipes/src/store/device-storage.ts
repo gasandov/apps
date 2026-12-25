@@ -1,6 +1,7 @@
 import { StorageRefusedError } from '@/lib/storage-refused-error';
 
 import type { AppStore } from './create-store';
+import { createDeletionKeeper } from './keep-deletions';
 import { contentHash } from './mergeable-content';
 import { createSaveQueue } from './save-queue';
 import type { CreateStorageBackend } from './storage-backend';
@@ -34,13 +35,18 @@ export type DeviceStorage = Readonly<{
  *
  * If saved data exists but can't be read, nothing is ever written, so the
  * unreadable data is not overwritten.
+ *
+ * `removePhoto` gets the photos of recipes deleted elsewhere, such as in another
+ * tab, once that is saved.
  */
 export function createDeviceStorage(
   store: AppStore,
   createBackend: CreateStorageBackend,
   onStatusChange: (status: StorageStatus) => void,
+  removePhoto: (uri: string) => void,
 ): DeviceStorage {
-  const backend = createBackend(store);
+  const deletions = createDeletionKeeper(store);
+  const backend = createBackend(store, deletions.merge);
   let stopSaving: (() => void) | undefined;
   let closed = false;
   let afterSave: (() => void)[] = [];
@@ -73,6 +79,7 @@ export function createDeviceStorage(
     }
     if (saved) {
       covered.forEach((action) => action());
+      deletions.takeUnusedPhotos().forEach(removePhoto);
     }
     return saved;
   }
