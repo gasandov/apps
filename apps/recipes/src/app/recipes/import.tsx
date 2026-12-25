@@ -82,7 +82,7 @@ export default function ImportRecipeScreen() {
         <Text className="font-semibold">
           {source === 'link' ? strings.linkRequiredLabel : strings.linkLabel}
         </Text>
-        <Input className="min-h-12 rounded-[10px] bg-secondary px-4">
+        <Input>
           <InputField
             value={url}
             onChangeText={setUrl}
@@ -100,6 +100,7 @@ export default function ImportRecipeScreen() {
           <Button
             key={option}
             variant={option === source ? 'default' : 'outline'}
+            size="field"
             className="flex-1"
             onPress={() => choose(option)}
           >
@@ -110,7 +111,7 @@ export default function ImportRecipeScreen() {
 
       {source === 'image' || source === 'video' ? (
         <VStack space="sm">
-          <Button variant="outline" onPress={() => void pick(source)}>
+          <Button variant="outline" size="field" onPress={() => void pick(source)}>
             <ButtonText>{file ? strings.pickChange : strings.pick[source]}</ButtonText>
           </Button>
           <Text className="text-sm text-muted-foreground">
@@ -120,7 +121,7 @@ export default function ImportRecipeScreen() {
       ) : null}
 
       {source === 'text' || source === 'video' ? (
-        <Input className="min-h-32 rounded-[10px] bg-secondary px-4">
+        <Input multiline>
           <InputField
             value={text}
             onChangeText={setText}
@@ -149,7 +150,7 @@ export default function ImportRecipeScreen() {
         </Button>
       ) : null}
 
-      <Button className="min-h-12" isDisabled={pending || !ready} onPress={submit}>
+      <Button size="field" isDisabled={pending || !ready} onPress={submit}>
         {pending ? <ButtonSpinner /> : null}
         <ButtonText>
           {pending ? (source === 'link' ? strings.linkWorking : strings.working) : strings.submit}

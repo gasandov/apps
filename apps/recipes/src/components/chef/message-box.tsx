@@ -30,7 +30,7 @@ export function MessageBox({ disabled, onSend, className }: MessageBoxProps) {
       space="sm"
       className={`items-center border-t border-border bg-background py-3 ${className}`}
     >
-      <Input className="min-h-11 flex-1">
+      <Input className="flex-1">
         <InputField
           value={text}
           onChangeText={setText}
@@ -43,12 +43,7 @@ export function MessageBox({ disabled, onSend, className }: MessageBoxProps) {
           onSubmitEditing={submit}
         />
       </Input>
-      <Button
-        className="min-h-11 min-w-11"
-        isDisabled={!canSend}
-        aria-label={es.chef.chat.send}
-        onPress={submit}
-      >
+      <Button size="field" isDisabled={!canSend} aria-label={es.chef.chat.send} onPress={submit}>
         <Icon name="paper-plane" size={16} colorClassName="accent-primary-foreground" />
       </Button>
     </HStack>

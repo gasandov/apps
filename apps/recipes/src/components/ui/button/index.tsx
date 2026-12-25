@@ -8,6 +8,7 @@ import {
   type VariantProps,
 } from '@gluestack-ui/utils/nativewind-utils';
 import { withUniwind } from 'uniwind';
+import { FIELD_HEIGHT_CLASS } from '@/components/ui/field-height';
 import React from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 const SCOPE = 'BUTTON';
@@ -40,6 +41,8 @@ const buttonStyle = tva({
       sm: 'min-h-8 rounded-md px-3 text-xs',
       lg: 'min-h-10 rounded-md px-8',
       icon: 'min-h-9 min-w-9',
+      // For a button beside a field: as tall as the field.
+      field: `${FIELD_HEIGHT_CLASS} px-4 py-2`,
     },
   },
 });
@@ -60,6 +63,7 @@ const buttonTextStyle = tva({
       sm: 'text-xs',
       lg: 'text-sm',
       icon: 'text-sm',
+      field: 'text-sm',
     },
   },
 });
@@ -72,6 +76,7 @@ const buttonSpinnerStyle = tva({
       sm: 'h-3 w-3',
       lg: 'h-5 w-5',
       icon: 'h-4 w-4',
+      field: 'h-4 w-4',
     },
   },
 });
@@ -94,6 +99,7 @@ const buttonIconStyle = tva({
       sm: 'h-3 w-3',
       lg: 'h-5 w-5',
       icon: 'h-4 w-4',
+      field: 'h-4 w-4',
     },
   },
 });

@@ -5,6 +5,7 @@ import { View, Pressable, TextInput } from 'react-native';
 import { tva, withStyleContext, type VariantProps } from '@gluestack-ui/utils/nativewind-utils';
 import { withUniwind } from 'uniwind';
 import { UIIcon } from '@gluestack-ui/core/icon/creator';
+import { FIELD_HEIGHT_CLASS, MULTILINE_FIELD_HEIGHT_CLASS } from '@/components/ui/field-height';
 
 const SCOPE = 'INPUT';
 
@@ -18,7 +19,13 @@ const UIInput = createInput({
 });
 
 const inputStyle = tva({
-  base: 'min-h-9 w-full flex-row items-center rounded-md border border-border  dark:bg-input/30 bg-transparent shadow-xs transition-[color,box-shadow] overflow-hidden data-[focus=true]:outline-none data-[focus=true]:border-ring dark:data-[focus=true]:border-ring data-[focus=true]:web:ring-[3px] data-[focus=true]:web:ring-ring/50 data-[invalid=true]:border-destructive/40 dark:data-[invalid=true]:border-destructive/40 data-[invalid=true]:web:ring-destructive/20 dark:data-[invalid=true]:web:ring-destructive/40 data-[disabled=true]:pointer-events-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50 px-3 gap-2',
+  base: 'w-full flex-row items-center rounded-lg border border-border  dark:bg-input/30 bg-transparent shadow-xs transition-[color,box-shadow] overflow-hidden data-[focus=true]:outline-none data-[focus=true]:border-ring dark:data-[focus=true]:border-ring data-[focus=true]:web:ring-[3px] data-[focus=true]:web:ring-ring/50 data-[invalid=true]:border-destructive/40 dark:data-[invalid=true]:border-destructive/40 data-[invalid=true]:web:ring-destructive/20 dark:data-[invalid=true]:web:ring-destructive/40 data-[disabled=true]:pointer-events-none data-[disabled=true]:cursor-not-allowed data-[disabled=true]:opacity-50',
+  variants: {
+    multiline: {
+      true: MULTILINE_FIELD_HEIGHT_CLASS,
+      false: FIELD_HEIGHT_CLASS,
+    },
+  },
 });
 
 const inputIconStyle = tva({
@@ -29,8 +36,9 @@ const inputSlotStyle = tva({
   base: 'justify-center items-center web:disabled:cursor-not-allowed',
 });
 
+// It fills the whole box, side padding included, so a tap anywhere in the box reaches it.
 const inputFieldStyle = tva({
-  base: 'flex-1 text-foreground text-sm md:text-sm py-1 h-full placeholder:text-muted-foreground  web:outline-none ios:leading-[0px] web:cursor-text web:data-[disabled=true]:cursor-not-allowed',
+  base: 'flex-1 self-stretch px-3 text-foreground text-sm md:text-sm py-1 placeholder:text-muted-foreground  web:outline-none ios:leading-[0px] web:cursor-text web:data-[disabled=true]:cursor-not-allowed',
 });
 
 type IInputProps = Readonly<
@@ -38,10 +46,17 @@ type IInputProps = Readonly<
     VariantProps<typeof inputStyle> & { readonly className?: string }
 >;
 const Input = React.forwardRef<React.ComponentRef<typeof UIInput>, IInputProps>(function Input(
-  { className, ...props },
+  { className, multiline = false, ...props },
   ref,
 ) {
-  return <UIInput ref={ref} {...props} className={inputStyle({ class: className })} context={{}} />;
+  return (
+    <UIInput
+      ref={ref}
+      {...props}
+      className={inputStyle({ multiline, class: className })}
+      context={{}}
+    />
+  );
 });
 
 type IInputIconProps = Readonly<

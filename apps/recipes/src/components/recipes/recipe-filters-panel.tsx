@@ -80,7 +80,7 @@ export function RecipeFiltersPanel({
         <Text size="sm" bold>
           {strings.ingredient}
         </Text>
-        <Input className="min-h-11">
+        <Input>
           <InputField
             value={filters.ingredient}
             onChangeText={(ingredient) => onChange({ ingredient })}
@@ -93,7 +93,7 @@ export function RecipeFiltersPanel({
       </VStack>
       <Button
         variant={filters.favoritesOnly ? 'default' : 'outline'}
-        className="min-h-11"
+        size="field"
         // gluestack's Button reads `role`; it ignores accessibilityRole and forces "button".
         role="checkbox"
         aria-checked={filters.favoritesOnly}

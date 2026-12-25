@@ -24,7 +24,7 @@ export function AddExtraForm({ onAdd }: AddExtraFormProps) {
 
   return (
     <HStack space="sm" className="items-center">
-      <Input className="min-h-11 flex-1">
+      <Input className="flex-1">
         <InputField
           value={name}
           onChangeText={setName}
@@ -36,7 +36,7 @@ export function AddExtraForm({ onAdd }: AddExtraFormProps) {
           onSubmitEditing={submit}
         />
       </Input>
-      <Button className="min-h-11" isDisabled={!canAdd} onPress={submit}>
+      <Button size="field" isDisabled={!canAdd} onPress={submit}>
         <ButtonText>{es.groceryList.add}</ButtonText>
       </Button>
     </HStack>

@@ -10,6 +10,7 @@ import {
 import { UIIcon } from '@gluestack-ui/core/icon/creator';
 import { createSelect } from '@gluestack-ui/core/select/creator';
 import { withUniwind } from 'uniwind';
+import { FIELD_HEIGHT_CLASS } from '@/components/ui/field-height';
 import {
   Actionsheet,
   ActionsheetContent,
@@ -38,13 +39,14 @@ const selectStyle = tva({
 });
 
 const selectTriggerStyle = tva({
-  base: 'border border-border rounded flex-row items-center overflow-hidden data-[hover=true]:border-primary/80 data-[focus=true]:border-primary/80 data-[disabled=true]:opacity-40 data-[disabled=true]:data-[hover=true]:border-border/80',
+  base: `${FIELD_HEIGHT_CLASS} border border-border rounded flex-row items-center overflow-hidden data-[hover=true]:border-primary/80 data-[focus=true]:border-primary/80 data-[disabled=true]:opacity-40 data-[disabled=true]:data-[hover=true]:border-border/80`,
   variants: {
+    // Only the text size changes (see selectInputStyle); every trigger has the same height.
     size: {
-      xl: 'min-h-12',
-      lg: 'min-h-11',
-      md: 'min-h-10',
-      sm: 'min-h-9',
+      xl: '',
+      lg: '',
+      md: '',
+      sm: '',
     },
     variant: {
       underlined:

@@ -142,7 +142,7 @@ export default function CookWithScreen() {
       >
         <Text className="text-muted-foreground">{strings.intro}</Text>
         <HStack space="sm" className="items-center">
-          <Input className="min-h-12 flex-1 rounded-[10px] bg-secondary px-4">
+          <Input className="flex-1">
             <InputField
               value={typed}
               onChangeText={setTyped}
@@ -154,7 +154,7 @@ export default function CookWithScreen() {
               blurOnSubmit={false}
             />
           </Input>
-          <Button className="min-h-12" isDisabled={typed.trim() === ''} onPress={() => add(typed)}>
+          <Button size="field" isDisabled={typed.trim() === ''} onPress={() => add(typed)}>
             <ButtonText>{strings.add}</ButtonText>
           </Button>
         </HStack>
@@ -273,7 +273,7 @@ export default function CookWithScreen() {
           {strings.staplesHint}
         </Text>
         <HStack space="sm" className="items-center">
-          <Input className="min-h-12 flex-1 rounded-[10px] bg-secondary px-4">
+          <Input className="flex-1">
             <InputField
               value={typedStaple}
               onChangeText={setTypedStaple}
@@ -287,7 +287,7 @@ export default function CookWithScreen() {
           </Input>
           <Button
             variant="outline"
-            className="min-h-12"
+            size="field"
             isDisabled={typedStaple.trim() === ''}
             onPress={() => addStaples(typedStaple)}
           >

@@ -62,7 +62,7 @@ export function SelectField<T>({
       >
         <SelectTrigger
           size="sm"
-          className="min-h-11 justify-between rounded-md pr-3"
+          className="justify-between rounded-lg pr-3"
           accessibilityLabel={`${accessibleLabel}: ${selectedLabel}`}
         >
           <SelectInput

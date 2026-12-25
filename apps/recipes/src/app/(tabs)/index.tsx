@@ -99,9 +99,13 @@ export default function RecipesScreen() {
       </VStack>
       {hasRecipes ? (
         <>
-          <Input className="min-h-12 rounded-[10px] bg-secondary px-4">
-            <Icon name="magnifying-glass" size={20} colorClassName="accent-muted-foreground" />
+          <Input>
+            {/* Drawn over the field, so a tap on the icon also reaches the field. */}
+            <View className="pointer-events-none absolute left-3">
+              <Icon name="magnifying-glass" size={20} colorClassName="accent-muted-foreground" />
+            </View>
             <InputField
+              className="pl-10"
               value={query}
               onChangeText={setQuery}
               placeholder={es.recipes.searchPlaceholder}
