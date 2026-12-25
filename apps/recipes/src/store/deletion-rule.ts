@@ -2,6 +2,7 @@ import type { CellOrUndefined } from 'tinybase';
 
 import type { AppSchemas } from './create-store';
 import {
+  allCells,
   type ById,
   type Cells,
   type Changes,
@@ -109,11 +110,9 @@ function forEachRow(
   rows: ById<Record<string, unknown>>,
   action: (tableId: string, rowId: string, cells: StampedCells) => void,
 ): void {
-  // Compared with rows that have no cells, TinyBase returns every cell in them.
-  const [tables] = store.getMergeableCellDiff(mapIds(rows, (ids) => mapIds(ids, () => ({}))));
-  for (const [tableId, table] of Object.entries(tables)) {
-    for (const [rowId, [cells]] of Object.entries(table?.[0] ?? {})) {
-      action(tableId, rowId, cells);
+  for (const [tableId, table] of Object.entries(allCells(store, rows))) {
+    for (const [rowId, cells] of Object.entries(table ?? {})) {
+      action(tableId, rowId, cells ?? {});
     }
   }
 }
@@ -122,6 +121,26 @@ function forEachRow(
 function recipeOf({ recipe }: TableRule, rowId: string, recipeId: unknown): string | undefined {
   const id = recipe === 'recipeId' ? recipeId : rowId;
   return recipe !== undefined && typeof id === 'string' ? id : undefined;
+}
+
+/**
+ * Whether the row's marker is there for sure, so the row isn't deleted. A deleted
+ * marker isn't in the store, or shows the schema's default, which is empty or 0.
+ * Asking this first is several times faster than reading the stamps of tens of
+ * thousands of rows.
+ */
+export function hasMarker(store: StampedStore, tableId: string, rowId: string): boolean {
+  const marker = tableRules.get(tableId)?.marker;
+  return marker !== undefined && Boolean(store.getCell(tableId, rowId, marker));
+}
+
+/**
+ * The recipe whose deletion takes this row with it, the row itself if it is one.
+ * `recipeId` is what the row's cell of that name says, if it has one.
+ */
+export function recipeOfRow(tableId: string, rowId: string, recipeId: unknown): string | undefined {
+  const rule = tableRules.get(tableId);
+  return tableId === 'recipes' ? rowId : rule && recipeOf(rule, rowId, recipeId);
 }
 
 /** The rows that aren't the same as in the last check, all of them the first time. */
@@ -155,21 +174,11 @@ export function checkDeletions(store: StampedStore, last?: CheckedRows): Deletio
   };
   const changedRows = changedSince(last, rows);
 
-  /**
-   * Whether the row's marker is there for sure. A deleted one isn't in the store,
-   * or shows the schema's default, which is empty or 0. Asking this first is
-   * several times faster than reading the stamps of tens of thousands of rows.
-   */
-  const hasMarker = (tableId: string, rowId: string) => {
-    const marker = tableRules.get(tableId)?.marker;
-    return marker !== undefined && Boolean(store.getCell(tableId, rowId, marker));
-  };
-
   const deletedRecipes = new Map(last?.deletedRecipes);
   const changedRecipes = Object.keys(changedRows.recipes ?? {});
   // They may not be deleted any more: recipes with a fixed id can be added again.
   changedRecipes.forEach((id) => deletedRecipes.delete(id));
-  const withoutMarker = changedRecipes.filter((id) => !hasMarker('recipes', id));
+  const withoutMarker = changedRecipes.filter((id) => !hasMarker(store, 'recipes', id));
   forEachRow(
     store,
     { recipes: Object.fromEntries(withoutMarker.map((id) => [id, {}])) },
@@ -192,7 +201,7 @@ export function checkDeletions(store: StampedStore, last?: CheckedRows): Deletio
       mapIds(candidates, (hash, rowId) => {
         const recipeId = recipeOf(rule, rowId, store.getCell(tableId, rowId, 'recipeId'));
         const recipeIsDeleted = recipeId !== undefined && deletedRecipes.has(recipeId);
-        return recipeIsDeleted || !hasMarker(tableId, rowId) ? hash : undefined;
+        return recipeIsDeleted || !hasMarker(store, tableId, rowId) ? hash : undefined;
       })
     );
   });

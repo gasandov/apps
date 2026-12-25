@@ -48,6 +48,16 @@ export function mapIds<From, To>(
   return Object.fromEntries(changed);
 }
 
+/** Every cell of these rows, deleted ones included. Rows the store doesn't have are left out. */
+export function allCells(
+  store: StampedStore,
+  rows: ById<Record<string, unknown>>,
+): ById<ById<ById<Stamp<CellOrUndefined>>>> {
+  // Compared with rows that have no cells, TinyBase returns every cell in them.
+  const [tables] = store.getMergeableCellDiff(mapIds(rows, (ids) => mapIds(ids, () => ({}))));
+  return mapIds(tables, ([tableRows]) => mapIds(tableRows, ([cells]) => cells));
+}
+
 /** The changes in the form TinyBase merges, without the tables that have none. */
 export function toStampedTables(changes: Changes): StampedTables {
   return mapIds(changes, (rows): TableStamp | undefined =>
