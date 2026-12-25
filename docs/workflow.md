@@ -8,7 +8,7 @@ Every app and feature goes through the same steps. Each step has a Claude skill.
 | 2. Decisions | `record-decision` | `docs/decisions/NNNN-<title>.md`, after the owner chooses |
 | 3. Plan | `plan-feature` | Task list in the spec, split into small PRs |
 | 4. Build | `build-feature` | Branch + PR with code, tests and Spanish strings |
-| 5. Review | `review-pr` (starts `code-reviewer` and `finding-verifier`); `test-writer` first, only if logic changed | Confirmed findings fixed before the owner reviews |
+| 5. Review | `review-pr` for risky changes, `/code-review high` for other code ([which one](#which-review)); `test-writer` first, only if logic changed | Confirmed findings fixed before the owner reviews |
 | 6. Release | `prepare-release` | Version, changelog, release checklist |
 
 New app: run the `new-app` skill first, which creates `apps/<name>/` with its own `CLAUDE.md`.
@@ -18,6 +18,17 @@ Token budget: see [token-budget.md](token-budget.md). In short: `spanish-ui-chec
 Review: [review-learnings.md](review-learnings.md) holds what the owner has taught the reviewer; [review-benchmark.md](review-benchmark.md) says how to measure it.
 
 UX: [docs/ux-guidelines.md](ux-guidelines.md) holds the shared design, flow and accessibility rules used by the `ux-design` skill and the `ux-reviewer` subagent.
+
+## Which review
+Every PR gets one of these before it is opened ([0026](decisions/0026-own-pr-reviewer.md)):
+
+| Change | Review |
+|---|---|
+| Touches data, sync, sign-in or security, money, SQL or deploys, **however small** | `review-pr` |
+| Any other code | Claude Code's `/code-review high` |
+| Docs only | None: read the diff |
+
+When in doubt, use `review-pr`. It finds more, but uses about 3.5 times as many tokens ([results](review-benchmark.md#results)).
 
 ## Branches and PRs
 - Branch names: `feat/<app>/<short-name>`, `fix/<app>/<short-name>`, `kit/<short-name>` for kit changes.
