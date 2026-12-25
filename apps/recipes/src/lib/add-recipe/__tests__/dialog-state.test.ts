@@ -4,6 +4,7 @@ import {
   type AddRecipeDialogState,
   type AddRecipeEvent,
   type AddRecipeStep,
+  asksBeforeLeaving,
   CLOSED,
   leaveQuestion,
 } from '../dialog-state';
@@ -119,6 +120,15 @@ describe('the question', () => {
 
   it('does not change when the user asks to leave another way', () => {
     expect(addRecipeDialog(asked, BACK)).toBe(asked);
+  });
+});
+
+describe('asksBeforeLeaving', () => {
+  it('is true only while there is something to lose', () => {
+    const asking = STATES.filter(([activity, step]) => asksBeforeLeaving(during(activity, step)));
+    expect(asking).toEqual(BUSY);
+    const closed = addRecipeDialog(during('recording', 'dictate'), { type: 'finish' });
+    expect(asksBeforeLeaving(closed)).toBe(false);
   });
 });
 

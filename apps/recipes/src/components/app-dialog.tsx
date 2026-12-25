@@ -28,6 +28,8 @@ type AppDialogProps = Readonly<{
   title: string;
   /** Escape, Android's back button and the X. */
   onRequestClose: () => void;
+  /** The dialog is on screen. */
+  onShow?: () => void;
   /** A tap outside the card. Leave it out to ignore those taps. */
   onBackdropPress?: () => void;
   /** `bottom` is at the bottom on phones and centered from `md` up. */
@@ -81,6 +83,7 @@ export function AppDialog({
   visible,
   title,
   onRequestClose,
+  onShow,
   onBackdropPress,
   placement = 'center',
   role = 'dialog',
@@ -122,7 +125,10 @@ export function AppDialog({
       visible={visible}
       transparent
       animationType="fade"
-      onShow={() => setOpenings((count) => count + 1)}
+      onShow={() => {
+        setOpenings((count) => count + 1);
+        onShow?.();
+      }}
       onRequestClose={requestClose}
     >
       <OverlayContext value={topOverlay}>

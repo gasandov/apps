@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { type Dispatch, useCallback, useEffect, useState } from 'react';
+import { type Dispatch, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { AppDialog } from '@/components/app-dialog';
@@ -12,13 +12,18 @@ import { ImportStep } from '@/components/recipes/add/import-step';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { es } from '@/i18n/es';
+import { addBackEntry, type RemoveBackEntry, warnBeforeUnload } from '@/lib/add-recipe/back-entry';
 import type { AddRecipeState } from '@/lib/add-recipe/close-action';
 import {
   type AddRecipeDialogState,
   type AddRecipeEvent,
+  asksBeforeLeaving,
   leaveQuestion,
 } from '@/lib/add-recipe/dialog-state';
 import { EMPTY_IMPORT } from '@/lib/import/import-content';
+
+/** Longest an iPhone may take to show the dialog; it normally takes under a second. */
+const SHOW_TIMEOUT_MS = 3000;
 
 type AddRecipeDialogProps = Readonly<{
   state: AddRecipeDialogState;
@@ -46,16 +51,41 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
     [dispatch],
   );
 
-  // The browser's back button changes the page behind, so the dialog must not just stay there.
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !visible) return undefined;
-    const onBack = () => dispatch({ type: 'leave', to: 'close', request: 'explicit' });
-    window.addEventListener('popstate', onBack);
-    return () => window.removeEventListener('popstate', onBack);
-  }, [visible, dispatch]);
+  // A ref, because a second tap can come before the dialog knows it is closing.
+  const formOpened = useRef(false);
 
-  function openForm(url = '') {
+  const asks = asksBeforeLeaving(state);
+  const onBrowserBack = useEffectEvent(() => {
+    dispatch({ type: 'leave', to: 'close', request: 'explicit' });
+    return asks;
+  });
+  const removeBackEntry = useRef<RemoveBackEntry>(null);
+  useEffect(() => {
+    if (!visible) return undefined;
+    formOpened.current = false;
+    const remove = addBackEntry(() => onBrowserBack());
+    removeBackEntry.current = remove;
+    return () => void remove();
+  }, [visible]);
+
+  useEffect(() => (asks ? warnBeforeUnload() : undefined), [asks]);
+
+  // An iPhone doesn't show a dialog while another one is up, and doesn't say so. Without this the
+  // app would take it for open, and no button could open it again.
+  const [shown, setShown] = useState(false);
+  useEffect(() => (visible ? () => setShown(false) : undefined), [visible]);
+  useEffect(() => {
+    if (Platform.OS !== 'ios' || !visible || shown) return undefined;
+    const timer = setTimeout(() => dispatch({ type: 'finish' }), SHOW_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [visible, shown, dispatch]);
+
+  async function openForm(url = '') {
+    if (formOpened.current) return;
+    formOpened.current = true;
     dispatch({ type: 'finish' });
+    // First, or going back from the form would stop at the dialog's entry.
+    await removeBackEntry.current?.();
     // Push: the screen that opened the dialog stays underneath.
     router.push(url === '' ? '/recipes/new' : { pathname: '/recipes/new', params: { url } });
   }
@@ -70,7 +100,7 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
         return (
           <AddRecipeChoices
             onChoose={(choice) =>
-              choice === 'write' ? openForm() : dispatch({ type: 'choose', step: choice })
+              choice === 'write' ? void openForm() : dispatch({ type: 'choose', step: choice })
             }
           />
         );
@@ -81,17 +111,17 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
             onContentChange={setImportContent}
             onDraft={() => {
               setImportContent(EMPTY_IMPORT);
-              openForm();
+              void openForm();
             }}
-            onWriteByHand={openForm}
+            onWriteByHand={(url) => void openForm(url)}
             onStateChange={report}
           />
         );
       case 'dictate':
         return (
           <DictateStep
-            onDraft={() => openForm()}
-            onWriteByHand={() => openForm()}
+            onDraft={() => void openForm()}
+            onWriteByHand={() => void openForm()}
             onStateChange={report}
           />
         );
@@ -101,6 +131,7 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
   return (
     <AppDialog
       visible={visible}
+      onShow={() => setShown(true)}
       placement="bottom"
       title={asking ? question.title : titleOf(state)}
       role={asking ? 'alertdialog' : 'dialog'}

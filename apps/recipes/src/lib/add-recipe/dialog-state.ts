@@ -84,6 +84,11 @@ export function addRecipeDialog(
   }
 }
 
+/** Whether leaving now, by a clear request, needs an answer from the user first. */
+export function asksBeforeLeaving({ visible, activity }: AddRecipeDialogState): boolean {
+  return visible && closeAction(activity, 'explicit') === 'ask';
+}
+
 /** The question to ask before losing what the step is doing; each has its text in `es.addRecipe`. */
 export type LeaveQuestion = 'importing' | 'recording' | 'building';
 

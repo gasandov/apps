@@ -219,7 +219,7 @@ Approved choices:
 
 The old addresses `/recipes/import` and `/recipes/dictate` open the dialog at that step, over the recipe list. A dictation never starts by itself.
 
-What closes the dialog ("<", back to the choices, follows the second column, and so does the browser's back button once the page behind has changed):
+What closes the dialog ("<", back to the choices, follows the second column, and so does the browser's back button, which never changes the page behind; reloading or closing the tab asks too):
 
 | State | Tap outside | X, Escape, Android back |
 |---|---|---|
