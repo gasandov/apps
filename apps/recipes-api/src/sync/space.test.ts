@@ -183,6 +183,31 @@ describe('sync room on the real TinyBase server', () => {
     return { db, rows, state, run, abort, start, connect, sync, sendRaw };
   }
 
+  it('takes the time stamps of 1970 that sample recipes have, and keeps newer changes', async () => {
+    const { start, sync, abort } = await setup();
+    const id = 'sample-red-rice';
+    const withSample = (time: number) => {
+      const sample = createMergeableStore('samples', () => time);
+      sample.setRow('recipes', id, { title: 'Arroz rojo', notes: '', prepMinutes: null });
+      return createMergeableStore().merge(sample);
+    };
+    const [first, second, third] = [withSample(1), withSample(1), createMergeableStore()];
+    const a = await sync('a', first);
+    first.setCell('recipes', id, 'title', 'Mi arroz');
+    await sync('b', second);
+    expect(second.getContent()).toEqual(first.getContent());
+    a.close();
+    await start();
+    await sync('a', third);
+    expect(third.getMergeableContent()).toEqual(first.getMergeableContent());
+    expect(third.getRow('recipes', id)).toEqual({
+      title: 'Mi arroz',
+      notes: '',
+      prepMinutes: null,
+    });
+    expect(abort).not.toHaveBeenCalled();
+  });
+
   it('syncs two devices, saves, and loads the same after a restart', async () => {
     const { start, sync, abort } = await setup();
     const [first, second, third] = [1, 2, 3].map(() => createMergeableStore());
