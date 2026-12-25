@@ -322,6 +322,31 @@ describe('a first download that did not finish', () => {
     expect(relay.hasRow('recipes', PASTA)).toBe(true);
   });
 
+  it('starts again if one more deleted sample arrives while it restores the others', async () => {
+    const [old, fresh, server] = [withSamples(), withSamples(), newServer()];
+    // The old device is still uploading: only some of its samples are in the space.
+    while (server.getRowIds('recipes').length === 0) {
+      copyPartToRelay(old.store, server, { size: 700 });
+    }
+    expect(server.getRowIds('recipes').length).toBeLessThan(3);
+    SAMPLE_IDS.forEach((id) => deleteRecipe(fresh.store, id));
+    fresh.relay = createFirstRelay();
+    fresh.relay.merge(server);
+    const finish = () =>
+      finishFirstDownload(fresh.store, fresh.relay, server.getMergeableContentHashes());
+
+    const finishing = finish();
+    copyToRelay(old.store, server);
+    fresh.relay.merge(server);
+    expect(await finishing).toBe(false);
+    expect(() => copyToRelay(fresh.store, fresh.relay)).toThrow('before finishFirstDownload');
+    expect(await finish()).toBe(true);
+    sync(server, fresh);
+    sync(server, old);
+    expect(listRecipeIds(old.store).sort()).toEqual([...SAMPLE_IDS].sort());
+    expect(seenOn(fresh)).toEqual(seenOn(old));
+  });
+
   it('can be repeated after closing the app at any step', async () => {
     for (const step of ['downloaded', 'restored', 'first part'] as const) {
       const { old, server } = await spaceWithSamples();

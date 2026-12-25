@@ -112,8 +112,10 @@ async function undoDeletions(
  * server sent (see `readServerHashes`). TinyBase doesn't fail if a download is
  * cut short, but then they aren't those of the relay: this returns false, changes
  * nothing, and the relay keeps refusing uploads. The same happens if another
- * device changed something meanwhile. Call the synchronizer's `load()`, which
- * brings the rest and asks for the hashes again, and try once more.
+ * device changed something meanwhile. It also returns false if one more sample
+ * that was deleted here arrived while it restored the others. Call the
+ * synchronizer's `load()`, which brings the rest and asks for the hashes again,
+ * and try once more.
  *
  * After true, samples deleted here that the others still have are back in the
  * saved store. Save it before noting that the first sync is done: if the app
@@ -133,6 +135,10 @@ export async function finishFirstDownload(
   const samples = samplesDeletedHere(store, relay);
   if (samples.size > 0) {
     await mergeChanges(store, await undoDeletions(store, relay, samples));
+    // The relay is connected: another one may have arrived meanwhile.
+    if (samplesDeletedHere(store, relay).size > 0) {
+      return false;
+    }
   }
   allowUploads(relay);
   return true;
