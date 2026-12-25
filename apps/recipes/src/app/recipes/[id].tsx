@@ -15,6 +15,7 @@ import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
+import { forgetRecipeChat } from '@/hooks/use-recipe-chat';
 import { useRemovePhoto } from '@/hooks/use-remove-photo';
 import { es } from '@/i18n/es';
 import { ingredientParts } from '@/lib/ingredient-text';
@@ -239,6 +240,7 @@ function RecipeDetail({
           // Leave first, so the screen doesn't flash "not found" for the deleted recipe.
           goBack();
           deleteRecipe(store, recipe.id);
+          forgetRecipeChat(recipe.id);
           removePhotoOnceSaved(recipe.photoUri);
         }}
       />
