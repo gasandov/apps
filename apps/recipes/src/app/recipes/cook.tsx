@@ -2,12 +2,13 @@ import { Link } from 'expo-router';
 import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
+import { FieldButton } from '@/components/fields/field-button';
+import { TextField } from '@/components/fields/text-field';
 import { RecipeThumbnail } from '@/components/menu/recipe-thumbnail';
 import { Pager } from '@/components/pager';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
-import { Input, InputField } from '@/components/ui/input';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
@@ -142,21 +143,20 @@ export default function CookWithScreen() {
       >
         <Text className="text-muted-foreground">{strings.intro}</Text>
         <HStack space="sm" className="items-center">
-          <Input className="min-h-12 flex-1 rounded-[10px] bg-secondary px-4">
-            <InputField
-              value={typed}
-              onChangeText={setTyped}
-              onSubmitEditing={() => add(typed)}
-              placeholder={strings.inputPlaceholder}
-              aria-label={strings.inputLabel}
-              autoCorrect={false}
-              returnKeyType="done"
-              blurOnSubmit={false}
-            />
-          </Input>
-          <Button className="min-h-12" isDisabled={typed.trim() === ''} onPress={() => add(typed)}>
+          <TextField
+            className="flex-1"
+            value={typed}
+            onChangeText={setTyped}
+            onSubmitEditing={() => add(typed)}
+            placeholder={strings.inputPlaceholder}
+            aria-label={strings.inputLabel}
+            autoCorrect={false}
+            returnKeyType="done"
+            blurOnSubmit={false}
+          />
+          <FieldButton isDisabled={typed.trim() === ''} onPress={() => add(typed)}>
             <ButtonText>{strings.add}</ButtonText>
-          </Button>
+          </FieldButton>
         </HStack>
         {suggestions.length > 0 ? (
           <View
@@ -273,26 +273,24 @@ export default function CookWithScreen() {
           {strings.staplesHint}
         </Text>
         <HStack space="sm" className="items-center">
-          <Input className="min-h-12 flex-1 rounded-[10px] bg-secondary px-4">
-            <InputField
-              value={typedStaple}
-              onChangeText={setTypedStaple}
-              onSubmitEditing={() => addStaples(typedStaple)}
-              placeholder={strings.staplesPlaceholder}
-              aria-label={strings.staplesLabel}
-              autoCorrect={false}
-              returnKeyType="done"
-              blurOnSubmit={false}
-            />
-          </Input>
-          <Button
+          <TextField
+            className="flex-1"
+            value={typedStaple}
+            onChangeText={setTypedStaple}
+            onSubmitEditing={() => addStaples(typedStaple)}
+            placeholder={strings.staplesPlaceholder}
+            aria-label={strings.staplesLabel}
+            autoCorrect={false}
+            returnKeyType="done"
+            blurOnSubmit={false}
+          />
+          <FieldButton
             variant="outline"
-            className="min-h-12"
             isDisabled={typedStaple.trim() === ''}
             onPress={() => addStaples(typedStaple)}
           >
             <ButtonText>{strings.add}</ButtonText>
-          </Button>
+          </FieldButton>
         </HStack>
         {staples.length > 0 ? (
           <View className="flex-row flex-wrap gap-2 pt-1">

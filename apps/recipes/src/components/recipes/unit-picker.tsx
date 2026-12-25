@@ -1,4 +1,4 @@
-import { SelectField } from '@/components/select-field';
+import { SelectField } from '@/components/fields/select-field';
 import { es } from '@/i18n/es';
 import { UNIT_CODES, type UnitCode } from '@apps/shared';
 

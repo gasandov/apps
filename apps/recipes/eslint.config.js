@@ -43,4 +43,22 @@ module.exports = defineConfig([
       ],
     },
   },
+  {
+    // Every field looks the same: screens use the app's own fields, not the generic ones.
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/components/fields/**', 'src/components/ui/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/components/ui/input', '**/components/ui/select'],
+              message: 'Use the fields in src/components/fields (or FormField) instead.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]);
