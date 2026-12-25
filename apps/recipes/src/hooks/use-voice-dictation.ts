@@ -82,6 +82,8 @@ export function useVoiceDictation(): VoiceDictation {
     setLiveText('');
     setSeconds(0);
     try {
+      const support = await probeExpoRecognizerSupport();
+      if (signal.aborted) return; // The user left: don't ask for the microphone.
       const next = createDictationSession(
         {
           recorder: createVoiceRecorder(createExpoRecorderEngine(), {
@@ -89,7 +91,7 @@ export function useVoiceDictation(): VoiceDictation {
           }),
           onDevice: createOnDeviceTranscriber(createExpoSpeechEngine()),
           upload: (recording, name) => chefClient.transcribeAudio(recording, name, signal),
-          support: await probeExpoRecognizerSupport(),
+          support,
         },
         { onPartial: setLiveText },
       );
