@@ -15,10 +15,10 @@ All are US$0.
 3. **A wrapper that hides data from the synchronizer.** Little extra memory, but it depends on private parts of TinyBase that any update can change.
 
 ## Decision
-The owner chose **option 2** on 2026-12-24. The lists and the copy are in `apps/recipes/src/store/synced-data.ts`, the relay in `relay.ts`.
+The owner chose **option 2** on 2026-12-24. The lists are in `apps/recipes/src/store/synced-data.ts`, the copy in `relay-copy.ts` and the relay in `relay.ts`.
 
 - **Lists say what syncs.** Each table, each setting and each cell of a recipe is marked as syncing or not. A new one doesn't compile until someone chooses.
-- **The copy goes both ways and keeps the original time stamps.** It copies only what is newer, so running it again changes nothing. One exception: a sample deleted before the first sync comes back with a time just after its deletion (`first-sync.ts`, [0024](0024-sync-code-and-google.md)). Its cells that never sync, such as `photoUri`, come back empty: TinyBase can't load a row where only some cells are deleted.
+- **The copy goes both ways and keeps the original time stamps.** It copies only what is newer, so running it again changes nothing. One exception: a sample deleted before the first sync comes back with a time just after its deletion (`first-sync.ts`, [0024](0024-sync-code-and-google.md)). Its cells that never sync, such as `photoUri`, come back empty: TinyBase can't load a row where only some cells are deleted. As one device can bring a sample back while another deletes it, the deletion rule also takes a sample's row for deleted if any of its cells was deleted after the marker.
 - **Large uploads go in parts** (`upload-parts.ts`), cut by the size of the message. A recipe goes with its rows; one larger than a part is cut between rows and shows on other devices once it is complete.
 - **Nothing is uploaded before the first download ends.** The relay of a first sync refuses it until its hashes are the server's.
 - **`photoUri` never crosses**, in either direction.
@@ -33,6 +33,6 @@ The owner also decided that **sync ships (S5) before photos do (S8)**. Until the
 - Nothing changes in what is saved, and nothing is lost. Without sync there is no relay and no cost.
 - With 1,000 recipes, in Node on a Mac, the first copy takes about 0.4 to 0.5 seconds and a later edit under 10 ms. Phones are not measured yet: S4 does it before S5 ships.
 - The relay is rebuilt from the saved store each time the app opens, so changes made offline are never only in the relay.
-- The copy leaves out changes dated more than 5 minutes ahead, in both directions, and says when their time comes. They stay where they are until then. TinyBase would skip them too, but its hash would change on every copy and the exchange would never end. For the same reason, the relay itself takes whatever the server sends: the room has already checked it against its own clock.
-- A device that deleted a sample while offline, before another one deleted it and brought it back on its first sync, sees it come back too.
+- The copy leaves out changes dated more than 5 minutes ahead, in both directions, and says when their time comes. They stay where they are until then. A row that the other side doesn't have yet waits whole, and a new recipe waits for all its rows, so that nobody sees one without its title. TinyBase would skip them too, but its hash would change on every copy and the exchange would never end. For the same reason, the relay itself takes whatever the server sends: the room has already checked it against its own clock.
+- A device that deleted a sample while offline, before another one deleted it and brought it back on its first sync, sees it come back too. If a third one edited it meanwhile, it ends deleted on all of them.
 - Deleting something on one device while another edits it ends with it deleted, whichever came last ([0024](0024-sync-code-and-google.md)). «Limpiar marcados» deletes nothing, so a grocery tick made meanwhile is never lost to it.
