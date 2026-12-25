@@ -32,4 +32,4 @@ The owner also decided that **sync ships (S5) before photos do (S8)**. Until the
 - With 1,000 recipes, in Node on a Mac, the first copy takes about 0.4 to 0.5 seconds and a later edit about 4 ms. Phones are not measured yet: S4 does it before S5 ships.
 - The relay is rebuilt from the saved store each time the app opens, so changes made offline are never only in the relay.
 - Changes dated more than 5 minutes ahead don't enter the relay, just as the server ignores them. They stay on the device.
-- Deleting a recipe on one device while another edits it, or changes its photo, still ends badly. S4 owns that conflict.
+- Deleting a recipe on one device while another edits it, or changes its photo, still ends badly. So does deleting a dish, a grocery line, a step or an ingredient that another device edits. S4 owns these conflicts.

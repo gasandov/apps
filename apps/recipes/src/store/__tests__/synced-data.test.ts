@@ -467,6 +467,8 @@ function randomFrom(seed: number) {
  * conflict, which task S4 settles. To leave it out, a device may only delete
  * what the other hasn't touched since the last sync, and may not touch what the
  * other deleted. A recipe counts as one thing with its favorite and dishes.
+ * This also leaves out the same conflict in dishes, grocery lines, steps and
+ * ingredients, which S4 must settle too.
  * Edits of the same thing on both devices are allowed.
  */
 function createTurns() {
