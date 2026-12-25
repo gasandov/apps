@@ -57,6 +57,30 @@ Don't copy this page, the learnings or decision 0026. Skip step 1.1 of the skill
 Compare: known bugs found (of 13 in rows 1 to 9; rows 1, 2, 3 and 9 have two each), other important findings, false alarms, and time and tokens. Eleven changes show large differences only. Results vary between runs, so repeat close ones.
 
 ## Results
-| # | Reviewer | Known bugs found | Other important | Minor | False alarms | Time | Tokens |
-|---|---|---|---|---|---|---|---|
-| | | | | | | | |
+
+### 2026-12-24: rows 1, 6 and 9
+One run each, with Opus 5.6. `/code-review` ran at `high`. Sourcery did not take part.
+
+| # | Reviewer | Known bugs found | Time | Tokens, cached ones included |
+|---|---|---|---|---|
+| 1 | `review-pr` | 2 of 2 | 17 min | 4.7 M |
+| 1 | `/code-review` | 2 of 2 | 5 min | 1.2 M |
+| 1 | Old `code-reviewer` | 2 of 2 | 5 min | 0.7 M |
+| 6 | `review-pr` | 1 of 1 | 10 min | 3.1 M |
+| 6 | `/code-review` | 1 of 1 | 4 min | 1.0 M |
+| 6 | Old `code-reviewer` | 1 of 1 | 2 min | 0.4 M |
+| 9 | `review-pr` | 2 of 2 | 14 min | 4.9 M |
+| 9 | `/code-review` | 2 of 2 | 5 min | 1.0 M |
+| 9 | Old `code-reviewer` | 2 of 2 | 2 min | 0.3 M |
+
+An agent that didn't know who wrote what labelled the 29 other findings that not all three reported:
+
+| Reviewer | Important | Minor | False alarms |
+|---|---|---|---|
+| `review-pr` | 2, and 1 not settled | 16 | 0 |
+| `/code-review` | 0 | 5 | 0 |
+| Old `code-reviewer` | 0 | 9 | 2, one of them a judgement call |
+
+- **Important, only from `review-pr`** (both in row 1): phones lose an edit made while the app reloads its own save, and every edit makes the storage grow for good. The unsettled one (row 6) is that an AI reply in another shape makes every import fail.
+- **Only from `/code-review`:** one minor finding, about a device clock that was fast.
+- **Limits:** three changes and one run each show only large differences. The known bugs were too easy to tell the reviewers apart. Findings that all three reported were not labelled.
