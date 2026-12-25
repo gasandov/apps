@@ -1,10 +1,11 @@
 import type { AppStore } from '@/store/create-store';
 import { addRecipe, toggleFavorite } from '@/store/recipes';
+import { MOCK_ID_PREFIX } from '@/store/synced-data';
 
 import { MOCK_SIZES, mockRecipes } from './mock-recipes';
 
 /** Row ids are "mock-<recipe number>-<row>"; real ids are UUIDs, so they never match. */
-const MOCK_ID = /^mock-(\d+)-\d+$/;
+const MOCK_ID = new RegExp(`^${MOCK_ID_PREFIX}(\\d+)-\\d+$`);
 
 /** Every seventh mock recipe is a favorite. */
 const FAVORITE_EVERY = 7;
@@ -32,7 +33,7 @@ function addMock(store: AppStore, number: number, now: number) {
   }
   let rows = 0;
   const createdAt = now - number * 60_000;
-  const deps = { newId: () => `mock-${number}-${rows++}`, now: () => createdAt };
+  const deps = { newId: () => `${MOCK_ID_PREFIX}${number}-${rows++}`, now: () => createdAt };
   const id = addRecipe(store, recipe, deps);
   if (number % FAVORITE_EVERY === 1) {
     toggleFavorite(store, id, deps);
