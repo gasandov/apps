@@ -3,6 +3,7 @@ import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-n
 
 import { ChatBubble } from '@/components/chef/chat-bubble';
 import { MessageBox } from '@/components/chef/message-box';
+import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -112,6 +113,8 @@ export function RecipeChatSheet({ visible, recipe, servings, onClose }: RecipeCh
           </View>
         </VStack>
       </KeyboardAvoidingView>
+      {/* Gone as soon as the sheet closes, not after its fade: that ends a check at once. */}
+      {visible ? <TurnstileHost /> : null}
       <ConfirmDialog
         visible={confirmClear}
         title={strings.newConversation}

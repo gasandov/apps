@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError } from '@/lib/chef/client';
@@ -14,11 +14,20 @@ export type ChefMenu = Readonly<{
   reset: () => void;
 }>;
 
-/** Asks CHEF for a week's menu. The plan is only a proposal: nothing is saved here. */
-export function useChefMenu(): ChefMenu {
+/**
+ * Asks CHEF for a week's menu. The plan is only a proposal: nothing is saved here.
+ * `visible` says whether the user is looking: closing cancels a running bot check, and that error
+ * must not be waiting for them when they come back.
+ */
+export function useChefMenu(visible: boolean): ChefMenu {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ChefErrorKind | null>(null);
   const [reply, setReply] = useState<MenuReply | null>(null);
+  const looking = useRef(visible);
+
+  useEffect(() => {
+    looking.current = visible;
+  }, [visible]);
 
   const generate = useCallback(
     (request: MenuRequest) => {
@@ -33,6 +42,7 @@ export function useChefMenu(): ChefMenu {
             else setReply(plan);
           },
           (failure: unknown) => {
+            if (!looking.current) return;
             setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
           },
         )

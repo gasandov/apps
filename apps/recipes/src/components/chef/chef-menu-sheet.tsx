@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Modal, ScrollView, View } from 'react-native';
 
+import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -88,7 +89,7 @@ export function ChefMenuSheet({
   onClose,
 }: ChefMenuSheetProps) {
   const store = useAppStore();
-  const { pending, error, reply, generate, reset } = useChefMenu();
+  const { pending, error, reply, generate, reset } = useChefMenu(visible);
   const [cuisines, setCuisines] = useState<string[]>([]);
   const [extraMeals, setExtraMeals] = useState<string[]>([
     ...(showBreakfast ? ['breakfast'] : []),
@@ -257,6 +258,8 @@ export function ChefMenuSheet({
           </HStack>
         </VStack>
       </View>
+      {/* Gone as soon as the sheet closes, not after its fade: that ends a check at once. */}
+      {visible ? <TurnstileHost /> : null}
     </Modal>
   );
 }

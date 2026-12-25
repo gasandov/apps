@@ -1,35 +1,98 @@
 /**
- * Native: the Turnstile bot check runs in a web view (`TurnstileHost`, mounted once at the app root).
- * This module is the bridge: `getTurnstileToken()` asks the host for a token and waits for it.
+ * The line where CHEF requests wait for a bot-check token. The check itself runs in a
+ * `TurnstileHost`: one at the app root, plus one inside each dialog that calls CHEF, because a
+ * dialog covers everything outside it. The host mounted last runs the checks.
  */
 
-export type TokenRequest = Readonly<{
+type Answer = Readonly<{
   resolve: (token: string) => void;
   reject: (reason: Error) => void;
 }>;
 
-let host: ((request: TokenRequest) => void) | undefined;
-// One check at a time: the web view serves a single request, so calls wait in line.
-let line: Promise<unknown> = Promise.resolve();
+export type TokenRequest = Answer &
+  Readonly<{
+    /** Different for each request, also when a check starts again in another host. */
+    id: number;
+  }>;
 
-/** Called by the host component; returns the function that removes it. */
-export function registerTurnstileHost(handler: (request: TokenRequest) => void): () => void {
-  host = handler;
-  return () => {
-    if (host === handler) host = undefined;
+/** Runs the given check; undefined means stop, because it ended or moved to another host. */
+export type ServeRequest = (request: TokenRequest | undefined) => void;
+
+type Check = Answer &
+  Readonly<{
+    /** The host on top when the token was asked for; if it closes, nobody waits for the answer. */
+    asker: ServeRequest;
+  }>;
+
+export type TurnstileLine = Readonly<{
+  /** Called by a host when it mounts; returns the function that removes it. */
+  registerHost: (serve: ServeRequest) => () => void;
+  /** A fresh single-use token. Rejects when the check fails, times out, is cancelled or its dialog closes. */
+  getToken: () => Promise<string>;
+}>;
+
+export function createTurnstileLine(): TurnstileLine {
+  /** Mounted hosts, the one on top last. */
+  const hosts: ServeRequest[] = [];
+  /** Checks in order; only the first one runs. */
+  let checks: readonly Check[] = [];
+  let lastId = 0;
+  let running: Readonly<{ host: ServeRequest; check: Check }> | undefined;
+
+  /** Makes the top host run the first check. */
+  function update(): void {
+    const host = hosts.at(-1);
+    const check = checks[0];
+    if (running?.host === host && running?.check === check) return;
+    const previous = running?.host;
+    const attempt = host && check ? { host, check } : undefined;
+    running = attempt;
+    if (previous !== attempt?.host) previous?.(undefined);
+    if (!attempt) return;
+
+    // Each attempt gets its own request, so a late answer from an old one changes nothing.
+    const settle = (answer: () => void) => {
+      if (running !== attempt) return;
+      checks = checks.slice(1);
+      update();
+      answer();
+    };
+    lastId += 1;
+    attempt.host({
+      id: lastId,
+      resolve: (token) => settle(() => attempt.check.resolve(token)),
+      reject: (reason) => settle(() => attempt.check.reject(reason)),
+    });
+  }
+
+  return {
+    registerHost(serve) {
+      hosts.push(serve);
+      update();
+      return () => {
+        const index = hosts.indexOf(serve);
+        if (index === -1) return;
+        hosts.splice(index, 1);
+        if (running?.host === serve) running = undefined;
+        const abandoned = checks.filter(({ asker }) => asker === serve);
+        checks = checks.filter(({ asker }) => asker !== serve);
+        update();
+        for (const { reject } of abandoned) reject(new Error('Turnstile host closed'));
+      };
+    },
+    getToken() {
+      return new Promise((resolve, reject) => {
+        const asker = hosts.at(-1);
+        if (!asker) {
+          reject(new Error('No Turnstile host is mounted'));
+          return;
+        }
+        checks = [...checks, { asker, resolve, reject }];
+        update();
+      });
+    },
   };
 }
 
-function askHost(): Promise<string> {
-  return new Promise((resolve, reject) => {
-    if (host) host({ resolve, reject });
-    else reject(new Error('No Turnstile host is mounted'));
-  });
-}
-
-/** A fresh single-use token. Rejects when the check fails, times out or the user cancels it. */
-export function getTurnstileToken(): Promise<string> {
-  const result = line.then(askHost);
-  line = result.catch(() => undefined);
-  return result;
-}
+export const { registerHost: registerTurnstileHost, getToken: getTurnstileToken } =
+  createTurnstileLine();
