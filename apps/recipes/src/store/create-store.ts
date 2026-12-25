@@ -9,11 +9,15 @@ import { SOURCE_TYPES, UNIT_CODES } from '@apps/shared';
  * A MergeableStore is used from the start so that sync through Cloudflare
  * Durable Objects (decision 0009) can be added later without migrating data.
  * Every row id is a client-generated UUID, except `favorites`, whose row id
- * is the recipe id so a recipe can only be a favorite once, and `menus`, whose
- * row id is made from its week (see `menuIdForWeek` and decision 0015).
+ * is the recipe id so a recipe can only be a favorite once, `menus`, whose
+ * row id is made from its week (see `menuIdForWeek` and decision 0015), and the
+ * sample recipes, whose ids are the same on every device (`sample-recipes.ts`).
+ *
+ * The app itself passes nothing: a random `uniqueId` and the real time are what
+ * its changes must be stamped with.
  */
-export function createAppStore() {
-  return createMergeableStore().setSchema(
+export function createAppStore(uniqueId?: string, getNow?: () => number) {
+  return createMergeableStore(uniqueId, getNow).setSchema(
     {
       recipes: {
         title: { type: 'string', default: '' },

@@ -1,15 +1,19 @@
 import { createLocalPersister } from 'tinybase/persisters/persister-browser/with-schemas';
 import { createMergeableStore } from 'tinybase/with-schemas';
 
+import { sampleRecipes } from '@/i18n/sample-recipes';
 import { removePhotoOnceSaved } from '@/lib/photo-cleanup';
 import { settle } from '@/test-utils/fake-indexed-db';
 
-import { createAppStore } from '../create-store';
+import { type AppStore, createAppStore } from '../create-store';
 import { contentHash } from '../mergeable-content';
+import { addDish } from '../menus';
+import { moveOldSamples } from '../old-samples';
 import { LOAD_LIMIT_MS, SAVE_LIMIT_MS } from '../persister.web';
-import { addRecipe, deleteRecipe, listRecipeIds } from '../recipes';
+import { addRecipeMessage } from '../recipe-chat';
+import { addRecipe, deleteRecipe, getRecipe, listRecipeIds, toggleFavorite } from '../recipes';
 import { addSampleRecipes } from '../sample-recipes';
-import { pastaInput, testDeps } from './helpers';
+import { addOldSamples, dishOf, pastaInput, SAMPLE_IDS, testDeps } from './helpers';
 import {
   createFakeBrowser,
   DB_NAME,
@@ -170,12 +174,60 @@ describe('several tabs', () => {
   });
 });
 
+describe('sample recipes in two tabs', () => {
+  const prepareIn = (store: AppStore) => () => {
+    addSampleRecipes(store);
+    moveOldSamples(store);
+  };
+
+  /** Opens two tabs at the same time and checks that they agree with each other and with a reload. */
+  async function openTwoTabs() {
+    const tabs = [openTab(), openTab()] as const;
+    await Promise.all(tabs.map(({ store, storage }) => storage.start(prepareIn(store))));
+    await settle();
+    const [one, two] = tabs;
+    expect(two.store.getMergeableContent()).toEqual(one.store.getMergeableContent());
+    expect(two.store.getTables()).toEqual(one.store.getTables());
+    const reloaded = openTab();
+    await reloaded.storage.start(prepareIn(reloaded.store));
+    expect(reloaded.store.getMergeableContent()).toEqual(one.store.getMergeableContent());
+    expect(reloaded.store.getTables()).toEqual(one.store.getTables());
+    return one.store;
+  }
+
+  it('are there once when both tabs open on the first launch', async () => {
+    const store = await openTwoTabs();
+    expect(listRecipeIds(store)).toEqual(SAMPLE_IDS);
+    expect(SAMPLE_IDS.map((id) => getRecipe(store, id)?.steps)).toEqual(
+      sampleRecipes.map(({ steps }) => steps),
+    );
+  });
+
+  it('move from their old random ids once, with all that belongs to them', async () => {
+    const old = openTab();
+    await old.storage.start(() => {
+      const [pasta = ''] = addOldSamples(old.store, sampleRecipes, depsOf('old'));
+      toggleFavorite(old.store, pasta);
+      addDish(old.store, dishOf(pasta));
+      addRecipeMessage(old.store, pasta, { role: 'user', content: '¿Y sin ajo?' });
+    });
+    old.storage.close();
+    const store = await openTwoTabs();
+    expect(listRecipeIds(store)).toEqual(SAMPLE_IDS);
+    expect(store.getRowIds('favorites')).toEqual([SAMPLE_IDS[0]]);
+    expect(Object.values(store.getTable('menuItems'))).toMatchObject([{ recipeId: SAMPLE_IDS[0] }]);
+    expect(Object.values(store.getTable('recipeMessages'))).toMatchObject([
+      { recipeId: SAMPLE_IDS[0], content: '¿Y sin ajo?' },
+    ]);
+  });
+});
+
 describe('moving the old localStorage entry', () => {
   /** Saves recipes the way the app did before, and returns their ids. */
   async function saveOldEntry(tab = 'old'): Promise<string[]> {
     const store = createAppStore();
     const deps = depsOf(tab);
-    addSampleRecipes(store, [pastaInput(), pastaInput()], deps);
+    addOldSamples(store, [pastaInput(), pastaInput()], deps);
     deleteRecipe(store, addRecipe(store, pastaInput(), deps));
     await createLocalPersister(store, OLD_KEY).save();
     return listRecipeIds(store).sort();
