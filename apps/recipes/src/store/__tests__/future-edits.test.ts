@@ -1,7 +1,15 @@
+import { createStore } from 'tinybase';
+
 import { addChatMessage, clearChat } from '../chef-chat';
 import { type AppStore, createAppStore } from '../create-store';
 import { checkDeletions } from '../deletion-rule';
-import { addExtraItem, clearTicked, groceryListFromTables, setItemChecked } from '../grocery';
+import {
+  addExtraItem,
+  clearTicked,
+  groceryListFromTables,
+  removeExtraItem,
+  setItemChecked,
+} from '../grocery';
 import { contentHash, exportContent, mergeContent } from '../mergeable-content';
 import { addDish } from '../menus';
 import {
@@ -14,7 +22,7 @@ import {
 } from '../recipes';
 import { createRelay } from '../relay';
 import { copyFromRelay, copyToRelay } from '../relay-copy';
-import { orphansIn, pastaInput, testDeps } from './helpers';
+import { orphansIn, pastaInput, randomFrom, testDeps } from './helpers';
 
 /** Edits of what was saved while the device's clock was ahead, once the clock is right again. */
 
@@ -202,3 +210,138 @@ it('works again and again, and however far ahead the clock was', async () => {
   }
   await expectToStay(store, ahead);
 });
+
+describe('a write after another one over the future', () => {
+  const HOUR = DAY / 24;
+
+  it('does not bring back an item that was removed once its time had passed', async () => {
+    let id = '';
+    const store = await savedAhead((ahead) => {
+      id = addExtraItem(ahead, WEEK, { name: 'velas' }, deps);
+      time += 4 * HOUR;
+      ahead.setValue('colorScheme', 'dark');
+    });
+    store.setPartialRow('groceryItems', id, { checked: true });
+    time = START + DAY + HOUR; // The time of the item has passed, that of the theme hasn't.
+    expect(removeExtraItem(store, id)).toBe(true);
+    store.setValue('colorScheme', 'light');
+    expect(store.getValue('colorScheme')).toBe('light');
+    expect(store.getTable('groceryItems')).toEqual({});
+  });
+
+  /** Two tabs; the first one has just edited a recipe with only its title from the future. */
+  async function twoTabs() {
+    const one = await savedAhead((ahead) => ahead.setValue('colorScheme', 'dark'));
+    const id = addRecipe(one, pastaInput({ notes: 'Vieja' }), deps);
+    const ahead = await reopened(one, () => now() + DAY);
+    ahead.setCell('recipes', id, 'title', 'Del futuro');
+    await mergeContent(one, exportContent(ahead).text);
+    one.setCell('recipes', id, 'title', 'Editada');
+    return { one, two: await reopened(one), id };
+  }
+
+  it('does not undo what another tab edited meanwhile', async () => {
+    const { one, two, id } = await twoTabs();
+    two.setCell('recipes', id, 'notes', 'Nueva');
+    await mergeContent(one, exportContent(two).text);
+    one.setValue('colorScheme', 'light');
+    expect(getRecipe(one, id)).toMatchObject({ title: 'Editada', notes: 'Nueva' });
+  });
+
+  it('does not bring back a recipe that another tab deleted meanwhile', async () => {
+    const { one, two, id } = await twoTabs();
+    deleteRecipe(two, id);
+    await mergeContent(one, exportContent(two).text);
+    one.setValue('colorScheme', 'light');
+    expect(one.getTables()).toEqual({});
+  });
+
+  it('does not mix the row of another edit into one that comes back', async () => {
+    const store = await savedAhead((ahead) => {
+      for (const id of ['a', 'b']) {
+        ahead.setRow('groceryItems', id, { menuId: 'm', ingredientName: id });
+      }
+      ahead.delRow('groceryItems', 'b');
+    });
+    store.setCell('groceryItems', 'a', 'checked', true);
+    const other = await reopened(store);
+    other.delRow('groceryItems', 'a');
+    await mergeContent(store, exportContent(other).text);
+    store.setRow('groceryItems', 'b', { menuId: 'm', ingredientName: 'leche' });
+    expect(store.getRowIds('groceryItems')).toEqual(['b']);
+  });
+});
+
+/** The writes of the app, on a store with any schema or none. */
+interface Writer {
+  hasRow(tableId: string, rowId: string): boolean;
+  setCell(tableId: string, rowId: string, cellId: string, cell: string | boolean): unknown;
+  setRow(tableId: string, rowId: string, row: object): unknown;
+  delRow(tableId: string, rowId: string): unknown;
+  delTable(tableId: string): unknown;
+  setValue(valueId: string, value: string | boolean): unknown;
+}
+
+function randomWrite(random: (below: number) => number): (store: Writer) => unknown {
+  const [text, id, isOn] = [`t${random(50)}`, `row${random(4)}`, random(2) === 0];
+  const item = {
+    menuId: 'm',
+    ingredientName: text,
+    totalQuantity: null,
+    unit: null,
+    checked: false,
+    extra: true,
+    cleared: false,
+  };
+  const tick = (store: Writer) =>
+    store.hasRow('groceryItems', id) && store.setCell('groceryItems', id, 'checked', isOn);
+  const writes = [
+    tick,
+    tick,
+    tick,
+    (store: Writer) => store.setRow('groceryItems', id, item),
+    (store: Writer) => store.setRow('groceryItems', id, item),
+    (store: Writer) => store.delRow('groceryItems', id),
+    (store: Writer) => store.setRow('recipeSteps', id, { recipeId: 'r', position: 1, text }),
+    (store: Writer) => store.delRow('recipeSteps', id),
+    (store: Writer) => store.setValue('colorScheme', text),
+    (store: Writer) => store.setValue('showDinner', isOn),
+  ];
+  return random(25) === 0
+    ? (store) => store.delTable('recipeSteps')
+    : (writes[random(writes.length)] ?? tick);
+}
+
+// The plain store has no times: what shows in it is always whatever was done last.
+it.each(Array.from({ length: 30 }, (_seed, index) => index + 1))(
+  'does the same as a plain store, with two tabs and passing time (seed %i)',
+  async (seed) => {
+    const HOUR = DAY / 24;
+    const random = randomFrom(seed);
+    const first = await savedAhead((ahead) => {
+      for (let count = 0; count < 15; count++) {
+        time += random(2 * HOUR);
+        randomWrite(random)(ahead);
+      }
+      time = START;
+    });
+    const [tablesSchema, valuesSchema] = JSON.parse(first.getSchemaJson());
+    const plain = createStore().setSchema(tablesSchema, valuesSchema);
+    plain.setContent(first.getContent());
+    const tabs = [first, await reopened(first)];
+    let last = first;
+    for (let count = 0; count < 60; count++) {
+      const tab = tabs[random(2)] ?? first;
+      if (tab !== last) {
+        await mergeContent(tab, exportContent(last).text);
+        last = tab;
+      }
+      time += random(3) === 0 ? random(4 * HOUR) : random(5);
+      const write = randomWrite(random);
+      write(tab);
+      write(plain);
+      expect(tab.getContent()).toEqual(plain.getContent());
+    }
+    expect((await reopened(last)).getContent()).toEqual(plain.getContent());
+  },
+);

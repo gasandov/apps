@@ -117,7 +117,9 @@ function stampChanges<Thing>(
     const thing = after[id];
     // A deleted row may come back with default values, which look the same but need a new time.
     const [stamped, time = ''] = stamps[id] ?? [];
-    return stamped === thing ? undefined : [thing, timeJustAfter(time, now)];
+    return stamped === thing && before[id] === thing
+      ? undefined
+      : [thing, timeJustAfter(time, now)];
   });
 }
 
@@ -133,21 +135,22 @@ export function acceptFutureEdits<EditedAppStore extends EditedStore>(
   store: EditedAppStore,
   clock: StoreClock,
 ): EditedAppStore {
-  let emptyDraft: Store | undefined;
-
-  /** A store without time stamps, to find out what TinyBase would make of a write. */
-  function openDraft(): Store {
-    if (emptyDraft === undefined) {
-      const [tablesSchema, valuesSchema] = JSON.parse(store.getSchemaJson());
-      emptyDraft = createStore().setSchema(tablesSchema, valuesSchema);
-    }
-    return emptyDraft;
+  /**
+   * A store without time stamps, to find out what TinyBase would make of a write.
+   * A new one each time: `setTables` does nothing when it gets no rows, so those of
+   * the last write would stay, and go back into the store.
+   */
+  function createDraft(): Store {
+    const [tablesSchema, valuesSchema] = JSON.parse(store.getSchemaJson());
+    return createStore().setSchema(tablesSchema, valuesSchema);
   }
 
   /** True if it did the write, false if there is nothing from the future in its way. */
   function writeOverFuture(method: WriteMethod, scope: Scope, args: readonly unknown[]): boolean {
     const now = clock.now();
     // What was saved in this same instant is an ordinary edit, which TinyBase puts in order.
+    // It may still throw `tinybase:13` for what this function itself wrote in this same
+    // instant, such as a row of a table that it has just deleted. The app never does that.
     const future = instantOf(now + 1);
     const hasFuture = (stamps: ById<Stamp<unknown>> = {}) =>
       Object.values(stamps).some((stamp) => (stamp?.[1] ?? '') >= future);
@@ -162,14 +165,14 @@ export function acceptFutureEdits<EditedAppStore extends EditedStore>(
       return false;
     }
 
-    const draft = openDraft();
+    const draft = createDraft();
     const before = mapIds(rows, (table, tableId) =>
       mapIds(table, (_row, rowId) => nonEmpty(store.getRow(tableId, rowId))),
     );
     draft.setTables(before);
     draft.setValues(store.getValues());
     Reflect.apply(draft[method], draft, args);
-    const after = draft.getTables();
+    const after = scope === 'values' ? {} : draft.getTables();
 
     const changedCells = mapIds({ ...before, ...after }, (_table, tableId) =>
       mapIds({ ...before[tableId], ...after[tableId] }, (_row, rowId) =>
