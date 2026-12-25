@@ -1,11 +1,24 @@
 import type { RecipeInput } from '@/store/recipes';
 
+export type SampleRecipe = RecipeInput &
+  Readonly<{
+    /** Its ids are made from this, so it must never change, nor be used again for another sample. */
+    key: string;
+    /** For the list order, newest first. Tiny, so samples count as older than any real recipe. */
+    createdAt: number;
+  }>;
+
 /**
  * Sample recipes added on first launch so the app isn't empty.
  * User-facing content, so it is written in Mexican Spanish.
+ *
+ * A released sample never changes, or devices with the old and the new text
+ * would never agree. To change one, replace it with another that has a new key.
  */
-export const sampleRecipes: RecipeInput[] = [
+export const sampleRecipes: SampleRecipe[] = [
   {
+    key: 'tomato-pasta',
+    createdAt: 3,
     title: 'Pasta con jitomate',
     description: 'Pasta sencilla con salsa de jitomate fresco, ajo y albahaca.',
     cuisine: 'Italiana',
@@ -35,6 +48,8 @@ export const sampleRecipes: RecipeInput[] = [
     ],
   },
   {
+    key: 'red-rice',
+    createdAt: 2,
     title: 'Arroz rojo',
     description: 'Arroz a la mexicana para acompañar cualquier comida.',
     cuisine: 'Mexicana',
@@ -59,6 +74,8 @@ export const sampleRecipes: RecipeInput[] = [
     ],
   },
   {
+    key: 'rice-pudding',
+    createdAt: 1,
     title: 'Arroz con leche',
     description: 'Postre tradicional con canela.',
     cuisine: 'Mexicana',
