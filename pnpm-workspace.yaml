@@ -1,3 +1,11 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+# Security overrides: these packages come in through a parent that has no release
+# with the fixed version yet. Remove each one when its parent asks for a fixed version
+# by itself (check with `pnpm why -r <package>` and `pnpm audit`).
+overrides:
+  # css-select 5 needs vulnerable css-what 6 and domutils 3. Remove when
+  # react-native-svg asks for css-select 7 or newer.
+  'react-native-svg>css-select@<7': '^7.0.0'
