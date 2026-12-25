@@ -105,7 +105,8 @@ describe('POST /import/video', () => {
     expect(audio).toHaveLength(0);
   });
 
-  it('accepts exactly 25 MB', async () => {
+  // Slow machines, such as GitHub's, need more than the usual 5 seconds for a file this big.
+  it('accepts exactly 25 MB', { timeout: 30_000 }, async () => {
     const { post } = setup('hola');
     expect((await post(formWith(mp4(MAX_VIDEO_BYTES)))).status).toBe(200);
   });
