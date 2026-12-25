@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import type { TurnstileHostProps } from '@/components/chef/turnstile-host';
 import { useTurnstileRequest } from '@/hooks/use-turnstile-request';
 import { es } from '@/i18n/es';
 import { TURNSTILE_SITE_KEY } from '@/lib/chef/config';
@@ -13,7 +14,7 @@ const QUIET_TIMEOUT_MS = 30_000;
  * invisible unless Cloudflare needs a click. Mounted at the app root and inside each dialog that
  * calls CHEF: there it is above the dialog and inside its focus trap, so the keyboard reaches it.
  */
-export function TurnstileHost() {
+export function TurnstileHost({ topOnPhones = false }: TurnstileHostProps) {
   const { request, interactive, showInteractive } = useTurnstileRequest(QUIET_TIMEOUT_MS);
   const corner = useRef<HTMLDivElement>(null);
 
@@ -47,7 +48,7 @@ export function TurnstileHost() {
   return (
     <div
       ref={corner}
-      className="fixed bottom-4 right-4 z-[1000]"
+      className={`fixed right-4 z-[1000] ${topOnPhones ? 'top-4 md:bottom-4 md:top-auto' : 'bottom-4'}`}
       role={interactive ? 'group' : undefined}
       aria-label={interactive ? es.chef.botCheckTitle : undefined}
     />

@@ -62,47 +62,51 @@ export function useRecipeImport(): RecipeImport {
     return () => controller.abort();
   }, []);
 
-  const start = useCallback(
-    (request: ImportRequest, onDraft: () => void) => {
-      const signal = visit.current?.signal;
-      if (pending || !signal) return;
-      // The link is optional: blank means "no link", anything else must be a real http(s) link.
-      // The link-only path has nothing else to read, so there the link is required.
-      const blank = request.url.trim() === '';
-      const url = blank && request.kind !== 'link' ? '' : cleanPostUrl(request.url);
-      if (url === null) {
-        setError('bad_link');
-        return;
-      }
-      setPending(true);
-      setError(null);
-      send(request, url, signal)
-        .then(
-          (result) => {
-            // The user left: a late draft must not pull them into "Nueva receta".
-            if (signal.aborted) return;
-            if (result.status === 'none') {
-              setError('nothing_found');
-              return;
-            }
-            setImportedDraft({
-              draft: recipeDraftFromImport(result.draft, url),
-              missing: result.missing,
-              sourceType: sourceTypeFromUrl(url),
-            });
-            onDraft();
-          },
-          (failure: unknown) => {
-            if (signal.aborted) return;
-            if (failure instanceof FileRejected) setError(failure.problem);
-            else if (failure instanceof LinkImportError) setError(failure.kind);
-            else setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
-          },
-        )
-        .finally(() => setPending(false));
-    },
-    [pending],
-  );
+  // A ref, because a second tap can come before `pending` is on screen; it would spend an import.
+  const running = useRef(false);
+
+  const start = useCallback((request: ImportRequest, onDraft: () => void) => {
+    const signal = visit.current?.signal;
+    if (running.current || !signal) return;
+    // The link is optional: blank means "no link", anything else must be a real http(s) link.
+    // The link-only path has nothing else to read, so there the link is required.
+    const blank = request.url.trim() === '';
+    const url = blank && request.kind !== 'link' ? '' : cleanPostUrl(request.url);
+    if (url === null) {
+      setError('bad_link');
+      return;
+    }
+    running.current = true;
+    setPending(true);
+    setError(null);
+    send(request, url, signal)
+      .then(
+        (result) => {
+          // The user left: a late draft must not pull them into "Nueva receta".
+          if (signal.aborted) return;
+          if (result.status === 'none') {
+            setError('nothing_found');
+            return;
+          }
+          setImportedDraft({
+            draft: recipeDraftFromImport(result.draft, url),
+            missing: result.missing,
+            sourceType: sourceTypeFromUrl(url),
+          });
+          onDraft();
+        },
+        (failure: unknown) => {
+          if (signal.aborted) return;
+          if (failure instanceof FileRejected) setError(failure.problem);
+          else if (failure instanceof LinkImportError) setError(failure.kind);
+          else setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
+        },
+      )
+      .finally(() => {
+        running.current = false;
+        setPending(false);
+      });
+  }, []);
 
   const reset = useCallback(() => setError(null), []);
 

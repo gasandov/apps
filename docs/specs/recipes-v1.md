@@ -34,8 +34,9 @@ Spanish titles as they will appear (final wording reviewed by `spanish-ui-checke
 | **Menú semanal** | Week view by day; **comida** is the default meal, desayuno and cena can be turned on; add dish with servings and course (plato fuerte, guarnición, postre, …); "Generar con CHEF" |
 | **Lista de compras** | Ingredients for the week, grouped by store section, with totals; tick off; add extra items |
 | **CHEF** | Chat with CHEF; generate a week with preferences (cuisines, days, servings, restrictions) |
-| **Importar receta** | Share or paste a link, then add the caption text, a screenshot or the saved video; draft for review or "Captura la receta manualmente" |
-| **Dictar receta** | Opened from "Dictar receta" on Nueva receta. Record button with timer (up to 5 minutes) and "Terminar" at any time; live text while speaking when the device recognizes speech; then a dialog to listen to the recording and "Enviar" or "Eliminar" it, with nothing uploaded and no import used before "Enviar" (owner, 2026-12-22); then "Armando tu receta…"; then the same draft review as Importar receta ("Revisa tu receta"), with "Guardar" and "Descartar". If nothing usable comes out: "No entendimos la receta. Intenta de nuevo o captúrala manualmente" |
+| **«Nueva receta» dialog** | Opens from "+", the empty recipe list and the menu's recipe picker: Importar, Dictar or Escribir (the form). See [Adding recipes](#adding-recipes-owner-2026-12-24) |
+| **Importar receta** (in the dialog) | Share or paste a link, then add the caption text, a screenshot or the saved video; draft for review or "Captura la receta manualmente" |
+| **Dictar receta** (in the dialog) | Record button with timer (up to 5 minutes) and "Terminar" at any time; live text while speaking when the device recognizes speech; then a step to listen to the recording and "Enviar" or "Eliminar" it, with nothing uploaded and no import used before "Enviar" (owner, 2026-12-22); then "Armando tu receta…"; then the same draft review as Importar receta ("Revisa tu receta"), with "Guardar" and "Descartar". If nothing usable comes out: "No entendimos la receta. Intenta de nuevo o captúrala manualmente" |
 | **Ajustes** | Preferences, CHEF model switch, and an optional "Sincronizar entre dispositivos" section to sync with a sync code or with Google (Apple later), or disconnect |
 
 ## Data
@@ -224,7 +225,9 @@ Approved choices:
 - **Position:** at the bottom on phones, centered from `md` up.
 - **Cost:** writing a recipe by hand takes one more tap (3 instead of 2, "Guardar" included).
 
-What closes the dialog:
+The old addresses `/recipes/import` and `/recipes/dictate` open the dialog at that step, over the recipe list. A dictation never starts by itself.
+
+What closes the dialog ("<", back to the choices, follows the second column, and so does the browser's back button, which never changes the page behind; reloading or closing the tab asks too):
 
 | State | Tap outside | X, Escape, Android back |
 |---|---|---|
@@ -240,7 +243,7 @@ Each task is one PR. R1 and R2 are independent; R3, R4 and R5 go in order.
 - [ ] **R2. Bot check above dialogs.** The Cloudflare check shows on top of an open dialog, and an import that ends after the user left no longer opens the form. *Tests:* which dialog shows the check, closing during a check. *Manual check:* a check that needs a tap, on phone and web.
 - [ ] **R3. Dialog shell and closing rules.** One shared dialog, also used by the confirmations. *Tests:* every cell of the table above. *Manual check:* confirmations look and behave the same.
 - [x] **R4. Import and dictation as components.** No visible change. *Manual check:* the four kinds of import and one full dictation.
-- [ ] **R5. The «Nueva receta» dialog.** Opens from "+", the empty list and the menu's recipe picker; old import and dictation links open it at that step. *Manual check:* tap counts, the table above, permission denied, daily limit, offline, screen readers.
+- [x] **R5. The «Nueva receta» dialog.** Opens from "+", the empty list and the menu's recipe picker; old import and dictation links open it at that step. *Manual check:* tap counts, the table above, permission denied, daily limit, offline, screen readers.
 
 ### Milestone 7: Google Play (later)
 Publish the Android app: EAS build and submit, Google Play developer account (one-time US$25), closed test first. Planned when the owner decides to start.
