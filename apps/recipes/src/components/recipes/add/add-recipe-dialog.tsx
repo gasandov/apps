@@ -117,7 +117,8 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
           <Button
             variant="ghost"
             size="icon"
-            className="min-h-12 min-w-12"
+            // Like the X on the other side.
+            className="-ml-3 min-h-[48px] min-w-[48px]"
             aria-label={es.navigation.back}
             onPress={() => dispatch({ type: 'leave', to: 'back', request: 'explicit' })}
           >

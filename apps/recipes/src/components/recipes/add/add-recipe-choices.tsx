@@ -1,3 +1,5 @@
+import { View } from 'react-native';
+
 import { Icon, type IconName } from '@/components/icon';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
@@ -24,11 +26,14 @@ export function AddRecipeChoices({ onChoose }: AddRecipeChoicesProps) {
           <Button
             key={choice}
             variant="outline"
-            className="min-h-16 justify-start gap-4 py-3"
+            className="min-h-16 justify-start gap-3 p-3"
             aria-label={es.addRecipe.choiceLabel(title, description)}
             onPress={() => onChoose(choice)}
           >
-            <Icon name={icon} size={22} colorClassName="accent-primary" />
+            {/* The icons differ in width; the texts must line up. */}
+            <View className="w-[28px] items-center">
+              <Icon name={icon} size={22} colorClassName="accent-primary" />
+            </View>
             <VStack className="min-w-0 flex-1">
               <Text className="font-semibold">{title}</Text>
               <Text className="text-sm text-muted-foreground">{description}</Text>

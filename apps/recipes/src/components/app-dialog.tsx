@@ -158,7 +158,8 @@ export function AppDialog({
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="min-h-12 min-w-12"
+                      // Pixels, so large text keeps room for the title. The margin lines up the icon.
+                      className="-mr-3 min-h-[48px] min-w-[48px]"
                       aria-label={closeLabel}
                       onPress={requestClose}
                     >

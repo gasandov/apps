@@ -102,12 +102,12 @@ export function ImportStep({
         />
       </VStack>
 
-      <HStack space="sm">
+      <HStack space="sm" className="flex-wrap">
         {SOURCES.map((option) => (
           <FieldButton
             key={option}
             variant={option === source ? 'default' : 'outline'}
-            className="flex-1"
+            className="grow"
             onPress={() => choose(option)}
           >
             <ButtonText>{strings.sources[option]}</ButtonText>

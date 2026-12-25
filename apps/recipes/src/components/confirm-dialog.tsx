@@ -24,7 +24,7 @@ export function ConfirmActions({
   onCancel,
 }: ConfirmActionsProps) {
   return (
-    <HStack space="md" className="justify-end">
+    <HStack space="md" className="flex-wrap justify-end">
       <Button variant="outline" className="min-h-11" onPress={onCancel}>
         <ButtonText>{cancelLabel}</ButtonText>
       </Button>
