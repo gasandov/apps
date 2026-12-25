@@ -1,3 +1,4 @@
+import { SYNC_PING } from '@apps/shared';
 import type { RoomContext, RoomSocket } from 'cloudflare:workers';
 import { createMergeableStore, type MergeableStore } from 'tinybase';
 import {
@@ -6,6 +7,7 @@ import {
 } from 'tinybase/synchronizers/synchronizer-ws-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE, MAX_CONNECTIONS, SYNC_DEVICE_HEADER } from './connections';
+import { MAX_WAITED_MS, REPLY_MS } from './reply-waits';
 import { MAX_RECORD } from './room-limits';
 import { SyncSpace } from './space';
 import { MARK } from './stored-values';
@@ -89,10 +91,12 @@ describe('sync room on the real TinyBase server', () => {
   beforeEach(() => {
     vi.stubGlobal('WebSocketPair', TestSocketPair);
     vi.stubGlobal('Response', TestResponse);
+    vi.stubGlobal('WebSocketRequestResponsePair', class {});
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   async function setup() {
@@ -112,6 +116,8 @@ describe('sync room on the real TinyBase server', () => {
     const abort = vi.fn();
     let room: SyncSpace;
     let keys = 0;
+    /** When the runtime last answered a ping of each connection by itself. */
+    const pinged = new Map<RoomSocket, Date>();
     let listSockets: RoomContext['getWebSockets'];
 
     async function start(): Promise<void> {
@@ -130,6 +136,8 @@ describe('sync room on the real TinyBase server', () => {
           sockets.find(({ socket }) => socket === wanted)?.tags ?? [],
         acceptWebSocket: (socket: RoomSocket, tags: string[]) =>
           void sockets.push({ socket, tags }),
+        setWebSocketAutoResponse: () => {},
+        getWebSocketAutoResponseTimestamp: (socket: RoomSocket) => pinged.get(socket) ?? null,
         abort,
         blockConcurrencyWhile: <T>(action: () => Promise<T>) => {
           const done = action();
@@ -180,7 +188,12 @@ describe('sync room on the real TinyBase server', () => {
       await settle();
       return client;
     }
-    return { db, rows, state, run, abort, start, connect, sync, sendRaw };
+    /** Has the runtime answer a ping of the connection opened last. */
+    function ping(): void {
+      const [server] = listSockets(`key ${keys}`);
+      if (server) pinged.set(server, new Date());
+    }
+    return { db, rows, state, run, abort, start, connect, sync, sendRaw, ping };
   }
 
   it('takes the time stamps of 1970 that sample recipes have, and keeps newer changes', async () => {
@@ -293,5 +306,83 @@ describe('sync room on the real TinyBase server', () => {
     expect(open.every(({ code }) => code === undefined)).toBe(true);
     open[0]?.close();
     expect((await connect('a')).code).toBeUndefined();
+  });
+
+  describe('when a device that has too many connects again', () => {
+    beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+    const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+    it('closes those that were silent too long, also if they never sent a ping', async () => {
+      const { connect, ping } = await setup();
+      const other = await connect('b');
+      const neverPinged = await connect('a');
+      const stoppedPinging = await connect('a');
+      ping();
+      const talks = await connect('a');
+      later(SYNC_PING.lostAfterMs + 1);
+      talks.send('\n["x",1,""]');
+      await settle();
+      for (let i = 3; i < MAX_CONNECTIONS; i++) await connect('a');
+      expect((await connect('a')).code).toBeUndefined();
+      expect([neverPinged.code, stoppedPinging.code]).toEqual([CLOSE.unchecked, CLOSE.unchecked]);
+      expect(talks.code).toBeUndefined();
+      expect(other.code).toBeUndefined();
+    });
+
+    it('closes none that sent a ping in time, and refuses the new one', async () => {
+      const { connect, ping } = await setup();
+      const open: TestClient[] = [];
+      for (let i = 0; i < MAX_CONNECTIONS; i++) {
+        open.push(await connect('a'));
+        // Opened long ago, but its last ping is recent.
+        later(SYNC_PING.lostAfterMs);
+        ping();
+        later(-SYNC_PING.lostAfterMs);
+      }
+      later(2 * SYNC_PING.lostAfterMs);
+      expect((await connect('a')).code).toBe(CLOSE.too_many);
+      expect(open.every(({ code }) => code === undefined)).toBe(true);
+    });
+
+    it('leaves silent connections alone while there is room', async () => {
+      const { connect } = await setup();
+      const silent = await connect('a');
+      later(SYNC_PING.lostAfterMs * 10);
+      expect((await connect('a')).code).toBeUndefined();
+      expect(silent.code).toBeUndefined();
+    });
+  });
+
+  it('cuts off a connection that never answers, and goes on with the others', async () => {
+    const { connect, sync } = await setup();
+    const store = createMergeableStore();
+    const honest = await sync('a', store);
+    const silent = await connect('b');
+    for (let i = 0; i < MAX_WAITED_MS / REPLY_MS; i++) silent.send(`\n["q${i}",2,[${i + 1},0]]`);
+    await settle();
+    expect(silent.code).toBeUndefined();
+    silent.send('\n["last",2,[99,0]]');
+    await settle();
+    expect(silent.code).toBe(CLOSE.unchecked);
+    const other = createMergeableStore();
+    await sync('b', other);
+    store.setCell('t', 'r', 'c', 1);
+    await settle();
+    expect(other.getContent()).toEqual(store.getContent());
+    expect(honest.code).toBeUndefined();
+  });
+
+  it('refuses a message with an invalid time, which reaches nobody', async () => {
+    const { sync, connect, state } = await setup();
+    const store = createMergeableStore();
+    const honest = await sync('a', store);
+    const sender = await connect('b');
+    const { written } = state;
+    sender.send('\n["id",3,[[{"t":[{"r":[{"c":["x","bad"]}]}]}],[{}],1]]');
+    await settle();
+    expect(sender.code).toBe(1007);
+    expect(store.getContent()).toEqual([{}, {}]);
+    expect(state.written).toBe(written);
+    expect(honest.code).toBeUndefined();
   });
 });

@@ -1,4 +1,5 @@
 import type { RoomSocket } from 'cloudflare:workers';
+import { SYNC_PING } from '@apps/shared';
 import { isRecord } from '../guard/parse';
 import type { Database } from './database';
 import type { TicketOwner } from './tickets';
@@ -20,7 +21,10 @@ export const CLOSE = {
   too_large: 4003,
   /** The device already has too many connections. Don't connect again until one of them closes. */
   too_many: 4004,
-  /** The room could not check who has access, or whether it may write. Try again. */
+  /**
+   * The room could not check who has access or whether it may write, or it could not tell that this
+   * device was still there: no pings, or no answers. Try again.
+   */
   unchecked: 4005,
   /** One message was too long, or had too many cells. Send the changes in smaller parts. */
   message_too_large: 4006,
@@ -73,17 +77,42 @@ export async function closeRevoked(rooms: SpaceRooms, spaceId: string): Promise<
 /** Connections one device may have open, for example in several tabs. */
 export const MAX_CONNECTIONS = 10;
 
-/** What the room keeps with a connection, also while it sleeps. */
+/** What the room keeps with a connection, also while it sleeps. TinyBase reads only `context`. */
 interface Attachment {
-  readonly syncDevice: string;
-  /** TinyBase's name for the connection. */
-  readonly clientId: string;
+  readonly context: {
+    readonly syncDevice: string;
+    /** TinyBase's name for the connection. */
+    readonly clientId: string;
+  };
+  /** When it opened or last sent a message. Automatic replies are not counted here. */
+  readonly seenAt: number;
+  /** How long it has kept the room waiting for answers (see reply-waits.ts). */
+  readonly waitedMs: number;
 }
 
-/** A new connection's attachment, in the shape TinyBase wants. */
-export function accessFor(syncDevice: string, clientId: string): { context: Attachment } {
-  return { context: { syncDevice, clientId } };
+/** A new connection's attachment. */
+export function accessFor(syncDevice: string, clientId: string): Attachment {
+  return { context: { syncDevice, clientId }, seenAt: Date.now(), waitedMs: 0 };
 }
+
+/** Changes part of a connection's attachment, unless it was closed or cut off. */
+export function updateAttachment(
+  socket: RoomSocket,
+  change: Partial<Pick<Attachment, 'seenAt' | 'waitedMs'>>,
+): void {
+  const attachment = socket.deserializeAttachment();
+  if (isRecord(attachment) && isLive(socket)) {
+    socket.serializeAttachment({ ...attachment, ...change });
+  }
+}
+
+function numberIn(socket: RoomSocket, field: 'seenAt' | 'waitedMs'): number {
+  const attachment = socket.deserializeAttachment();
+  const value = isRecord(attachment) ? attachment[field] : undefined;
+  return typeof value === 'number' ? value : 0;
+}
+
+export const waitedOf = (socket: RoomSocket) => numberIn(socket, 'waitedMs');
 
 /** The device behind a connection, or undefined once it was cut off. */
 export function deviceOf(socket: RoomSocket): string | undefined {
@@ -160,4 +189,23 @@ export async function admit(
  */
 export function hasTooMany(syncDevice: string, sockets: readonly RoomSocket[]): boolean {
   return sockets.filter((socket) => deviceOf(socket) === syncDevice).length > MAX_CONNECTIONS;
+}
+
+/**
+ * Closes the connections of a device that have sent no ping or message for too long, to make room
+ * for a new one. Phones and browsers often leave without closing. `lastReply` says when the room
+ * last answered a ping by itself; a connection that never sent one counts from its last message, or
+ * from when it opened. The app may connect again after this code, in case one was alive after all.
+ */
+export function cutOffLost(
+  syncDevice: string,
+  sockets: readonly RoomSocket[],
+  lastReply: (socket: RoomSocket) => Date | null,
+): void {
+  const oldest = Date.now() - SYNC_PING.lostAfterMs;
+  for (const socket of sockets) {
+    if (deviceOf(socket) !== syncDevice) continue;
+    const seenAt = Math.max(numberIn(socket, 'seenAt'), lastReply(socket)?.getTime() ?? 0);
+    if (seenAt < oldest) cutOff(socket, 'unchecked');
+  }
 }

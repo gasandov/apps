@@ -1,3 +1,4 @@
+import { SYNC_PING } from '@apps/shared';
 import type { RoomContext, RoomSocket } from 'cloudflare:workers';
 import { createMergeableStore, type CellOrUndefined, type ValueOrUndefined } from 'tinybase';
 import { createCustomPersister, type Persists } from 'tinybase/persisters';
@@ -7,12 +8,15 @@ import {
   accessFor,
   admit,
   cutOff,
+  cutOffLost,
   cutOffRevoked,
   hasTooMany,
   isLive,
   SYNC_DEVICE_HEADER,
+  updateAttachment,
 } from './connections';
 import type { Database } from './database';
+import { createReplyWaits, REPLY_MS } from './reply-waits';
 import { isReadable, RoomLimitError } from './room-limits';
 import { BUCKETS, createRoomRecords, type RoomRecords } from './room-records';
 import { hasLoadableValues } from './stored-values';
@@ -21,6 +25,9 @@ import { countAlarm, createWriteBudget, type WriteBudget } from './write-budget'
 interface SpaceEnv {
   readonly DB: Database;
 }
+
+/** TinyBase's name for the room in its messages. */
+const ROOM_ID = 'S';
 
 /** What TinyBase passes on from `authorize`. It types the context as anything. */
 type Context = Readonly<Record<string, unknown>> | undefined;
@@ -38,6 +45,10 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
   declare private records: RoomRecords;
   declare private budget: WriteBudget;
 
+  private readonly waits = createReplyWaits();
+  /** The connections that were already open when the room woke up. */
+  private readonly asleep: ReadonlySet<RoomSocket>;
+
   constructor(ctx: RoomContext, env: SpaceEnv) {
     // TinyBase sends each change to every listed socket in one loop, and sending to a closed one
     // throws. The runtime lists a closed socket until the other side answers, so without this one
@@ -45,6 +56,31 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     const listAll = ctx.getWebSockets.bind(ctx);
     ctx.getWebSockets = (tag) => listAll(tag).filter(isLive);
     super(ctx, env);
+    this.asleep = new Set(ctx.getWebSockets());
+    // Answered by the runtime, without waking the room.
+    ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair(SYNC_PING.request, SYNC_PING.reply),
+    );
+  }
+
+  getRequestTimeoutSeconds(): number {
+    return REPLY_MS / 1000;
+  }
+
+  /**
+   * TinyBase calls this before it passes on any message, in both directions. Each time the room
+   * starts, it asks everyone (`toClientId` is empty) for changes it may have missed. New connections
+   * don't count for that: they start by saying what they have, and may not be ready to answer yet.
+   */
+  onMessage(fromClientId: string, toClientId: string, message: string): void {
+    if (fromClientId === ROOM_ID) {
+      const sockets = this.ctx.getWebSockets(toClientId || undefined);
+      const asked = toClientId ? sockets : sockets.filter((socket) => this.asleep.has(socket));
+      this.waits.sending(message, asked);
+    } else if (toClientId === '' || toClientId === ROOM_ID) {
+      const [sender] = this.ctx.getWebSockets(fromClientId);
+      if (sender) this.waits.received(message, sender);
+    }
   }
 
   createPersister() {
@@ -128,6 +164,11 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     const [socket] = this.ctx.getWebSockets(clientId);
     const syncDevice = request.headers.get(SYNC_DEVICE_HEADER) ?? '';
     if (socket && hasTooMany(syncDevice, this.ctx.getWebSockets())) {
+      cutOffLost(syncDevice, this.ctx.getWebSockets(), (open) =>
+        this.ctx.getWebSocketAutoResponseTimestamp(open),
+      );
+    }
+    if (socket && hasTooMany(syncDevice, this.ctx.getWebSockets())) {
       // Closed after opening, because a browser can't see why a request to open one was refused.
       cutOff(socket, 'too_many');
       return response;
@@ -176,6 +217,7 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
   async webSocketMessage(socket: RoomSocket, message: ArrayBuffer | string): Promise<void> {
     // A client that ignores the close could go on sending.
     if (!isLive(socket)) return;
+    updateAttachment(socket, { seenAt: Date.now() });
     if (typeof message === 'string' && !isReadable(message)) {
       cutOff(socket, 'message_too_large');
       return;
