@@ -15,9 +15,8 @@ import { useRecipeChat } from '@/hooks/use-recipe-chat';
 import { es } from '@/i18n/es';
 import { toChatRecipe } from '@/lib/chef/recipe-chat';
 import { useTable } from '@/store/hooks';
-import { clearRecipeChat, recipeChatFromTable } from '@/store/recipe-chat';
+import { recipeChatFromTable } from '@/store/recipe-chat';
 import type { Recipe } from '@/store/recipes';
-import { useAppStore } from '@/store/store-provider';
 
 type RecipeChatSheetProps = Readonly<{
   visible: boolean;
@@ -33,9 +32,12 @@ type RecipeChatSheetProps = Readonly<{
  */
 export function RecipeChatSheet({ visible, recipe, servings, onClose }: RecipeChatSheetProps) {
   const strings = es.chef.recipeChat;
-  const store = useAppStore();
   const chatRecipe = useMemo(() => toChatRecipe(recipe, servings), [recipe, servings]);
-  const { pending, error, remaining, send, retry } = useRecipeChat(recipe.id, chatRecipe, visible);
+  const { pending, error, remaining, send, retry, clear } = useRecipeChat(
+    recipe.id,
+    chatRecipe,
+    visible,
+  );
   const chat = recipeChatFromTable(useTable('recipeMessages'), recipe.id);
   const [confirmClear, setConfirmClear] = useState(false);
 
@@ -113,7 +115,7 @@ export function RecipeChatSheet({ visible, recipe, servings, onClose }: RecipeCh
         cancelLabel={es.chef.chat.newConversationNo}
         destructive
         onConfirm={() => {
-          clearRecipeChat(store, recipe.id);
+          clear();
           setConfirmClear(false);
         }}
         onCancel={() => setConfirmClear(false)}

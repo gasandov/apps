@@ -14,9 +14,8 @@ import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useChefChat } from '@/hooks/use-chef-chat';
 import { es } from '@/i18n/es';
-import { chatFromTable, clearChat } from '@/store/chef-chat';
+import { chatFromTable } from '@/store/chef-chat';
 import { useTable } from '@/store/hooks';
-import { useAppStore } from '@/store/store-provider';
 
 /**
  * CHEF chat: ask cooking questions. The conversation is kept on the device
@@ -25,9 +24,8 @@ import { useAppStore } from '@/store/store-provider';
  */
 export default function ChefScreen() {
   const strings = es.chef.chat;
-  const store = useAppStore();
   const chat = chatFromTable(useTable('chefMessages'));
-  const { pending, error, remaining, send, retry } = useChefChat();
+  const { pending, error, remaining, send, retry, clear } = useChefChat();
   const [confirmClear, setConfirmClear] = useState(false);
   const scroll = useRef<ScrollViewInstance>(null);
 
@@ -101,7 +99,7 @@ export default function ChefScreen() {
         cancelLabel={strings.newConversationNo}
         destructive
         onConfirm={() => {
-          clearChat(store);
+          clear();
           setConfirmClear(false);
         }}
         onCancel={() => setConfirmClear(false)}

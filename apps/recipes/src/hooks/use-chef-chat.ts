@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
-import { addChatMessage, chatFromTable } from '@/store/chef-chat';
+import { addChatMessage, chatFromTable, clearChat } from '@/store/chef-chat';
 import { useAppStore } from '@/store/store-provider';
 
 import { useConversation, type Conversation, type ConversationState } from './use-conversation';
@@ -14,6 +14,7 @@ export function useChefChat(): ConversationState {
       id: 'chef',
       read: () => chatFromTable(store.getTable('chefMessages')),
       add: (message) => addChatMessage(store, message),
+      clear: () => clearChat(store),
       request: chefClient.chat,
     }),
     [store],

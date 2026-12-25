@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 
 import { isUnanswered, messagesForApi } from '@/lib/chef/chat-history';
 import { ChefApiError } from '@/lib/chef/client';
@@ -9,33 +9,48 @@ export type Conversation = Readonly<{
   id: string;
   read: () => readonly ChefMessage[];
   add: (message: ChefMessage) => void;
+  /** Deletes its messages. */
+  clear: () => void;
   request: (messages: readonly ChefMessage[]) => Promise<ChatReply>;
 }>;
 
-export type ConversationState = Readonly<{
+type Status = Readonly<{
   /** True while CHEF is answering. */
   pending: boolean;
   /** Why the last question got no answer; cleared by the next try. */
   error: ChefErrorKind | null;
   /** Consultas left today, as the API last reported it. */
   remaining: number | undefined;
-  /** Adds the question to the conversation and asks CHEF. */
-  send: (text: string) => void;
-  /** Asks CHEF again; the question is already in the conversation. */
-  retry: () => void;
 }>;
 
+export type ConversationState = Status &
+  Readonly<{
+    /** Adds the question to the conversation and asks CHEF. */
+    send: (text: string) => void;
+    /** Asks CHEF again; the question is already in the conversation. */
+    retry: () => void;
+    /** Deletes the conversation; an answer still on its way is ignored. */
+    clear: () => void;
+  }>;
+
+const IDLE: Status = { pending: false, error: null, remaining: undefined };
+
 /**
- * Conversations CHEF is answering now. Kept outside the screens: an answer still arrives after the
- * user leaves one, and on coming back the same question must not be sent twice.
+ * How each conversation stands. Kept outside the screens: an answer or an error still arrives after
+ * the user leaves one, and on coming back the same question must not be sent twice.
  */
-const answering = new Set<string>();
+const statuses = new Map<string, Status>();
 const listeners = new Set<() => void>();
 
-function setAnswering(id: string, active: boolean): void {
-  if (active) answering.add(id);
-  else answering.delete(id);
+function setStatus(id: string, status: Status | undefined): void {
+  if (status) statuses.set(id, status);
+  else statuses.delete(id);
   for (const listener of listeners) listener();
+}
+
+/** For a conversation that is deleted: drops its last error, and any answer still on its way. */
+export function forgetConversation(id: string): void {
+  setStatus(id, undefined);
 }
 
 function subscribe(listener: () => void): () => void {
@@ -50,47 +65,53 @@ function subscribe(listener: () => void): () => void {
  * cancels a running bot check, and that error must not be waiting for them when they come back.
  */
 export function useConversation(
-  { id, read, add, request }: Conversation,
+  { id, read, add, clear: clearMessages, request }: Conversation,
   visible: boolean,
 ): ConversationState {
-  const pending = useSyncExternalStore(
+  const status = useSyncExternalStore(
     subscribe,
-    () => answering.has(id),
-    () => false,
+    () => statuses.get(id) ?? IDLE,
+    () => IDLE,
   );
-  const [error, setError] = useState<ChefErrorKind | null>(null);
-  const [remaining, setRemaining] = useState<number | undefined>(undefined);
   const looking = useRef(visible);
 
   useEffect(() => {
     looking.current = visible;
+    return () => {
+      looking.current = false; // Leaving the screen closes it too.
+    };
   }, [visible]);
 
   const ask = useCallback(() => {
-    setAnswering(id, true);
-    setError(null);
-    request(messagesForApi(read()))
-      .then(
-        (answer) => {
-          if (answer.reply.trim() === '') {
-            setError('unavailable');
-            return;
-          }
-          add({ role: 'assistant', content: answer.reply });
-          setRemaining(answer.remaining);
-        },
-        (failure: unknown) => {
-          const kind = failure instanceof ChefApiError ? failure.kind : 'unavailable';
-          if (kind !== 'bot_check' || looking.current) setError(kind);
-        },
-      )
-      .finally(() => setAnswering(id, false));
+    const asking: Status = { ...(statuses.get(id) ?? IDLE), pending: true, error: null };
+    setStatus(id, asking);
+    /** False once the conversation was deleted, even if a new question is already on its way. */
+    const isWanted = () => statuses.get(id) === asking;
+    const finish = (result: Partial<Status>) =>
+      setStatus(id, { ...asking, ...result, pending: false });
+
+    request(messagesForApi(read())).then(
+      ({ reply, remaining }) => {
+        if (!isWanted()) return;
+        if (reply.trim() === '') {
+          finish({ error: 'unavailable' });
+          return;
+        }
+        finish({ remaining });
+        add({ role: 'assistant', content: reply });
+      },
+      (failure: unknown) => {
+        if (!isWanted()) return;
+        const kind = failure instanceof ChefApiError ? failure.kind : 'unavailable';
+        finish({ error: kind === 'bot_check' && !looking.current ? null : kind });
+      },
+    );
   }, [id, read, add, request]);
 
-  // Both read `answering` and not `pending`, which is one render late for a double tap.
+  // Both read the map and not `status`, which is one render late for a double tap.
   const send = useCallback(
     (text: string) => {
-      if (answering.has(id) || text.trim() === '') return;
+      if (statuses.get(id)?.pending || text.trim() === '') return;
       add({ role: 'user', content: text });
       ask();
     },
@@ -98,8 +119,13 @@ export function useConversation(
   );
 
   const retry = useCallback(() => {
-    if (!answering.has(id) && isUnanswered(read())) ask();
+    if (!statuses.get(id)?.pending && isUnanswered(read())) ask();
   }, [ask, id, read]);
 
-  return { pending, error, remaining, send, retry };
+  const clear = useCallback(() => {
+    clearMessages();
+    forgetConversation(id);
+  }, [clearMessages, id]);
+
+  return { ...status, send, retry, clear };
 }

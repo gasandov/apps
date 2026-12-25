@@ -15,8 +15,8 @@ type UnansweredNoticeProps = Readonly<{
 }>;
 
 /**
- * Why the last question got no answer, and the button to ask again. The button also shows with no
- * error to explain: the user closed the chat or the app in the middle of the question.
+ * Why the last question got no answer, and the button to ask again. With no error to explain, it
+ * only says so: the user closed the chat or the app in the middle of the question.
  */
 export function UnansweredNotice({ chat, pending, error, onRetry }: UnansweredNoticeProps) {
   // A daily limit will not pass by trying again, so only other errors offer it.
@@ -24,7 +24,11 @@ export function UnansweredNotice({ chat, pending, error, onRetry }: UnansweredNo
   if (error === null && !canRetry) return null;
   return (
     <VStack space="sm" role={error === null ? undefined : 'alert'}>
-      {error === null ? null : <Text className="text-destructive">{es.chef.errors[error]}</Text>}
+      {error === null ? (
+        <Text className="text-muted-foreground">{es.chef.chat.unanswered}</Text>
+      ) : (
+        <Text className="text-destructive">{es.chef.errors[error]}</Text>
+      )}
       {canRetry ? (
         <View className="items-start">
           <Button variant="outline" className="min-h-11" onPress={onRetry}>
