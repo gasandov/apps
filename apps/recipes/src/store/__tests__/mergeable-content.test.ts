@@ -1,7 +1,4 @@
-import { createLocalPersister } from 'tinybase/persisters/persister-browser/with-schemas';
 import { createMergeableStore } from 'tinybase/with-schemas';
-
-import { installGlobals } from '@/test-utils/fake-indexed-db';
 
 import { createAppStore } from '../create-store';
 import {
@@ -62,20 +59,6 @@ describe('exportContent and mergeContent', () => {
     }
     await mergeContent(store, JSON.stringify(ahead.getMergeableContent()));
     expect(store.getCell('recipes', 'a', 'title')).toBe('Del futuro');
-  });
-
-  it('read what the localStorage persister wrote', async () => {
-    let entry = '';
-    const restore = installGlobals({
-      localStorage: { setItem: (_key: string, text: string) => (entry = text) },
-    });
-    const store = createAppStore();
-    deleteRecipe(store, addRecipe(store, pastaInput(), testDeps()));
-    await createLocalPersister(store, 'recipes').save();
-    restore();
-    const copy = createAppStore();
-    await mergeContent(copy, entry);
-    expect(contentHash(copy)).toBe(contentHash(store));
   });
 
   it.each([

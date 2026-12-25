@@ -10,8 +10,7 @@ import { type AppSchemas, type AppStore, createAppStore } from './create-store';
 
 /**
  * The store's full content as text: every value with its time stamp, deletions
- * included. It is what TinyBase's localStorage persister wrote before, so the
- * old entry reads the same way.
+ * included.
  *
  * Merging goes through a TinyBase persister made for that one call. The store's own `applyMergeableChanges` is meant for data from other devices:
  * it skips changes stamped in the future, so a wrong clock would lose recipes.
