@@ -4,6 +4,7 @@ import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError } from '@/lib/chef/client';
 import type { ImportResult } from '@/lib/chef/types';
 import { takeImportedDraft } from '@/lib/import/import-handoff';
+import { probeExpoRecognizerSupport } from '@/lib/voice/expo-engine';
 import { createExpoRecorderEngine } from '@/lib/voice/expo-recorder';
 import { renderHook } from '@/test-utils/render-hook';
 
@@ -16,7 +17,7 @@ jest.mock('@/lib/voice/expo-recorder', () => ({ createExpoRecorderEngine: jest.f
 // No recognizer on this device, so the recording goes to Whisper: the path with two bot checks.
 jest.mock('@/lib/voice/expo-engine', () => ({
   createExpoSpeechEngine: () => ({}),
-  probeExpoRecognizerSupport: async () => ({ available: false, locales: [] }),
+  probeExpoRecognizerSupport: jest.fn(async () => ({ available: false, locales: [] })),
 }));
 
 const DRAFT: ImportResult = {
@@ -54,7 +55,7 @@ async function setup() {
   const draft = deferred<ImportResult>();
   const release = jest.fn();
   const engine = {
-    requestPermission: () => permission.promise,
+    requestPermission: jest.fn(() => permission.promise),
     start: jest.fn(async () => undefined),
     stop: jest.fn(async () => ({
       blob: new Blob(['x'], { type: 'audio/webm' }),
@@ -127,6 +128,15 @@ describe('useVoiceDictation', () => {
 });
 
 describe('leaving a dictation', () => {
+  it("doesn't ask for the microphone after leaving", async () => {
+    const support = deferred<Awaited<ReturnType<typeof probeExpoRecognizerSupport>>>();
+    jest.mocked(probeExpoRecognizerSupport).mockReturnValueOnce(support.promise);
+    const { leave, engine } = await setup();
+    await leave();
+    await support.resolve({ available: false, locales: [] });
+    expect(engine.requestPermission).not.toHaveBeenCalled();
+  });
+
   it('frees the microphone if it is allowed after leaving', async () => {
     const { leave, permission, engine, release } = await setup();
     await leave();
