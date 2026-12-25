@@ -29,6 +29,11 @@ export function createFirstRelay(): Relay {
   return relay;
 }
 
+/** Whether nothing can be copied to this relay yet. */
+export function needsFirstDownload(relay: Relay): boolean {
+  return waitingForDownload.has(relay);
+}
+
 /** Only for `finishFirstDownload`. */
 export function allowUploads(relay: Relay): void {
   waitingForDownload.delete(relay);
@@ -36,7 +41,7 @@ export function allowUploads(relay: Relay): void {
 
 /** Throws if copying to the relay now could delete samples that others use. */
 export function assertCanUpload(relay: Relay): void {
-  if (waitingForDownload.has(relay)) {
+  if (needsFirstDownload(relay)) {
     throw new Error('Nothing can be uploaded before finishFirstDownload returns true');
   }
 }
