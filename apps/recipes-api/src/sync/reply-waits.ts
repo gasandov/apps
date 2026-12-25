@@ -79,9 +79,9 @@ export function createReplyWaits(now: () => number = Date.now) {
   }
 
   /**
-   * Forgets what is over, and cuts off who did not answer in time. TinyBase has dropped their pull without telling anyone, so
-   * otherwise their changes would never arrive. This needs no timer: after a pull fails, TinyBase
-   * asks everyone again, which calls `sending`.
+   * Forgets what is over, and cuts off who did not answer in time. TinyBase has dropped their pull
+   * without telling anyone, so otherwise their changes would never arrive. This needs no timer:
+   * after a pull fails, TinyBase asks everyone again, which calls `sending`.
    */
   function forgetLate(): void {
     for (const [id, { type, since, sockets }] of waits) {
