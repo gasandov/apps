@@ -15,8 +15,8 @@ export function StorageCard() {
   const strings = es.deviceStorage;
   const status = useStorageStatus();
   const spaceUse = useSpaceUse();
-  // Nothing is stored here then, and the banner on every screen says so.
-  if (status === 'refused') {
+  // Nothing is being stored then, and the banner on every screen says so.
+  if (status === 'refused' || status === 'memoryOnly') {
     return null;
   }
   const place = Platform.OS === 'web' ? strings.browser : strings.phone;
