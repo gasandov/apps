@@ -10,6 +10,7 @@ import {
   PAGE_WIDTH_CLASS,
   pageWidth,
 } from '@/components/page-width';
+import { useAddRecipe } from '@/components/recipes/add/add-recipe-provider';
 import { RecipeCard } from '@/components/recipes/recipe-card';
 import { RecipeFiltersPanel } from '@/components/recipes/recipe-filters-panel';
 import { SafeAreaView } from '@/components/safe-area-view';
@@ -55,6 +56,7 @@ export default function RecipesScreen() {
   const recipes = useTable('recipes');
   const recipeIngredients = useTable('recipeIngredients');
   const favorites = useTable('favorites');
+  const openAddRecipe = useAddRecipe();
   const [query, setQuery] = useState('');
   const [chosenFilters, setFilters] = useState<RecipeFilters>(NO_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
@@ -166,6 +168,11 @@ export default function RecipesScreen() {
           {emptyMessage(emptyReason(hasRecipes, filters, query), query)}
         </Text>
       ) : null}
+      {hasRecipes ? null : (
+        <Button className="min-h-11 self-start" onPress={() => openAddRecipe()}>
+          <ButtonText>{es.recipeActions.add}</ButtonText>
+        </Button>
+      )}
     </VStack>
   );
 
@@ -205,14 +212,13 @@ export default function RecipesScreen() {
           pointerEvents="box-none"
           className={`w-full flex-row items-center justify-end gap-3 ${PAGE_PADDING_CLASS} ${PAGE_WIDTH_CLASS}`}
         >
-          <Link href="/recipes/new" asChild>
-            <Button
-              className="min-h-14 w-14 rounded-xl px-0 shadow-lg"
-              aria-label={es.recipeActions.add}
-            >
-              <Icon name="plus" size={22} colorClassName="accent-primary-foreground" />
-            </Button>
-          </Link>
+          <Button
+            className="min-h-14 w-14 rounded-xl px-0 shadow-lg"
+            aria-label={es.recipeActions.add}
+            onPress={() => openAddRecipe()}
+          >
+            <Icon name="plus" size={22} colorClassName="accent-primary-foreground" />
+          </Button>
         </View>
       </View>
     </SafeAreaView>

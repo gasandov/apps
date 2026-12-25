@@ -1,6 +1,7 @@
 import { cleanPostUrl } from '@apps/shared';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
+import { type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { FieldButton } from '@/components/fields/field-button';
 import { TextField } from '@/components/fields/text-field';
@@ -30,7 +31,7 @@ type ImportStepProps = Readonly<{
   /** After an import that can't work, the user prefers to type the recipe. `url` may be empty. */
   onWriteByHand: (url: string) => void;
   /** Reports the state on mounting and on each change, to know what closing would lose. */
-  onStateChange?: (state: AddRecipeState) => void;
+  onStateChange: (state: AddRecipeState) => void;
 }>;
 
 /**
@@ -46,12 +47,17 @@ export function ImportStep({
 }: ImportStepProps) {
   const { pending, error, start, reset } = useRecipeImport();
   const [pickFailed, setPickFailed] = useState(false);
+  const [picking, setPicking] = useState(false);
+  // A ref, because a second tap can come before the buttons look disabled.
+  const pickerOpen = useRef(false);
+  const busy = pending || picking;
   const { source, url, text, file } = content;
   const request = importRequest(content);
   const strings = es.importRecipe;
   const state = importState(pending);
 
-  useEffect(() => onStateChange?.(state), [state, onStateChange]);
+  // Before the screen can answer another tap, so closing never goes by an old state.
+  useLayoutEffect(() => onStateChange(state), [state, onStateChange]);
 
   function choose(next: ImportSource) {
     onContentChange((current) => withSource(current, next));
@@ -60,8 +66,13 @@ export function ImportStep({
   }
 
   async function pick(kind: 'image' | 'video') {
+    if (pickerOpen.current) return;
     setPickFailed(false);
     reset();
+    // iPhones can't close the dialog under the picker, so nothing starts while it is open. Browsers
+    // open theirs outside the page, and don't always say when it is cancelled.
+    pickerOpen.current = Platform.OS !== 'web';
+    setPicking(pickerOpen.current);
     try {
       const result = await launchImageLibraryAsync({
         mediaTypes: kind === 'image' ? 'images' : 'videos',
@@ -77,6 +88,9 @@ export function ImportStep({
       }
     } catch {
       setPickFailed(true);
+    } finally {
+      pickerOpen.current = false;
+      setPicking(false);
     }
   }
 
@@ -101,12 +115,13 @@ export function ImportStep({
         />
       </VStack>
 
-      <HStack space="sm">
+      <HStack space="sm" className="flex-wrap">
         {SOURCES.map((option) => (
           <FieldButton
             key={option}
             variant={option === source ? 'default' : 'outline'}
-            className="flex-1"
+            className="grow"
+            isDisabled={busy}
             onPress={() => choose(option)}
           >
             <ButtonText>{strings.sources[option]}</ButtonText>
@@ -116,7 +131,7 @@ export function ImportStep({
 
       {source === 'image' || source === 'video' ? (
         <VStack space="sm">
-          <FieldButton variant="outline" onPress={() => void pick(source)}>
+          <FieldButton variant="outline" isDisabled={busy} onPress={() => void pick(source)}>
             <ButtonText>{file ? strings.pickChange : strings.pick[source]}</ButtonText>
           </FieldButton>
           <Text className="text-sm text-muted-foreground">
@@ -148,7 +163,7 @@ export function ImportStep({
       ) : null}
 
       <FieldButton
-        isDisabled={pending || !request}
+        isDisabled={busy || !request}
         onPress={() => {
           if (request) start(request, onDraft);
         }}

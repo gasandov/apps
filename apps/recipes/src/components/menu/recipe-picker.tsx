@@ -1,10 +1,10 @@
-import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList } from 'react-native';
 
 import { TextField } from '@/components/fields/text-field';
 import { RecipeRow } from '@/components/menu/recipe-row';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
+import { useAddRecipe } from '@/components/recipes/add/add-recipe-provider';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { Text } from '@/components/ui/text';
@@ -26,6 +26,7 @@ export function RecipePicker({ subtitle, onPick }: RecipePickerProps) {
   const recipes = useTable('recipes');
   const recipeIngredients = useTable('recipeIngredients');
   const favorites = useTable('favorites');
+  const openAddRecipe = useAddRecipe();
   const [query, setQuery] = useState('');
   const all = useMemo(
     () => filterableRecipesFromTables({ recipes, recipeIngredients, favorites }),
@@ -43,11 +44,9 @@ export function RecipePicker({ subtitle, onPick }: RecipePickerProps) {
       {all.length === 0 ? (
         <VStack space="md">
           <Text>{strings.noRecipes}</Text>
-          <Link href="/recipes/new" asChild>
-            <Button className="min-h-11 self-end">
-              <ButtonText>{strings.newRecipe}</ButtonText>
-            </Button>
-          </Link>
+          <Button className="min-h-11 self-end" onPress={() => openAddRecipe()}>
+            <ButtonText>{strings.newRecipe}</ButtonText>
+          </Button>
         </VStack>
       ) : (
         <TextField
