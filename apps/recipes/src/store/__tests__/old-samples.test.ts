@@ -141,6 +141,20 @@ describe('moveOldSamples', () => {
     }
   });
 
+  /** Dependencies for what is done after the update. */
+  const laterDeps = () => ({ ...testDeps(), now: () => Date.UTC(2027, 0, 1) });
+
+  it('never takes a recipe typed in later like a sample that was deleted before', () => {
+    const { store, pasta } = oldDevice();
+    deleteRecipe(store, pasta);
+    moveOldSamples(store);
+    const [sample] = sampleRecipes;
+    if (sample === undefined) throw new Error('No sample');
+    const own = addRecipe(store, sample, laterDeps());
+    moveOldSamples(store);
+    expect(store.getRowIds('recipes').sort()).toEqual([own, RED_RICE, PUDDING].sort());
+  });
+
   it.each([
     ['still there', () => undefined],
     ['deleted', (store: AppStore) => void deleteRecipe(store, PASTA)],
@@ -177,43 +191,47 @@ describe.each(mergeOrders)('merging after the move, %s', (_name, merge) => {
     expect(messagesOf(a.store, PASTA)).toEqual(['Pregunta 0', 'Pregunta 1']);
   });
 
-  it('does not let a new device bring back what was deleted or edited before', () => {
-    const { store, pasta, redRice } = oldDevice();
-    updateRecipe(store, pasta, pastaInput({ title: 'Mi pasta' }));
-    deleteRecipe(store, redRice);
-    moveOldSamples(store);
-    const tables = store.getTables();
-    const b = newDevice();
-    merge(store, b);
-    expectSame(store, b);
-    expect(b.getTables()).toEqual(tables);
-    expect(listRecipeIds(b)).toEqual([pasta, PUDDING]);
-  });
-
-  it.each([
+  describe.each([
     ['deleted', (store: AppStore, id: string) => void deleteRecipe(store, id)],
     ['edited', (store: AppStore, id: string) => void updateRecipe(store, id, pastaInput())],
-  ])('does not hide a sample %s on one device from one that kept it', (_change, change) => {
-    const [a, b] = [oldDevice('a'), oldDevice('b')];
-    [a.pasta, a.redRice, a.pudding].forEach((id) => change(a.store, id));
-    toggleFavorite(b.store, b.pasta);
-    addDish(b.store, dishOf(b.redRice), testDeps());
-    // Nothing was done with the pudding.
-    moveOldSamples(a.store);
-    moveOldSamples(b.store);
-    const kept = SAMPLE_IDS.map((id) => getRecipe(b.store, id));
-    merge(a.store, b.store);
+  ])('a sample %s on an old device', (_change, change) => {
+    it.each<[string, (store: AppStore) => unknown]>([
+      ['favorited', (store) => toggleFavorite(store, PASTA)],
+      ['planned', (store) => addDish(store, dishOf(PASTA), testDeps())],
+      [
+        'asked about',
+        (store) => addRecipeMessage(store, PASTA, { role: 'user', content: 'Hola' }, testDeps()),
+      ],
+      ['edited', (store) => updateRecipe(store, PASTA, pastaInput({ notes: 'Con queso' }))],
+      ['left alone', () => undefined],
+    ])('is not lost on a new device where it was %s', (_use, use) => {
+      const { store: a, pasta } = oldDevice();
+      change(a, pasta);
+      moveOldSamples(a);
+      const own = getRecipe(a, pasta);
+      const n = newDevice();
+      use(n);
+      const before = n.getTables();
+      const recipe = getRecipe(n, PASTA);
+      merge(a, n);
 
-    expectSame(a.store, b.store);
-    expect(kept).not.toContain(undefined);
-    expect(SAMPLE_IDS.map((id) => getRecipe(a.store, id))).toEqual(kept);
-    expect(isFavorite(a.store, PASTA)).toBe(true);
-    expect(dishRecipes(a.store)).toEqual([RED_RICE]);
+      expectSame(a, n);
+      expect(n.getTables()).toMatchObject(before);
+      expect(recipe).toBeDefined();
+      expect(getRecipe(a, PASTA)).toEqual(recipe);
+      expect(getRecipe(a, pasta)).toEqual(own);
 
-    // Deleting it from then on works as for any recipe.
-    deleteRecipe(a.store, PUDDING);
-    merge(a.store, b.store);
-    expectSame(a.store, b.store);
-    expect(getRecipe(b.store, PUDDING)).toBeUndefined();
+      // It came back on the old device. Deleting it there is final.
+      deleteRecipe(a, PASTA);
+      merge(a, n);
+      const another = newDevice();
+      merge(a, another);
+      merge(n, another);
+      moveOldSamples(a);
+      for (const store of [a, n, another]) {
+        expect(getRecipe(store, PASTA)).toBeUndefined();
+        expect(getRecipe(store, pasta)).toEqual(own);
+      }
+    });
   });
 });

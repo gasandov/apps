@@ -1,4 +1,4 @@
-import { sampleRecipes, SAMPLES_REVISION } from '@/i18n/sample-recipes';
+import { sampleRecipes } from '@/i18n/sample-recipes';
 
 import { type AppStore, createAppStore } from '../create-store';
 import { contentHash, exportContent, mergeContent } from '../mergeable-content';
@@ -163,11 +163,18 @@ describe('sampleRecipes', () => {
     });
   });
 
-  it('gets a new revision with every change', () => {
-    const byKey = [...sampleRecipes].sort((a, b) => (a.key < b.key ? -1 : 1));
+  it('never changes a released sample: to change one, replace it with a new key', () => {
     const { createHash } = jest.requireActual('crypto');
-    const fingerprint: string = createHash('sha256').update(JSON.stringify(byKey)).digest('hex');
-    // If this fails, raise SAMPLES_REVISION and then update both values here.
-    expect([SAMPLES_REVISION, fingerprint.slice(0, 16)]).toEqual([1, 'a814c15c703dd9c9']);
+    const fingerprints = sampleRecipes.map((sample): [string, string] => [
+      sample.key,
+      createHash('sha256').update(JSON.stringify(sample)).digest('hex').slice(0, 16),
+    ]);
+    // Only add lines here. Never edit one, nor use the key of a sample that is gone.
+    const released = {
+      'tomato-pasta': '1711aed7f4f68d15',
+      'red-rice': '7d1222e7e3882254',
+      'rice-pudding': '5082675085096d74',
+    };
+    expect(released).toMatchObject(Object.fromEntries(fingerprints));
   });
 });

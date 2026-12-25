@@ -5,10 +5,10 @@ import { deleteRecipe, getRecipe, isFavorite, type Recipe } from './recipes';
 import { createSampleStore, mergeSample, sampleRecipeId } from './sample-recipes';
 
 /**
- * The samples that the app used to add with random ids. Never add newer ones:
- * devices without them would delete them from all the others.
+ * Samples got fixed ids before this date. A recipe created later is never taken
+ * for an old sample, even with the same content.
  */
-const OLD_SAMPLE_KEYS = ['tomato-pasta', 'red-rice', 'rice-pudding'];
+const OLD_SAMPLES_END = Date.UTC(2027, 0, 1);
 
 /** Everything a person can change in a recipe, as text to compare. */
 function contentText(recipe: Recipe): string {
@@ -51,16 +51,17 @@ function moveOldSample(store: AppStore, sample: SampleRecipe): void {
   }
   // More than one if two tabs were open on the first launch.
   const copies = store.getRowIds('recipes').filter((recipeId) => {
-    if (store.getCell('recipes', recipeId, 'title') !== original.title) {
+    const { title, createdAt = 0 } = store.getRow('recipes', recipeId);
+    if (title !== original.title || createdAt >= OLD_SAMPLES_END) {
       return false; // Quicker than reading every recipe.
     }
     const recipe = getRecipe(store, recipeId);
     return recipe !== undefined && contentText(recipe) === contentText(original);
   });
-  // Without a copy, it was deleted or edited here. Say so under the fixed id
-  // too, or a new device would bring it back.
-  mergeSample(store, createSampleStore(sample, copies.length > 0 ? 'kept' : 'removed'));
-  copies.forEach((copyId) => replaceRecipe(store, copyId, id));
+  if (copies.length > 0) {
+    mergeSample(store, createSampleStore(sample));
+    copies.forEach((copyId) => replaceRecipe(store, copyId, id));
+  }
 }
 
 /**
@@ -68,20 +69,17 @@ function moveOldSample(store: AppStore, sample: SampleRecipe): void {
  * their favorite mark, dishes and questions. One that the user edited stays as
  * a recipe of their own.
  *
- * Call it on every launch, after `addSampleRecipes`. It handles each sample only
- * while the store has no trace of its fixed id, not even deleted, so once per
- * device: a recipe written later is never taken for a sample.
+ * Call it on every launch, after `addSampleRecipes`. It leaves a sample alone
+ * once the store has any trace of its fixed id, even a deleted one.
+ *
+ * A sample deleted or edited while it had a random id leaves no such trace, so
+ * it comes back once if another device still has it. Deleting it then is final.
  */
 export function moveOldSamples(
   store: AppStore,
   samples: readonly SampleRecipe[] = sampleRecipes,
 ): void {
-  if (!store.getValue('sampleRecipesAdded')) {
-    return;
+  if (store.getValue('sampleRecipesAdded')) {
+    store.transaction(() => samples.forEach((sample) => moveOldSample(store, sample)));
   }
-  store.transaction(() => {
-    samples
-      .filter(({ key }) => OLD_SAMPLE_KEYS.includes(key))
-      .forEach((sample) => moveOldSample(store, sample));
-  });
 }

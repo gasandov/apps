@@ -1,25 +1,17 @@
-import { type SampleRecipe, sampleRecipes, SAMPLES_REVISION } from '@/i18n/sample-recipes';
+import { type SampleRecipe, sampleRecipes } from '@/i18n/sample-recipes';
 
 import { type AppStore, createAppStore } from './create-store';
-import { addRecipe, deleteRecipe } from './recipes';
+import { addRecipe } from './recipes';
 
 /**
  * Sample recipes have the same ids and time stamps on every device, so devices
  * and tabs that each added them end up with one copy when they merge.
  *
- * When two devices disagree about a value, the newest stamp wins. These stamps
- * are milliseconds after 1970, so anything a person does is newer: a device
- * that adds the samples late can't undo edits or deletions made elsewhere.
- * Among themselves, a later one in this list wins:
+ * When two devices disagree about a value, the newest stamp wins. This time is
+ * one millisecond after 1970, so anything a person does is newer: a device that
+ * adds the samples late can't undo edits or deletions made elsewhere.
  */
-const STAMP_TIMES = {
-  /** Added on first launch. */
-  added: SAMPLES_REVISION,
-  /** Deleted or edited here back when samples had random ids (`old-samples.ts`). */
-  removed: 1_000,
-  /** Still here from back then, so another device's `removed` must not take it away. */
-  kept: 2_000 + SAMPLES_REVISION,
-};
+const SAMPLE_STAMP_TIME = 1;
 
 export function sampleRecipeId(key: string): string {
   return `sample-${key}`;
@@ -36,14 +28,11 @@ function sampleRowIds({ key, ingredients, steps }: SampleRecipe): string[] {
 }
 
 /**
- * A store of its own with only this sample in it, or only its deletion. The
- * store's clock stands still, which is how the sample gets its old time stamps.
+ * A store of its own with only this sample in it. The store's clock stands
+ * still, which is how the sample gets its old time stamps.
  */
-export function createSampleStore(
-  sample: SampleRecipe,
-  state: keyof typeof STAMP_TIMES = 'added',
-): AppStore {
-  const store = createAppStore('samples', () => STAMP_TIMES[state]);
+export function createSampleStore(sample: SampleRecipe): AppStore {
+  const store = createAppStore('samples', () => SAMPLE_STAMP_TIME);
   const ids = sampleRowIds(sample).values();
   const newId = () => {
     const { value } = ids.next();
@@ -52,10 +41,7 @@ export function createSampleStore(
     }
     return value;
   };
-  const id = addRecipe(store, sample, { newId, now: () => sample.createdAt });
-  if (state === 'removed') {
-    deleteRecipe(store, id);
-  }
+  addRecipe(store, sample, { newId, now: () => sample.createdAt });
   return store;
 }
 
@@ -76,7 +62,7 @@ export function addSampleRecipes(
   if (store.getValue('sampleRecipesAdded')) {
     return false;
   }
-  const sampleStores = samples.map((sample) => createSampleStore(sample));
+  const sampleStores = samples.map(createSampleStore);
   store.transaction(() => {
     sampleStores.forEach((sampleStore) => mergeSample(store, sampleStore));
     store.setValue('sampleRecipesAdded', true);

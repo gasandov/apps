@@ -9,15 +9,11 @@ export type SampleRecipe = RecipeInput &
   }>;
 
 /**
- * Goes up by one whenever anything in `sampleRecipes` changes, so that devices
- * with the old and the new text agree on the new one. Without it they would
- * never look the same after syncing.
- */
-export const SAMPLES_REVISION = 1;
-
-/**
  * Sample recipes added on first launch so the app isn't empty.
  * User-facing content, so it is written in Mexican Spanish.
+ *
+ * A released sample never changes, or devices with the old and the new text
+ * would never agree. To change one, replace it with another that has a new key.
  */
 export const sampleRecipes: SampleRecipe[] = [
   {
