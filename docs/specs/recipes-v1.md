@@ -210,7 +210,7 @@ Each task is one PR, in order.
 
 ### Adding recipes (owner, 2026-12-24)
 Approved choices:
-- **Field height:** every single-line field, and any button beside it, is at least 48 pt high; multi-line fields are at least 96. Both are set once in `src/components/ui/field-height.ts`, as minimums, so large text is never cut.
+- **Field height:** every single-line field, and any button beside it, is at least 48 pt high; multi-line fields are at least 96. Both are theme tokens in `src/global.css`, used as minimums, so large text is never cut. Screens use the fields in `src/components/fields/`, not the generic ones in `components/ui`.
 - **One dialog:** "+" opens «Nueva receta», which asks how to add the recipe: Importar, Dictar or Escribir. Importing and dictating happen in that dialog and stop being pages; only the recipe form stays a page.
 - **Position:** at the bottom on phones, centered from `md` up.
 - **Cost:** writing a recipe by hand takes one more tap (3 instead of 2, "Guardar" included).
@@ -227,7 +227,7 @@ What closes the dialog:
 
 Each task is one PR. R1 and R2 are independent; R3, R4 and R5 go in order.
 
-- [x] **R1. One input height.** The heights above on every field, a Button size for buttons beside a field, a tap area that fills the box, and a lint rule against other heights. *Manual check:* every field on iPhone, Android and web, light and dark, text at 200%, taps near a field's edges.
+- [x] **R1. One input height.** The heights above on every field and on the buttons beside them, a tap area that fills the box, and a lint rule so that screens only use the app's own fields. *Manual check:* every field on iPhone, Android and web, light and dark, text at 200%, taps near a field's edges.
 - [ ] **R2. Bot check above dialogs.** The Cloudflare check shows on top of an open dialog, and an import that ends after the user left no longer opens the form. *Tests:* which dialog shows the check, closing during a check. *Manual check:* a check that needs a tap, on phone and web.
 - [ ] **R3. Dialog shell and closing rules.** One shared dialog, also used by the confirmations. *Tests:* every cell of the table above. *Manual check:* confirmations look and behave the same.
 - [ ] **R4. Import and dictation as components.** No visible change. *Manual check:* the four kinds of import and one full dictation.
