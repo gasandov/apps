@@ -71,7 +71,7 @@ To keep CHEF and imports working, all rooms together may write at most 60,000 ro
 | Size of a space                      | about 900 full recipes (12 ingredients, 8 steps)                    | 4003 `too_large`                                    |
 | Size of a record                     | about 120 KB of text                                                | 4003 `too_large`                                    |
 | One message                          | 2 million characters, about 250 full recipes; no TinyBase fragments, at most 100,000 objects and arrays | 4006 `message_too_large`                            |
-| Open connections per device          | 10, then new ones close                                          | 4004 `too_many`                                     |
+| Open connections per device          | 10, then lost ones close, or else the new one                       | 4004 `too_many`                                     |
 | Rows all spaces may write per day (UTC) | 60,000 | 4002 `daily_rows` |
 | Tickets per device per day (UTC)     | 200                                                                 | none: `POST /sync/ticket` replies 429 `daily_limit` |
 
@@ -82,6 +82,14 @@ The room can't tell an old change from a new one before it applies it, so after 
 In a full space, deleting and small edits still work (large deletions in parts too, like uploads), but deleting a recipe frees only about a fifth of its room: every deleted record leaves a mark, so that an older device can't bring it back. The size limit is closer to recipes ever created than to recipes at one time, and deleting what was refused may not be enough to add recipes again.
 
 **Way out of a full space**, also when a removed device filled it: on a device that has the recipes, delete any that don't belong, disconnect (`DELETE /sync/device`), copy only the visible recipes into a new local store, without the marks of deleted ones, and create a new space (`POST /sync/spaces`). Every other device must join it with the new code and an empty local store: its old one still holds what filled the space, and would bring it back or be refused. The old space's data stays in its room, unused.
+
+**Pings:** a connected app sends `SYNC_PING.request` (`packages/shared/src/sync.ts`) every 30 seconds. Cloudflare answers for the room without waking it, and [doesn't charge for it](https://developers.cloudflare.com/durable-objects/platform/pricing/): automatic replies add no active time, and replies the room sends are free. It also keeps [the time of the last one](https://developers.cloudflare.com/durable-objects/api/state/#getwebsocketautoresponsetimestamp) for each connection; the documentation gives no price for reading it, and the room only does so while it is already awake. Both texts are valid TinyBase messages that change nothing on either side.
+
+**Lost connections:** phones and browsers often leave without closing. When a device already has 10 connections and opens another, the room first closes those of that same device that sent no ping or message for 2 minutes (4005 `unchecked`, so one that was alive after all connects again). Only if none was lost does the new one get 4004. A connection that never sent a ping counts from its last message, or from when it opened.
+
+**Slow devices:** the room waits 30 seconds for each answer, instead of TinyBase's 1 second, which silently left out the offline changes of a slow phone. The room can't sleep while it waits, and the free plan gives all Durable Objects together 13,000 GB-s of active time a day, about 28 hours of one room. So a connection may keep the room waiting for 3 minutes in total, then it closes with 4005 (`MAX_WAITED_MS`). A phone that takes 1.3 seconds uses that up after some 140 answers and simply connects again. With its 200 daily tickets, a hostile device could still keep a room awake for 10 hours a day by not answering. It could already do so all day by sending a message every second, which this doesn't change.
+
+**Wrong clocks:** `POST /sync/ticket` also replies `serverTime` (ms), so the app can check its own clock before it connects.
 
 **Removed devices** are disconnected right away (4001 `revoked`). If that fails, the access check does it within 30 minutes. If the check fails too, it is repeated for up to about 100 seconds and then every connection of the space closes (4005 `unchecked`); devices that still have access connect again.
 
