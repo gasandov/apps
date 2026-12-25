@@ -36,7 +36,8 @@ export const es = {
     section: 'Almacenamiento',
     browser: {
       where: 'Tus recetas, fotos y menús se guardan solo en este navegador.',
-      loss: 'Si borras los datos del navegador, también se borrarán.',
+      // Safari does it after 7 days of using the browser without a visit.
+      loss: 'Si borras los datos del navegador, también se borrarán. Algunos navegadores también las borran si pasas tiempo sin abrir la app.',
     },
     phone: {
       where: 'Tus recetas, fotos y menús se guardan solo en este dispositivo.',
