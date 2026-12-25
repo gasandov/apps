@@ -489,6 +489,28 @@ describe('sync room on the real TinyBase server', () => {
       expect(honest.code).toBeUndefined();
     });
 
+    it.each(['the same device', 'another one'])(
+      'counts them also if a message of %s waits together with an answer',
+      async (sender) => {
+        vi.setSystemTime('2030-01-01T23:59:50Z');
+        const { connect } = await withTable();
+        const greedy = await connect('b');
+        const other = sender === 'another one' ? await connect('b') : greedy;
+        let answers = 0;
+        greedy.send = (message) => {
+          setTimeout(() => {
+            const together = message.startsWith('S') && ++answers === 2;
+            // On a new day, both messages wait until the room has reserved rows.
+            if (together) vi.setSystemTime('2030-01-02T00:00:00Z');
+            greedy.deliver?.(message);
+            if (together) other.deliver?.('\n["x",1,""]');
+          });
+        };
+        await pullFrom(greedy, 3);
+        expect(greedy.code).toBe(CLOSE.message_too_large);
+      },
+    );
+
     it('counts tiny cells for more than their text', async () => {
       const { connect } = await withTable();
       const cells = Object.fromEntries(Array.from({ length: 90_000 }, (_, i) => [i, [1]]));

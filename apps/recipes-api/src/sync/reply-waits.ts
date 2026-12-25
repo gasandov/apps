@@ -31,6 +31,8 @@ const NESTED_WEIGHT = 30;
 const ANSWER = 0;
 /** The only question for everyone, so one answer is enough and nobody has to give it. */
 const ASK_EVERYONE = 1;
+/** The question a pull starts with, unless only values differ. */
+const FIRST_OF_PULL = 4;
 const QUESTIONS = new Set([1, 4, 5, 6, 7, 8]);
 
 /**
@@ -57,8 +59,11 @@ const weigh = (answer: string) => answer.length + NESTED_WEIGHT * countNested(an
 /** Limits how long devices keep the room waiting, and how much it holds meanwhile. */
 export function createReplyWaits(now: () => number = Date.now) {
   const waits = new Map<string, Wait>();
-  /** The pull that just got an answer. If it has another question, it asks before the next message. */
-  let answered: { readonly pull: string; readonly held: number } | undefined;
+  /**
+   * What each pull held after its last answer, and when. Nothing tells when a pull ends, so this only
+   * counts once it asks again. Devices choose the names: if two pulls share one, the larger counts.
+   */
+  const answered = new Map<string, { readonly since: number; readonly held: number }>();
 
   const addWaited = (socket: RoomSocket, ms: number) =>
     updateAttachment(socket, { waitedMs: waitedOf(socket) + ms });
@@ -74,17 +79,21 @@ export function createReplyWaits(now: () => number = Date.now) {
   }
 
   /**
-   * Cuts off who did not answer in time. TinyBase has dropped their pull without telling anyone, so
+   * Forgets what is over, and cuts off who did not answer in time. TinyBase has dropped their pull without telling anyone, so
    * otherwise their changes would never arrive. This needs no timer: after a pull fails, TinyBase
    * asks everyone again, which calls `sending`.
    */
-  function cutOffLate(): void {
+  function forgetLate(): void {
     for (const [id, { type, since, sockets }] of waits) {
-      if (now() - since < LATE_MS) break;
+      if (now() - since < LATE_MS) continue;
       waits.delete(id);
       if (type !== ASK_EVERYONE) {
         sockets.filter(isLive).forEach((socket) => cutOff(socket, 'unchecked'));
       }
+    }
+    for (const [pull, { since }] of answered) {
+      if (now() - since < LATE_MS) break;
+      answered.delete(pull);
     }
   }
 
@@ -98,8 +107,10 @@ export function createReplyWaits(now: () => number = Date.now) {
       const start = readStart(message);
       if (!start) throw new Error('Unknown kind of ID');
       if (!QUESTIONS.has(start.type)) return;
-      cutOffLate();
-      const held = answered?.pull === start.pull ? answered.held : 0;
+      forgetLate();
+      // A pull starts with this question, so what is there under its name is from another one.
+      const isNew = start.type === FIRST_OF_PULL;
+      const held = isNew ? 0 : (answered.get(start.pull)?.held ?? 0);
       for (const socket of sockets.filter(isLive)) {
         const reason = refusal(socket, held);
         if (reason) cutOff(socket, reason);
@@ -107,18 +118,22 @@ export function createReplyWaits(now: () => number = Date.now) {
       }
       const asked = sockets.filter(isLive);
       if (asked.length === 0) throw new Error('Nobody to answer');
-      waits.set(start.id, { type: start.type, since: now(), sockets: asked, held });
+      // If an ID comes up twice, both pulls hold their answers until their time is over.
+      const both = held + (waits.get(start.id)?.held ?? 0);
+      waits.set(start.id, { type: start.type, since: now(), sockets: asked, held: both });
     },
 
     /** Called with each message that arrives from `socket`. */
     received(message: string, socket: RoomSocket): void {
-      answered = undefined;
-      cutOffLate();
+      forgetLate();
       const start = readStart(message);
       const wait = start?.type === ANSWER ? waits.get(start.id) : undefined;
       if (!start || !wait?.sockets.includes(socket)) return;
       waits.delete(start.id);
-      answered = { pull: start.pull, held: wait.held + weigh(message) };
+      const held = Math.max(wait.held + weigh(message), answered.get(start.pull)?.held ?? 0);
+      // Deleted first, so that the oldest is always in front.
+      answered.delete(start.pull);
+      answered.set(start.pull, { since: now(), held });
       // One answer is enough, so it also settles the wait for the others that were asked.
       const unused = Math.max(0, REPLY_MS - (now() - wait.since));
       wait.sockets.forEach((asked) => addWaited(asked, -unused));
