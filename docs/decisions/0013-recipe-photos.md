@@ -61,5 +61,7 @@ approved adding `expo-image-manipulator`.
   `<uuid>.thumb.jpg` on phones and `<uuid>.thumb` on web, so the grid never
   loads 1600 px photos. Photos kept before thumbnails existed show at full
   size. Deleting a photo deletes its thumbnail.
-- Sync (0009) must upload photos to R2 and rewrite `photoUri` on other devices.
-  `photo:` URIs are local to one device, so they never sync as they are.
+- Sync (0009) must upload photos to R2. `photo:` URIs are local to one device,
+  so `photoUri` never syncs ([0028](0028-sync-through-a-relay-store.md)): it is
+  always this device's own copy. A separate `remotePhoto` cell will sync the
+  photo itself (spec task S8).
