@@ -1,8 +1,9 @@
 import { useState } from 'react';
 
-import { Button, ButtonText } from '@/components/ui/button';
+import { FieldButton } from '@/components/fields/field-button';
+import { TextField } from '@/components/fields/text-field';
+import { ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
-import { Input, InputField } from '@/components/ui/input';
 import { es } from '@/i18n/es';
 
 type AddExtraFormProps = Readonly<{
@@ -24,21 +25,19 @@ export function AddExtraForm({ onAdd }: AddExtraFormProps) {
 
   return (
     <HStack space="sm" className="items-center">
-      <Input className="min-h-11 flex-1">
-        <InputField
-          value={name}
-          onChangeText={setName}
-          placeholder={es.groceryList.addPlaceholder}
-          // gluestack reads `aria-label` (it defaults to "Input Field"), not accessibilityLabel.
-          aria-label={es.groceryList.addLabel}
-          returnKeyType="done"
-          submitBehavior="submit"
-          onSubmitEditing={submit}
-        />
-      </Input>
-      <Button className="min-h-11" isDisabled={!canAdd} onPress={submit}>
+      <TextField
+        className="flex-1"
+        value={name}
+        onChangeText={setName}
+        placeholder={es.groceryList.addPlaceholder}
+        aria-label={es.groceryList.addLabel}
+        returnKeyType="done"
+        submitBehavior="submit"
+        onSubmitEditing={submit}
+      />
+      <FieldButton isDisabled={!canAdd} onPress={submit}>
         <ButtonText>{es.groceryList.add}</ButtonText>
-      </Button>
+      </FieldButton>
     </HStack>
   );
 }

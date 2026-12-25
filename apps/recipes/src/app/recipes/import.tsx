@@ -4,10 +4,11 @@ import { cleanPostUrl } from '@apps/shared';
 import { useState } from 'react';
 import { ScrollView } from 'react-native';
 
+import { FieldButton } from '@/components/fields/field-button';
+import { TextField } from '@/components/fields/text-field';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonSpinner, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
-import { Input, InputField } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useRecipeImport, type ImportFile, type ImportRequest } from '@/hooks/use-recipe-import';
@@ -82,37 +83,35 @@ export default function ImportRecipeScreen() {
         <Text className="font-semibold">
           {source === 'link' ? strings.linkRequiredLabel : strings.linkLabel}
         </Text>
-        <Input className="min-h-12 rounded-[10px] bg-secondary px-4">
-          <InputField
-            value={url}
-            onChangeText={setUrl}
-            placeholder={strings.linkPlaceholder}
-            aria-label={strings.linkLabel}
-            keyboardType="url"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-        </Input>
+        <TextField
+          value={url}
+          onChangeText={setUrl}
+          placeholder={strings.linkPlaceholder}
+          aria-label={strings.linkLabel}
+          keyboardType="url"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
       </VStack>
 
       <HStack space="sm">
         {SOURCES.map((option) => (
-          <Button
+          <FieldButton
             key={option}
             variant={option === source ? 'default' : 'outline'}
             className="flex-1"
             onPress={() => choose(option)}
           >
             <ButtonText>{strings.sources[option]}</ButtonText>
-          </Button>
+          </FieldButton>
         ))}
       </HStack>
 
       {source === 'image' || source === 'video' ? (
         <VStack space="sm">
-          <Button variant="outline" onPress={() => void pick(source)}>
+          <FieldButton variant="outline" onPress={() => void pick(source)}>
             <ButtonText>{file ? strings.pickChange : strings.pick[source]}</ButtonText>
-          </Button>
+          </FieldButton>
           <Text className="text-sm text-muted-foreground">
             {file ? strings.picked(file.name) : strings.limits[source]}
           </Text>
@@ -120,16 +119,13 @@ export default function ImportRecipeScreen() {
       ) : null}
 
       {source === 'text' || source === 'video' ? (
-        <Input className="min-h-32 rounded-[10px] bg-secondary px-4">
-          <InputField
-            value={text}
-            onChangeText={setText}
-            placeholder={source === 'text' ? strings.textPlaceholder : strings.captionPlaceholder}
-            aria-label={source === 'text' ? strings.textLabel : strings.captionLabel}
-            multiline
-            textAlignVertical="top"
-          />
-        </Input>
+        <TextField
+          value={text}
+          onChangeText={setText}
+          placeholder={source === 'text' ? strings.textPlaceholder : strings.captionPlaceholder}
+          aria-label={source === 'text' ? strings.textLabel : strings.captionLabel}
+          multiline
+        />
       ) : null}
 
       {error || pickFailed ? (
@@ -149,12 +145,12 @@ export default function ImportRecipeScreen() {
         </Button>
       ) : null}
 
-      <Button className="min-h-12" isDisabled={pending || !ready} onPress={submit}>
+      <FieldButton isDisabled={pending || !ready} onPress={submit}>
         {pending ? <ButtonSpinner /> : null}
         <ButtonText>
           {pending ? (source === 'link' ? strings.linkWorking : strings.working) : strings.submit}
         </ButtonText>
-      </Button>
+      </FieldButton>
     </ScrollView>
   );
 }

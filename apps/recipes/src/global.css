@@ -99,6 +99,15 @@
   --color-placeholder-6: rgb(var(--placeholder-6));
 }
 
+/* ─── Field heights ──────────────────────────────────────────────
+   One height for every field and the buttons beside it (`min-h-field`), and one
+   for multi-line fields (`min-h-field-multiline`). Use them as minimums only,
+   so a field grows with the user's text size. */
+@theme {
+  --spacing-field: 3rem;
+  --spacing-field-multiline: 6rem;
+}
+
 /* ─── Fonts (ADR 0016) ───────────────────────────────────────────
    DM Sans, loaded in the root layout with expo-font. One family name per
    weight, because React Native picks the file by name; use these classes

@@ -1,7 +1,7 @@
 # 0010. App tooling for Expo apps
 
 - **Date:** 2026-12-18
-- **Status:** Accepted
+- **Status:** Accepted; amended on 2026-12-24 (base UI components stay generic, see the end)
 - **Decided by:** owner
 
 ## Context
@@ -21,3 +21,12 @@ For UI, gluestack-ui v5, React Native Paper, Tamagui v2 and React Native Reusabl
 
 ## Consequences
 Tailwind-style classes are the styling language across apps. gluestack components live in our code, so upgrades are re-copies through its CLI. Revisit NativeWind if Uniwind support in gluestack lags.
+
+## Amendment: base UI components stay generic (owner, 2026-12-24)
+This monorepo will hold many apps, so the gluestack components in `components/ui` stay as they came, or as generic as possible. Each app adds its look from outside: theme tokens, classes and thin components on top (in Recetas, `src/components/fields/`).
+
+Options for sharing them:
+1. **Move them to `packages/ui` now:** ready for the next app, but with only one app nothing shows yet what must be shared.
+2. **Move them when the second app starts:** no work until it is needed.
+
+The owner chose option 2. The small edits already in them, mainly in the button, get cleaned up in that move.
