@@ -5,7 +5,7 @@ import type { SyncAccess } from '@/sync/access';
 import type { KeyValueStorage } from '../chef/device-id';
 
 import type { Entry, SyncClient, SyncErrorKind } from './client';
-import { type AccessDeps, createSyncAccess } from './sync-access';
+import { createFirstSyncMark, createSyncAccess } from './sync-access';
 
 /** Where the device keeps its secrets for sync, and its ID there. Any call may throw. */
 export type MembershipStorage = KeyValueStorage &
@@ -58,7 +58,12 @@ export type MembershipErrorKind =
   | 'busy'
   /** It is in a space already: disconnect first. */
   | 'already_member'
-  | 'not_member';
+  | 'not_member'
+  /**
+   * Another tab replaced the code at the same time. Nobody knows which code is the last one, so
+   * `codeMayBeOld` is true: ask again.
+   */
+  | 'code_in_doubt';
 
 /** `code` has its dashes. */
 export type MembershipAnswer =
@@ -87,8 +92,16 @@ export type MembershipStore = Readonly<{
   >;
 }>;
 
-export type MembershipDeps = AccessDeps &
-  Readonly<{ client: SyncClient; storage: MembershipStorage; newId: () => string }>;
+export type MembershipDeps = Readonly<{
+  client: SyncClient;
+  storage: MembershipStorage;
+  /** Where the first sync's mark is kept: with the recipes, see `createFirstSyncMark`. */
+  marks: KeyValueStorage;
+  newId: () => string;
+}>;
+
+/** After these, the server may have replaced the code, or another device did. */
+const CODE_IN_DOUBT: ReadonlySet<SyncErrorKind> = new Set(['offline', 'unavailable', 'revoked']);
 
 function parseMembership(text: string): Membership | undefined {
   let saved: unknown;
@@ -109,9 +122,17 @@ function parseMembership(text: string): Membership | undefined {
   return { id, code, token, codeMayBeOld: saved.codeMayBeOld === true };
 }
 
-/** The device's place in a space: reads it, keeps it, and changes it one request at a time. */
-export function createMembershipStore(deps: MembershipDeps): MembershipStore {
-  const { client, storage, newId } = deps;
+/**
+ * The device's place in a space: reads it, keeps it, and changes it one request at a time. Create
+ * it before the recipes load, because of the first sync's mark.
+ */
+export function createMembershipStore({
+  client,
+  storage,
+  marks,
+  newId,
+}: MembershipDeps): MembershipStore {
+  const firstSync = createFirstSyncMark(marks);
   const watchers = new Set<() => void>();
   let stopWatching: (() => void) | undefined;
   let isBusy = false;
@@ -124,7 +145,7 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
     const access =
       state?.status === 'member' && membership?.id === next.id
         ? state.access
-        : createSyncAccess(next, deps);
+        : createSyncAccess(next, client, firstSync);
     const { code, codeMayBeOld } = next;
     return { status: 'member', code: formatSyncCode(code), codeMayBeOld, access };
   }
@@ -141,7 +162,13 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
     knownText = text;
     membership = next;
     if (!isFirst) {
-      [...watchers].forEach((watcher) => watcher());
+      for (const watcher of [...watchers]) {
+        try {
+          watcher();
+        } catch (error) {
+          console.error('The sync membership could not be shown', error);
+        }
+      }
     }
     return current;
   }
@@ -253,16 +280,23 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
           return { error: 'storage' };
         }
         const answer = await client.replaceCode(before.token);
+        refresh();
+        // Another tab may have left the space meanwhile, or replaced the code.
+        const now = membership?.id === before.id ? membership : undefined;
+        const isReplaced = now !== undefined && now.code !== before.code;
         if ('error' in answer) {
+          if (now !== undefined && CODE_IN_DOUBT.has(answer.error)) {
+            save({ ...now, codeMayBeOld: true });
+          } else if (now !== undefined && !isReplaced) {
+            save({ ...now, codeMayBeOld: before.codeMayBeOld });
+          }
           return answer;
         }
         const code = formatSyncCode(answer.code);
-        refresh();
-        // Another tab may have left the space meanwhile.
-        return membership?.id === before.id &&
-          save({ ...before, code: answer.code, codeMayBeOld: false })
-          ? { code }
-          : { error: 'not_saved', code };
+        if (now === undefined || !save({ ...now, code: answer.code, codeMayBeOld: isReplaced })) {
+          return { error: 'not_saved', code };
+        }
+        return isReplaced ? { error: 'code_in_doubt' } : { code };
       }),
     disconnect: () =>
       alone(async () => {

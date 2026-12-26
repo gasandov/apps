@@ -8,7 +8,10 @@ import { createSyncClient } from './client';
 import { createMembershipStore, SYNC_DEVICE_ID_KEY } from './membership';
 import { membershipStorage } from './membership-storage';
 
-/** The app's one membership. Nothing is read until someone asks for its state. */
+/**
+ * The app's one membership. Import it in `app/_layout.tsx`, not only in a screen: the first sync's
+ * mark must be read before the recipes load. The rest is read when someone asks for the state.
+ */
 export const appMembership = createMembershipStore({
   client: createSyncClient({
     baseUrl: API_URL,

@@ -7,39 +7,48 @@ import type { SyncClient } from './client';
 /** Holds the id of the one membership whose first sync is done. */
 export const FIRST_SYNC_KEY = 'recipes.syncFirstDone';
 
-export type AccessDeps = Readonly<{
-  client: Pick<SyncClient, 'getTicket'>;
-  /**
-   * Where the mark is kept. It must be lost together with the recipes, so never in secure
-   * storage, which on iOS survives uninstalling the app.
-   */
-  marks: KeyValueStorage;
+export type FirstSyncMark = Readonly<{
+  isDone: (membershipId: string) => boolean;
+  /** Throws if it can't be written. */
+  setDone: (membershipId: string) => void;
 }>;
 
 /**
- * A membership's way into its space. The mark names the membership, so it never counts for
- * another one, also if the app closes halfway through a change, and a membership that outlived
- * the recipes starts with a first sync.
+ * The mark names the membership, so it never counts for another one, also if the app closes
+ * halfway through a change. Its storage must be lost together with the recipes, so never the
+ * secure one, which on iOS survives uninstalling the app.
+ *
+ * Create it before the recipes load: it is read only then. The first sync saves the recipes
+ * before the mark, so a tab that finds the mark loads those recipes after it. One that another tab
+ * writes later says nothing of what this tab has: with it, an old deletion of a sample made here
+ * could win over the sample that the other tab brought back. This tab does its own first sync
+ * instead, which loses nothing.
  */
+export function createFirstSyncMark(storage: KeyValueStorage): FirstSyncMark {
+  let doneId: string | null = null;
+  try {
+    doneId = storage.getItem(FIRST_SYNC_KEY);
+  } catch {
+    // It can't be known. One first sync too many loses nothing.
+  }
+  return {
+    isDone: (membershipId) => doneId === membershipId,
+    setDone(membershipId) {
+      storage.setItem(FIRST_SYNC_KEY, membershipId);
+      doneId = membershipId;
+    },
+  };
+}
+
+/** A membership's way into its space. */
 export function createSyncAccess(
   { id, token }: Readonly<{ id: string; token: string }>,
-  { client, marks }: AccessDeps,
+  client: Pick<SyncClient, 'getTicket'>,
+  firstSync: FirstSyncMark,
 ): SyncAccess {
-  let isDone = false;
   return {
     getTicket: (signal) => client.getTicket(token, signal),
-    firstSyncDone() {
-      try {
-        // Not only once: on web, another tab may have finished it.
-        isDone ||= marks.getItem(FIRST_SYNC_KEY) === id;
-      } catch {
-        // It can't be known. One first sync too many loses nothing.
-      }
-      return isDone;
-    },
-    markFirstSyncDone() {
-      marks.setItem(FIRST_SYNC_KEY, id);
-      isDone = true;
-    },
+    firstSyncDone: () => firstSync.isDone(id),
+    markFirstSyncDone: () => firstSync.setDone(id),
   };
 }

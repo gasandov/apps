@@ -115,6 +115,22 @@ it('creates a space and keeps it', async () => {
   expect(device.open().membership.getState()).toEqual(member('A'));
 });
 
+it('goes on when who watches fails', async () => {
+  const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { membership, client } = createDevice().open();
+  membership.watch(() => {
+    throw new Error('Broken screen');
+  });
+  const onChange = jest.fn();
+  membership.watch(onChange);
+  expect(await membership.createSpace()).toEqual({ code: shown('A') });
+  expect(await membership.disconnect()).toEqual({ toldServer: true });
+  expect(client.disconnect).toHaveBeenCalledWith(A.token);
+  expect(onChange).toHaveBeenCalledTimes(2);
+  expect(log).toHaveBeenCalledTimes(2);
+  log.mockRestore();
+});
+
 it('keeps nothing when the server refuses', async () => {
   const device = createDevice();
   const { membership } = device.open({ joinSpace: async () => ({ error: 'code_not_found' }) });
@@ -215,6 +231,17 @@ describe('replacing the code', () => {
     expect(await lost.replaceCode()).toEqual({ error: 'offline' });
     expect(lost.getState()).toEqual(member('D', true));
     expect(await device.open().membership.replaceCode()).toEqual({ code: shown('C') });
+  });
+
+  it.each([
+    ['daily_limit', false],
+    ['unavailable', true],
+    ['revoked', true],
+  ] as const)('after %s, whether the code is in doubt is %s', async (error, codeMayBeOld) => {
+    const { membership } = createDevice().open({ replaceCode: async () => ({ error }) });
+    await membership.createSpace();
+    expect(await membership.replaceCode()).toEqual({ error });
+    expect(membership.getState()).toEqual(member('A', codeMayBeOld));
   });
 
   it('asks for nothing if it could not keep the new one', async () => {
@@ -360,8 +387,6 @@ describe('two tabs', () => {
     const onChange = jest.fn();
     const stop = two.watch(onChange);
     expect(two.getState()).toEqual(member('A')); // It missed that one.
-    accessOf(one).markFirstSyncDone();
-    expect(accessOf(two).firstSyncDone()).toBe(true);
     onChange.mockClear();
     await one.disconnect();
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -369,6 +394,47 @@ describe('two tabs', () => {
     stop();
     expect(device.tabs.size).toBe(0);
   });
+
+  it('do not trust a first sync that another one did after they loaded their recipes', async () => {
+    const device = createDevice();
+    const [one, two, late] = [1, 2, 3].map(() => device.open().membership);
+    await one.createSpace();
+    expect(accessOf(two).firstSyncDone()).toBe(false);
+    accessOf(one).markFirstSyncDone();
+    expect(accessOf(one).firstSyncDone()).toBe(true);
+    expect(accessOf(two).firstSyncDone()).toBe(false);
+    // This one was frozen, and only now sees that there is a space.
+    expect(accessOf(late).firstSyncDone()).toBe(false);
+    accessOf(late).markFirstSyncDone();
+    expect(accessOf(late).firstSyncDone()).toBe(true);
+    // Opened now, it loads what the first sync saved.
+    expect(accessOf(device.open().membership).firstSyncDone()).toBe(true);
+  });
+
+  it.each([
+    ['swapped', { code: codeOf('D') }, { error: 'code_in_doubt' }, 'D'],
+    ['lost', { error: 'offline' }, { error: 'offline' }, 'C'],
+  ] as const)(
+    'know that no code is sure when both replace it and the last answer is %s',
+    async (_case, lastAnswer, result, letter) => {
+      const device = createDevice();
+      const other = device.open().membership;
+      let answerLast = () => {};
+      const { membership } = device.open({
+        replaceCode: () => new Promise((resolve) => (answerLast = () => resolve(lastAnswer))),
+      });
+      await membership.createSpace();
+      const last = membership.replaceCode();
+      expect(await other.replaceCode()).toEqual({ code: shown('C') });
+      answerLast();
+      expect(await last).toEqual(result);
+      expect(membership.getState()).toEqual(member(letter, true));
+      expect(device.open().membership.getState()).toEqual(member(letter, true));
+      // Asking once more settles it.
+      expect(await device.open().membership.replaceCode()).toEqual({ code: shown('C') });
+      expect(device.open().membership.getState()).toEqual(member('C'));
+    },
+  );
 
   it('keep the space of the one that finished first', async () => {
     const device = createDevice();
