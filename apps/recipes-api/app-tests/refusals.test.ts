@@ -26,7 +26,7 @@ it('leaves a removed device out, with its recipes', async () => {
   const two = await addDevice({ code: one.code });
   await untilEqual(one, two);
   // A new code disconnects everyone else.
-  expect((await one.call('code')).status).toBe(200);
+  expect(await one.replaceCode()).toEqual({ code: expect.any(String) });
   await until(() => expect(two.state).toEqual({ status: 'stopped', reason: 'revoked' }));
   expect(two.closeCodes).toEqual([CLOSE.revoked]);
 

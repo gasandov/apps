@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { isRecord } from '@apps/shared';
+import { formatSyncCode } from '@apps/shared';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
-import type { TicketAnswer } from '@/sync/access';
+import { createSyncClient, type SyncClient } from '@/lib/sync/client';
 import { socketUrl } from '@/sync/surroundings';
 import { hashSecret } from '../src/sync/secrets';
 import { createTestServer } from '../src/sync/test-server';
@@ -15,12 +15,13 @@ type NewDevice = Pick<DeviceOptions, 'fill' | 'isKnown'> &
 
 /**
  * Starts the server for the tests of a file: the real routes and the real room, in Cloudflare's
- * runtime. After each test, checks that no ticket can be seen anywhere.
+ * runtime, and the app's own client for them. After each test, checks that no code, token or ticket
+ * can be seen anywhere.
  */
 export function useSpaces(vars?: Readonly<Record<string, number>>) {
   const { server, worker, start } = createTestServer(vars);
   let url: URL;
-  let tickets: string[];
+  let secrets: string[];
   let logged: string[];
   let devices: Device[];
 
@@ -30,7 +31,7 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
   afterAll(() => server.close());
 
   beforeEach(() => {
-    [tickets, logged, devices] = [[], [], []];
+    [secrets, logged, devices] = [[], [], []];
     server.clearLogs();
     for (const level of ['log', 'info', 'debug', 'warn', 'error'] as const) {
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
@@ -48,27 +49,31 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
         JSON.stringify([states, [...kept], store.getContent()]),
       ),
     ];
-    expect(tickets).not.toEqual([]);
-    expect(seen.filter((text) => tickets.some((ticket) => text.includes(ticket)))).toEqual([]);
+    expect(secrets).not.toEqual([]);
+    expect(seen.filter((text) => secrets.some((secret) => text.includes(secret)))).toEqual([]);
   });
 
-  /** Asks one of the sync routes for something. */
-  async function call(path: string, init: RequestInit) {
-    const response = await fetch(new URL(`/sync/${path}`, url), { method: 'POST', ...init });
-    const body: unknown = await response.json().catch(() => undefined);
-    return { status: response.status, body: isRecord(body) ? body : {} };
-  }
-
-  /** What the app's `SyncAccess` has to do with each answer of the route. */
-  async function getTicket(token: string, signal?: AbortSignal): Promise<TicketAnswer> {
-    const headers = { Authorization: `Bearer ${token}` };
-    const { status, body } = await call('ticket', { headers, signal });
-    if (status === 401 && body.error === 'invalid_token') return { error: 'revoked' };
-    if (status === 429 && body.error === 'daily_limit') return { error: 'daily_limit' };
-    const { ticket, serverTime } = body;
-    if (typeof ticket !== 'string' || typeof serverTime !== 'number') throw new Error('No ticket');
-    tickets.push(ticket);
-    return { ticket, serverTime };
+  /** The app's client on a new device. The server takes any `botCheck` but an empty one. */
+  function createClient({ botCheck = 'person' }: Readonly<{ botCheck?: string }> = {}): SyncClient {
+    const deviceId = randomUUID();
+    const client = createSyncClient({
+      baseUrl: url.origin,
+      getDeviceId: () => deviceId,
+      getTurnstileToken: async () => botCheck,
+    });
+    const note = <Answer extends object>(answer: Answer): Answer => {
+      const { code, token, ticket }: Partial<Record<string, unknown>> = { ...answer };
+      const found = [code, token, ticket].filter((secret) => typeof secret === 'string');
+      secrets.push(...found, ...(typeof code === 'string' ? [formatSyncCode(code)] : []));
+      return answer;
+    };
+    return {
+      createSpace: async () => note(await client.createSpace()),
+      joinSpace: async (code) => note(await client.joinSpace(code)),
+      replaceCode: async (token) => note(await client.replaceCode(token)),
+      disconnect: client.disconnect,
+      getTicket: async (token, signal) => note(await client.getTicket(token, signal)),
+    };
   }
 
   const openSocket = (ticket: string) => new WebSocket(socketUrl(url.origin, ticket, true));
@@ -83,33 +88,29 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
 
   /** Creates a space, or joins one, and opens the app. */
   async function addDevice({ code, ...options }: NewDevice = {}) {
-    const { status, body } = await call(code === undefined ? 'spaces' : 'devices', {
-      headers: { 'X-Device-Id': randomUUID(), 'X-Turnstile-Token': 'person' },
-      ...(code === undefined ? {} : { body: JSON.stringify({ code }) }),
-    });
-    expect(status).toBe(201);
-    const token = String(body.token);
+    const client = createClient();
+    const joined = await (code === undefined ? client.createSpace() : client.joinSpace(code));
+    if ('error' in joined) throw new Error(`Not in a space: ${joined.error}`);
+    const { token } = joined;
     const entry = await run(
       'SELECT id, space_id FROM sync_devices WHERE token_hash = ?',
       await hashSecret(token),
     );
     const name = String(entry.space_id);
     const device = new Device({
-      getTicket: (signal) => getTicket(token, signal),
+      getTicket: (signal = new AbortController().signal) => client.getTicket(token, signal),
       openSocket,
       ...options,
     });
     devices.push(device);
     await device.open();
     return Object.assign(device, {
-      code: code ?? String(body.code),
+      code: joined.code,
       /** Where the room is, for `evictDurableObject`. */
       room: { name },
       /** Its row in `sync_devices`. */
       entryId: String(entry.id),
-      /** Calls a route as this device. */
-      call: (path: string, method = 'POST') =>
-        call(path, { method, headers: { Authorization: `Bearer ${token}` } }),
+      replaceCode: () => client.replaceCode(token),
     });
   }
   type Member = Awaited<ReturnType<typeof addDevice>>;
@@ -127,5 +128,5 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
     });
   }
 
-  return { worker, addDevice, openSocket, inspect, run, untilEqual };
+  return { worker, addDevice, createClient, openSocket, inspect, run, untilEqual };
 }
