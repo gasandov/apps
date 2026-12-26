@@ -1,6 +1,7 @@
 import { removePhotoOnceSaved } from '@/lib/photo-cleanup';
 import { settle } from '@/test-utils/fake-indexed-db';
 
+import { exportContent, mergeContent } from '../mergeable-content';
 import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
 import type { CreateStorageBackend } from '../storage-backend';
 import { pastaInput, testDeps } from './helpers';
@@ -43,6 +44,21 @@ describe('saving', () => {
     store.transaction(() => undefined);
     await settle();
     expect(browser.indexedDb.writes).toBe(writes);
+  });
+
+  it('saves what is merged from elsewhere, and makes deletions win', async () => {
+    const [here, there] = [openTab(), openTab()];
+    await here.storage.start(here.prepare);
+    const deps = testDeps();
+    const id = addRecipe(here.store, pastaInput(), deps);
+    await mergeContent(there.store, exportContent(here.store).text);
+    deleteRecipe(there.store, id);
+    updateRecipe(here.store, id, pastaInput({ title: 'Otra' }), deps);
+    const { text } = exportContent(there.store);
+    await here.storage.merge(() => mergeContent(here.store, text));
+    expect(here.store.getTable('recipes')).toEqual({});
+    await settle();
+    await expect(savedRecipeIds()).resolves.toEqual([]);
   });
 
   it('reports a failed write, then recovers', async () => {

@@ -107,19 +107,17 @@ async function undoDeletions(
 }
 
 /**
- * Ends the download of a relay made with `createFirstRelay`, and only then lets
- * anything be copied to it. `serverHashes` are the last content hashes that the
+ * Brings back the samples deleted here that the others still have, once the relay
+ * has all that the space has. `serverHashes` are the last content hashes that the
  * server sent (see `readServerHashes`). TinyBase doesn't fail if a download is
- * cut short, but then they aren't those of the relay: this returns false, changes
- * nothing, and the relay keeps refusing uploads. The same happens if another
- * device changed something meanwhile. Call the synchronizer's `load()`, which
- * brings the rest and asks for the hashes again, and try once more.
+ * cut short, but then they aren't those of the relay: this returns false and
+ * changes nothing. The same happens if another device changed something meanwhile.
+ * Call the synchronizer's `load()`, which brings the rest and asks for the hashes
+ * again, and try once more.
  *
- * After true, samples deleted here that the others still have are back in the
- * saved store. Save it before noting that the first sync is done: if the app
- * closed in between, the next upload would delete them everywhere.
+ * The relay keeps refusing uploads until `endFirstSync`.
  */
-export async function finishFirstDownload(
+export async function restoreSamples(
   store: AppStore,
   relay: Relay,
   serverHashes: ContentHashes,
@@ -134,6 +132,24 @@ export async function finishFirstDownload(
   if (samples.size > 0) {
     await mergeChanges(store, await undoDeletions(store, relay, samples));
   }
+  return true;
+}
+
+/**
+ * Lets things be copied to the relay, once `restoreSamples` returned true and the
+ * store is saved: if the app closed before that, the next upload would delete the
+ * samples everywhere. Returns false, and allows nothing, if one more sample that
+ * was deleted here arrived meanwhile: then restore and save again.
+ *
+ * It looks and allows at once. Copy to the relay right after it, without waiting
+ * for anything, or one more could arrive. `onDone` runs just before uploads are
+ * allowed; if it throws, they aren't.
+ */
+export function endFirstSync(store: AppStore, relay: Relay, onDone?: () => void): boolean {
+  if (samplesDeletedHere(store, relay).size > 0) {
+    return false;
+  }
+  onDone?.();
   allowUploads(relay);
   return true;
 }

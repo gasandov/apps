@@ -1,7 +1,7 @@
 import { StorageRefusedError } from '@/lib/storage-refused-error';
 
 import type { AppStore } from './create-store';
-import { createDeletionKeeper } from './keep-deletions';
+import { createDeletionKeeper, type MergeKeepingDeletions } from './keep-deletions';
 import { contentHash } from './mergeable-content';
 import { createSaveQueue } from './save-queue';
 import type { CreateStorageBackend } from './storage-backend';
@@ -27,6 +27,8 @@ export type DeviceStorage = Readonly<{
    * saves that takes. Kept in memory only: closing the app first drops it.
    */
   whenSaved: (action: () => void) => void;
+  /** Every change from elsewhere, such as the sync server, goes into the store through this. */
+  merge: MergeKeepingDeletions;
   close: () => void;
 }>;
 
@@ -148,6 +150,7 @@ export function createDeviceStorage(
         void queueSave();
       }
     },
+    merge: deletions.merge,
     close() {
       closed = true;
       stopSaving?.();

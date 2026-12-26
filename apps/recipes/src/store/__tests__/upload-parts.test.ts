@@ -103,6 +103,7 @@ describe('an upload in parts', () => {
     const before = messages.length;
     expect(copyPartToRelay(device.store, device.relay)).toEqual({
       done: true,
+      size: 0,
       recipesLeft: 0,
       heldUntil: undefined,
     });

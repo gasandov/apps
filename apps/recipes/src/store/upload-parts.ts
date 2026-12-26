@@ -38,6 +38,8 @@ export type PartResult = CopyResult &
   Readonly<{
     /** Whether the relay now has everything. Then the part may also have been empty. */
     done: boolean;
+    /** About how many characters the part takes in the message; 0 if there was nothing to copy. */
+    size: number;
     /** Recipes still to copy, for showing progress. May count some that have nothing new. */
     recipesLeft: number;
   }>;
@@ -145,11 +147,19 @@ export function copyPartToRelay(
       }
     }
     applyStamped(relay, part);
-    return { ...clock.result(), done: false, recipesLeft: Math.max(0, recipes.length - index) };
+    return {
+      ...clock.result(),
+      done: false,
+      size: partSize,
+      recipesLeft: Math.max(0, recipes.length - index),
+    };
   }
 
   const values = newerValues(store, relay, clock);
-  const done = isEmpty() || fits(sizeOf(values));
+  const hasValues = Object.keys(values).length > 0;
+  const valuesSize = hasValues ? sizeOf(values) : 0;
+  const done = isEmpty() || fits(valuesSize);
   applyStamped(relay, part, done ? values : {});
-  return { ...clock.result(), done, recipesLeft: 0 };
+  const size = partSize + (done ? valuesSize : 0);
+  return { ...clock.result(), done, size: size === ENVELOPE_SIZE ? 0 : size, recipesLeft: 0 };
 }

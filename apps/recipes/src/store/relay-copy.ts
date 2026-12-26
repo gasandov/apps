@@ -76,8 +76,36 @@ function isNewer([thing, time]: Stamp<unknown>, otherTime = ''): boolean {
   );
 }
 
-/** For each synced table that isn't the same in both stores, the hashes in `from` of its changed rows. */
+/**
+ * Rows that differ but have nothing to copy, by table and id, with both of their
+ * hashes. Every recipe is one, as its `photoUri` never crosses: without this,
+ * each copy would read all of them again.
+ */
+type SettledRows = Readonly<{
+  settled: Map<string, string>;
+  /** The rows found by the last `differingRows`, which may turn out to be settled. */
+  asked: Map<string, string>;
+}>;
+
+const settledRows = new WeakMap<StampedStore, WeakMap<StampedStore, SettledRows>>();
+
+function settledBetween(from: StampedStore, to: StampedStore): SettledRows {
+  const byOther = settledRows.get(from) ?? new WeakMap<StampedStore, SettledRows>();
+  const rows = byOther.get(to) ?? { settled: new Map(), asked: new Map() };
+  settledRows.set(from, byOther.set(to, rows));
+  return rows;
+}
+
+const rowKey = (tableId: string, rowId: string) => `${tableId}/${rowId}`;
+
+/**
+ * For each synced table that isn't the same in both stores, the hashes in `from`
+ * of its changed rows. Pass them, or some of them, to `newerCells` before either
+ * store changes.
+ */
 export function differingRows(from: StampedStore, to: StampedStore): RowHashes {
+  const { settled, asked } = settledBetween(from, to);
+  asked.clear();
   const otherTables = to.getMergeableTableHashes();
   const rows = from.getMergeableRowHashes(
     mapIds(from.getMergeableTableHashes(), (_hash, tableId) =>
@@ -86,9 +114,18 @@ export function differingRows(from: StampedStore, to: StampedStore): RowHashes {
   );
   const otherRows = to.getMergeableRowHashes(mapIds(rows, () => -1)); // No hash is -1: gets all.
   return mapIds(rows, (hashes, tableId) =>
-    mapIds(hashes, (hash, rowId) =>
-      rowId.startsWith(MOCK_ID_PREFIX) || hash === otherRows[tableId]?.[rowId] ? undefined : hash,
-    ),
+    mapIds(hashes, (hash, rowId) => {
+      const otherHash = otherRows[tableId]?.[rowId];
+      if (rowId.startsWith(MOCK_ID_PREFIX) || hash === otherHash) {
+        return undefined;
+      }
+      const [key, both] = [rowKey(tableId, rowId), `${hash}:${otherHash}`];
+      if (settled.get(key) === both) {
+        return undefined;
+      }
+      asked.set(key, both);
+      return hash;
+    }),
   );
 }
 
@@ -109,6 +146,7 @@ export function newerCells(
   clock: CopyClock,
 ): Changes {
   const others = allCells(to, rows);
+  const { settled, asked } = settledBetween(from, to);
   /** Recipes with something held, and when the last of it can go. */
   const waitingRecipes = new Map<string, string>();
 
@@ -142,7 +180,14 @@ export function newerCells(
           return undefined;
         }
       }
-      return Object.keys(newer).length > 0 ? newer : undefined;
+      if (Object.keys(newer).length > 0) {
+        return newer;
+      }
+      const both = asked.get(rowKey(tableId, rowId));
+      if (heldTimes.length === 0 && both !== undefined) {
+        settled.set(rowKey(tableId, rowId), both);
+      }
+      return undefined;
     }),
   );
   const newRecipes = [...waitingRecipes].filter(([id]) => !hasMarker(to, 'recipes', id));
