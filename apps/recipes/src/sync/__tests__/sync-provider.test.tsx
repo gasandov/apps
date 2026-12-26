@@ -239,4 +239,18 @@ describe('loading the sync code', () => {
     await jest.advanceTimersByTimeAsync(LOAD_AGAIN_MS * 2);
     expect(loadCode).toHaveBeenCalledTimes(3);
   });
+
+  it('stops if the connection itself can not start, instead of making more', async () => {
+    const fail = jest.fn((): never => {
+      throw new Error('Our mistake');
+    });
+    const sync = createSyncSwitch(async () => fail);
+    const turnOff = sync.turnOn(options);
+    await settle();
+    expect(sync.getState()).toEqual({ status: 'stopped', reason: 'invalid' });
+    await jest.advanceTimersByTimeAsync(LOAD_AGAIN_MS * 2);
+    expect(fail).toHaveBeenCalledTimes(1);
+    turnOff();
+    expect(sync.getState()).toEqual({ status: 'off' });
+  });
 });

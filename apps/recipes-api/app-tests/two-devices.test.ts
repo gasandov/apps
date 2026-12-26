@@ -72,6 +72,18 @@ it('connects again when the room restarts', async () => {
   expect([one.tickets, two.tickets]).toEqual([2, 2]);
 });
 
+it('gives a new device what the room saved, with every other device closed', async () => {
+  const one = await addDevice({ fill: fillWith(2, make) });
+  await untilEqual(one);
+  one.close();
+  // Without its memory, and with nobody who could send the recipes again.
+  await worker.evictDurableObject('SYNC_SPACE', { ...one.room, webSockets: 'close' });
+  const two = await addDevice({ code: one.code });
+  await untilEqual(two);
+  expect(two.store.getTable('recipes')).toEqual(one.store.getTable('recipes'));
+  expect(two.store.getRowIds('recipes')).toHaveLength(2);
+});
+
 it('gets an answer to its pings from a room that sleeps, without waking it', async () => {
   const one = await addDevice({ fill: fillWith(1, make) });
   const two = await addDevice({ code: one.code });

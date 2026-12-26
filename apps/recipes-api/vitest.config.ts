@@ -18,9 +18,6 @@ export default defineConfig({
         new URL('./src/sync/test-cloudflare-workers.ts', import.meta.url),
       ),
     },
-    // The tests in Cloudflare's local runtime wait for conditions, which a slow computer takes longer
-    // to meet. None of them needs this long.
-    testTimeout: 120_000,
     server: { deps: { inline: ['tinybase'] } },
   },
 });

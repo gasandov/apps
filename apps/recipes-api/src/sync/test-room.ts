@@ -1,5 +1,6 @@
 import { isRecord } from '@apps/shared';
 import { Hono } from 'hono';
+import { createApp } from '../app';
 import type { SpaceRoom, SpaceRooms } from './connections';
 import { createSyncRoutes, type SyncBindings } from './routes';
 import { SyncSpace } from './space';
@@ -49,7 +50,8 @@ interface TestRooms extends SpaceRooms {
 }
 
 export default new Hono<{ Bindings: TestEnv }>()
-  .route('/sync', createSyncRoutes(passBotCheck))
+  // The whole API, as its CORS also handles the reply that opens a socket.
+  .route('/', createApp(createSyncRoutes(passBotCheck)))
   // Asked to the Worker, as a test that calls the room itself keeps it from going to sleep.
   .get('/test/hashes/:space', async (c) => {
     const { SYNC_SPACE } = c.env;

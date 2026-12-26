@@ -1,10 +1,16 @@
 import { fileURLToPath } from 'node:url';
+import { vi } from 'vitest';
 import { createTestHarness } from 'wrangler';
 
 const pathOf = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
-/** Test only: the sync routes and the room in Cloudflare's own runtime, run locally. */
+/**
+ * Test only: the API and the room in Cloudflare's own runtime, run locally. Call it before the
+ * file's tests, as it gives them more time.
+ */
 export function createTestServer(vars: Readonly<Record<string, number>> = {}) {
+  // They wait for conditions, which a slow computer takes longer to meet. None needs this long.
+  vi.setConfig({ testTimeout: 120_000 });
   const server = createTestHarness({
     workers: [
       {

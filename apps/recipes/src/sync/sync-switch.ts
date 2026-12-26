@@ -35,15 +35,9 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
     async function open() {
       cancelTimer = undefined;
       setState({ status: 'connecting' });
+      let createAppConnection: Awaited<ReturnType<typeof load>>;
       try {
-        const createAppConnection = await load();
-        if (isStopped) {
-          return;
-        }
-        const opened = createAppConnection(options);
-        connection = opened;
-        opened.watch(() => setState(opened.getState()));
-        setState(opened.getState());
+        createAppConnection = await load();
       } catch (error) {
         console.error('The sync code could not be loaded', error);
         if (!isStopped) {
@@ -54,6 +48,20 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
             retryAt: Date.now() + LOAD_AGAIN_MS,
           });
         }
+        return;
+      }
+      if (isStopped) {
+        return;
+      }
+      try {
+        const opened = createAppConnection(options);
+        connection = opened;
+        opened.watch(() => setState(opened.getState()));
+        setState(opened.getState());
+      } catch (error) {
+        // Our own mistake: another try would fail too, and could leave one more half made.
+        console.error('The sync connection could not start', error);
+        setState({ status: 'stopped', reason: 'invalid' });
       }
     }
 
