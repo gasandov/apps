@@ -161,11 +161,9 @@ export function createSyncConnection({
       return;
     }
     // Without attempts left, what the person has to know is still that the clock is wrong.
+    // Only an answer can say that it no longer is: a device that slept looks like a clock that moved.
     const isClockStillWrong =
-      event === 'dailyConnections' &&
-      state.status === 'waiting' &&
-      state.reason === 'wrongClock' &&
-      !hasClockMoved();
+      event === 'dailyConnections' && state.status === 'waiting' && state.reason === 'wrongClock';
     failedAt = { now: now(), monotonic: monotonicNow() };
     nextTry = { at: now() + reaction.delayMs, waitMs: reaction.delayMs };
     planRetry();

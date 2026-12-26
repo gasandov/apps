@@ -1,7 +1,10 @@
 import type { KeyValueStorage } from '@/lib/chef/device-id';
 
-/** How many times a day (UTC) the app may connect by itself. The server gives 200 tickets. */
-export const DAILY_ATTEMPTS = 60;
+/**
+ * How many times a day (UTC) the app may connect by itself. The server gives 200
+ * tickets, so some are always left for when the person asks.
+ */
+export const DAILY_ATTEMPTS = 150;
 export const ATTEMPTS_KEY = 'recipes.syncAttempts';
 
 export type DailyAttempts = Readonly<{

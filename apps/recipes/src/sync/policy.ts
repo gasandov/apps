@@ -200,7 +200,9 @@ export function react(
   });
   const refused = { refusals: memory.refusals + 1, refusedAt: now, goodMs: 0 };
   const refusedDelay = () => delayAfter(memory.failures + memory.refusals);
-  const untilTomorrow = () => DAY - (now % DAY) + AFTER_MIDNIGHT_MS + MIDNIGHT_JITTER_MS * random();
+  /** The day ends for both at the same time (see `dayOf`): right after midnight, it is still the last one. */
+  const untilTomorrow = () =>
+    DAY - ((now - AFTER_MIDNIGHT_MS) % DAY) + MIDNIGHT_JITTER_MS * random();
   const smallerPart = Math.max(SMALLEST_PART, Math.floor(memory.partSize / 2));
 
   switch (event) {

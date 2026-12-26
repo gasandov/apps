@@ -101,10 +101,12 @@ it('tries twice after 4002 and then the next day, again and again', () => {
     nextDay,
   ]);
   expect(delays(after(['dailyConnections'], 1))).toEqual([nextDay + 10 * MINUTE]);
-  // Right at midnight it is the next one, not now.
-  expect(delays(after(['dailyConnections'], 0, Date.UTC(2026, 11, 26)))).toEqual([
-    24 * HOUR + 5 * MINUTE,
-  ]);
+  // Right after midnight the server may still be in the last day: it waits minutes, not a day.
+  const midnight = Date.UTC(2026, 11, 26);
+  const waitAt = (time: number) => delays(after(['dailyConnections'], 0, time));
+  expect(waitAt(midnight)).toEqual([5 * MINUTE]);
+  expect(waitAt(midnight + 2 * MINUTE)).toEqual([3 * MINUTE]);
+  expect(waitAt(midnight + 5 * MINUTE)).toEqual([24 * HOUR]);
 });
 
 it('sends smaller parts from the second 4005 during an exchange, but not too small', () => {

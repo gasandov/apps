@@ -745,6 +745,12 @@ describe('the attempts of a day', () => {
     }
     expect(app.tickets).toBe(DAILY_ATTEMPTS);
     expect(app.connection.getState()).toMatchObject({ status: 'waiting', reason: 'wrongClock' });
+    // The device sleeps: only one of its clocks goes on.
+    app.hide();
+    jest.setSystemTime(Date.now() + 2 * MINUTE);
+    app.show();
+    await pass(SECOND);
+    expect(app.connection.getState()).toMatchObject({ status: 'waiting', reason: 'wrongClock' });
     app.hide();
     jest.setSystemTime(Date.now() - 72 * HOUR);
     app.show();
@@ -814,7 +820,7 @@ describe('the attempts of a day', () => {
     app.answer = async () => {
       throw new Error('No');
     };
-    for (let count = 0; count < 100; count++) {
+    for (let count = 0; count < DAILY_ATTEMPTS + 5; count++) {
       app.hide();
       await pass(MINUTE);
       app.show();
