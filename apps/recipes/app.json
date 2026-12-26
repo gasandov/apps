@@ -58,6 +58,13 @@
           "speechRecognitionPermission": "Recetas usa el reconocimiento de voz para convertir lo que dictas en texto.",
           "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
         }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false,
+          "faceIDPermission": false
+        }
       ]
     ],
     "experiments": {
