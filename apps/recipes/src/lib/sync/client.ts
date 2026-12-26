@@ -1,0 +1,157 @@
+import { isRecord, parseSyncCode } from '@apps/shared';
+
+import type { TicketAnswer } from '@/sync/access';
+
+import { callApi, type GuestDeps, guestHeaders } from '../api-call';
+
+/** Why a sync request failed, so that the screen picks the Spanish message. */
+export type SyncErrorKind =
+  /** It can't be a code: a letter is missing or wrong. Nothing was sent. */
+  | 'invalid_code'
+  /** No space has this code. It may have been replaced. */
+  | 'code_not_found'
+  /** This device, or its network, has created or joined too many spaces today (UTC). */
+  | 'daily_limit'
+  | 'bot_check'
+  /** This device is no longer in the space: it was removed, or the code was replaced. */
+  | 'revoked'
+  /** No answer came back. What was asked may still have been done. */
+  | 'offline'
+  /** The server failed, or took too long. What was asked may still have been done. */
+  | 'unavailable';
+
+type Failure<Kind extends SyncErrorKind = SyncErrorKind> = Readonly<{ error: Kind }>;
+
+/** The device's place in a space. Both are secrets: never log them nor put them in an error. */
+export type Entry = Readonly<{ code: string; token: string }>;
+
+/** Its answers never reject, except `getTicket`. Codes come without dashes (`formatSyncCode`). */
+export type SyncClient = Readonly<{
+  createSpace: () => Promise<Entry | Failure>;
+  /** Joins with a code as a person types it. */
+  joinSpace: (typedCode: string) => Promise<Entry | Failure>;
+  /** Cancels the space's code and removes its other devices. */
+  replaceCode: (token: string) => Promise<Readonly<{ code: string }> | Failure>;
+  /** Removes this device from the space. `revoked` if it was no longer there. */
+  disconnect: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
+  /** See `SyncAccess`. */
+  getTicket: (token: string, signal: AbortSignal) => Promise<TicketAnswer>;
+}>;
+
+/** The server's own steps are short, and it waits 2 s at most for connections to close. */
+export const SYNC_LIMIT_MS = 30_000;
+
+/** The answers that mean something. The status counts too: another server could be in between. */
+const ERROR_KINDS: ReadonlyMap<string, SyncErrorKind> = new Map([
+  ['400 invalid_code', 'invalid_code'],
+  ['401 invalid_token', 'revoked'],
+  ['403 bot_check_failed', 'bot_check'],
+  ['404 code_not_found', 'code_not_found'],
+  ['429 daily_limit', 'daily_limit'],
+]);
+
+type Reply = Readonly<{ fields: Readonly<Record<string, unknown>> }>;
+
+function readText(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined;
+}
+
+function readCode(value: unknown): string | undefined {
+  return typeof value === 'string' ? parseSyncCode(value) : undefined;
+}
+
+export function createSyncClient({
+  baseUrl,
+  fetcher = fetch,
+  ...guestDeps
+}: GuestDeps & Readonly<{ baseUrl: string; fetcher?: typeof fetch }>): SyncClient {
+  async function send(
+    path: string,
+    init: RequestInit,
+    until: number | AbortSignal = SYNC_LIMIT_MS,
+  ): Promise<Reply | Failure> {
+    const answer = await callApi(
+      fetcher,
+      `${baseUrl}/sync/${path}`,
+      { method: 'POST', ...init },
+      until,
+    );
+    if (typeof answer === 'string') {
+      return { error: answer };
+    }
+    const fields = isRecord(answer.body) ? answer.body : {};
+    return answer.ok
+      ? { fields }
+      : { error: ERROR_KINDS.get(`${answer.status} ${String(fields.error)}`) ?? 'unavailable' };
+  }
+
+  /** For the routes open to anyone, with their bot check. */
+  async function sendAsGuest(path: string, body?: unknown): Promise<Reply | Failure> {
+    let guest: Awaited<ReturnType<typeof guestHeaders>>;
+    try {
+      guest = await guestHeaders(guestDeps);
+    } catch {
+      return { error: 'unavailable' }; // The device's ID can't be read or kept.
+    }
+    return guest === undefined
+      ? { error: 'bot_check' }
+      : send(path, {
+          headers: { ...guest, 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+  }
+
+  const asDevice = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
+
+  return {
+    async createSpace() {
+      const reply = await sendAsGuest('spaces');
+      if ('error' in reply) {
+        return reply;
+      }
+      const code = readCode(reply.fields.code);
+      const token = readText(reply.fields.token);
+      return code !== undefined && token !== undefined ? { code, token } : { error: 'unavailable' };
+    },
+    async joinSpace(typedCode) {
+      const code = parseSyncCode(typedCode);
+      if (code === undefined) {
+        return { error: 'invalid_code' };
+      }
+      const reply = await sendAsGuest('devices', { code });
+      if ('error' in reply) {
+        return reply;
+      }
+      const token = readText(reply.fields.token);
+      return token === undefined ? { error: 'unavailable' } : { code, token };
+    },
+    async replaceCode(token) {
+      const reply = await send('code', asDevice(token));
+      if ('error' in reply) {
+        return reply;
+      }
+      const code = readCode(reply.fields.code);
+      return code === undefined ? { error: 'unavailable' } : { code };
+    },
+    async disconnect(token) {
+      const reply = await send('device', { ...asDevice(token), method: 'DELETE' });
+      return 'error' in reply ? reply : { done: true };
+    },
+    async getTicket(token, signal) {
+      const reply = await send('ticket', asDevice(token), signal);
+      if ('error' in reply) {
+        const { error } = reply;
+        if (error === 'revoked' || error === 'daily_limit') {
+          return { error };
+        }
+        throw new Error(`No ticket: ${error}`);
+      }
+      const ticket = readText(reply.fields.ticket);
+      const { serverTime } = reply.fields;
+      if (ticket === undefined || typeof serverTime !== 'number') {
+        throw new Error('No ticket: the answer has another shape');
+      }
+      return { ticket, serverTime };
+    },
+  };
+}
