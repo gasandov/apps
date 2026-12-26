@@ -22,12 +22,14 @@ import { ScreenHeader } from '@/components/navigation/screen-header';
 import { TabBar } from '@/components/navigation/tab-bar';
 import { AddRecipeProvider } from '@/components/recipes/add/add-recipe-provider';
 import { StorageBanner } from '@/components/storage-banner';
+import { AppSync } from '@/components/sync/app-sync';
+import { LostRecipesNotice } from '@/components/sync/lost-recipes-notice';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
+import { appMembership } from '@/lib/sync/app-membership';
 import { useValue } from '@/store/hooks';
 import { StoreProvider } from '@/store/store-provider';
-import { SyncProvider } from '@/sync/sync-provider';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -95,6 +97,7 @@ function AppNavigator() {
         </View>
         {/* Here and not in a screen: forms close before a save finishes. */}
         <StorageBanner />
+        <LostRecipesNotice />
         <TabBar />
       </View>
     </ThemeProvider>
@@ -153,7 +156,8 @@ export default function RootLayout() {
         {/* One loading screen for both waits, so the spinner doesn't restart. */}
         {fontsReady ? null : <LoadingScreen />}
         <StoreProvider fallback={fontsReady ? <LoadingScreen /> : null} onReady={markStoreReady}>
-          <SyncProvider>{fontsReady ? <ThemedApp /> : null}</SyncProvider>
+          {/* Named here, and not only inside, so that it exists before the recipes load. */}
+          <AppSync membership={appMembership}>{fontsReady ? <ThemedApp /> : null}</AppSync>
         </StoreProvider>
       </GestureHandlerRootView>
     </SafeAreaListener>

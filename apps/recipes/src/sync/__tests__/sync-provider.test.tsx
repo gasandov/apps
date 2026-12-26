@@ -1,6 +1,7 @@
 import { act, type ReactNode, StrictMode } from 'react';
 import { AppState } from 'react-native';
 
+import { createTestRoot } from '@/components/sync/__tests__/react-root';
 import type { AppStore } from '@/store/create-store';
 import { StoreProvider, useAppStore, useDeviceStorage } from '@/store/store-provider';
 
@@ -9,7 +10,7 @@ import type { AppConnectionOptions } from '../app-connection';
 import type { SyncState } from '../connection';
 import { loadSyncCode } from '../load-sync-code';
 import { SyncProvider, useSync } from '../sync-provider';
-import { createSyncSwitch, LOAD_AGAIN_MS } from '../sync-switch';
+import { createSyncSwitch, LOAD_AGAIN_MS, LOAD_LIMIT_MS } from '../sync-switch';
 
 jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
 jest.mock('@/lib/photo-storage', () => ({ removePhoto: jest.fn() }));
@@ -26,18 +27,6 @@ jest.mock('@/store/persister', () => ({
 }));
 jest.mock('../load-sync-code', () => ({ loadSyncCode: jest.fn() }));
 
-// No types for it here, and one more package only for them isn't worth it.
-const { createRoot } = jest.requireActual<{
-  createRoot: (element: Element) => { render: (node: ReactNode) => void; unmount: () => void };
-}>('react-dom/client');
-/** All that React needs from a page to run components that draw nothing: Expo's tests have none. */
-function createPlace() {
-  const node = { addEventListener: () => undefined, removeEventListener: () => undefined };
-  const defaultView = { HTMLIFrameElement: class {} };
-  const ownerDocument = { ...node, nodeType: 9, activeElement: null, defaultView };
-  const place = { ...node, nodeType: 1, tagName: 'DIV', nodeName: 'DIV', ownerDocument };
-  return place as unknown as Element; // Nobody can write a whole one.
-}
 const { deviceStorage } = jest.requireMock<{
   deviceStorage: Record<'getItem' | 'setItem', jest.Mock>;
 }>('@/lib/chef/device-storage');
@@ -96,7 +85,7 @@ function Screen() {
   return null;
 }
 
-let root: ReturnType<typeof createRoot>;
+let root: ReturnType<typeof createTestRoot>;
 const show = (node: ReactNode) =>
   act(async () => root.render(<StoreProvider>{node}</StoreProvider>));
 const load = () => act(async () => finishLoading());
@@ -110,7 +99,7 @@ beforeEach(() => {
   jest.mocked(loadSyncCode).mockReset().mockResolvedValue(connect);
   deviceStorage.getItem.mockClear();
   deviceStorage.setItem.mockClear();
-  root = createRoot(createPlace());
+  root = createTestRoot();
 });
 
 afterEach(async () => {
@@ -225,7 +214,7 @@ describe('loading the sync code', () => {
     await settle();
     expect(sync.getState()).toEqual({
       status: 'waiting',
-      reason: 'noConnection',
+      reason: 'notLoaded',
       retryAt: Date.now() + LOAD_AGAIN_MS,
     });
     sync.retry();
@@ -240,16 +229,69 @@ describe('loading the sync code', () => {
     expect(loadCode).toHaveBeenCalledTimes(3);
   });
 
-  it('stops if the connection itself can not start, instead of making more', async () => {
+  it('says that there is no network if that is why', async () => {
+    jest.replaceProperty(globalThis, 'navigator', { ...navigator, onLine: false });
+    const sync = createSyncSwitch(jest.fn().mockRejectedValue(new Error('No network')));
+    const turnOff = sync.turnOn(options);
+    await settle();
+    expect(sync.getState()).toMatchObject({ status: 'waiting', reason: 'noConnection' });
+    turnOff();
+  });
+
+  it('gives up on a file that never comes, and makes one connection if it comes late', async () => {
+    // As the browser does, each try waits for the same file.
+    let arrive: (code: typeof connect) => void = () => undefined;
+    const file = new Promise<typeof connect>((resolve) => (arrive = resolve));
+    const loadCode = jest.fn(() => file);
+    const sync = createSyncSwitch(loadCode);
+    const turnOff = sync.turnOn(options);
+    await jest.advanceTimersByTimeAsync(LOAD_LIMIT_MS - 1);
+    expect(sync.getState()).toEqual({ status: 'connecting' });
+    sync.retry(); // It is still trying.
+    expect(loadCode).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(sync.getState()).toMatchObject({ status: 'waiting', reason: 'notLoaded' });
+    sync.retry();
+    expect(sync.getState()).toEqual({ status: 'connecting' });
+    arrive(connect);
+    await settle();
+    await jest.advanceTimersByTimeAsync(LOAD_AGAIN_MS * 3);
+    expect(loadCode).toHaveBeenCalledTimes(2);
+    expect(opened).toHaveLength(1);
+    turnOff();
+  });
+
+  it('does not connect by itself with a file that comes while it waits', async () => {
+    let arrive: (code: typeof connect) => void = () => undefined;
+    const file = new Promise<typeof connect>((resolve) => (arrive = resolve));
+    const sync = createSyncSwitch(() => file);
+    const turnOff = sync.turnOn(options);
+    await jest.advanceTimersByTimeAsync(LOAD_LIMIT_MS);
+    arrive(connect);
+    await settle();
+    expect(opened).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(LOAD_AGAIN_MS);
+    expect(opened).toHaveLength(1);
+    turnOff();
+  });
+
+  it('stops if the connection itself can not start, and tries again only when asked', async () => {
     const fail = jest.fn((): never => {
       throw new Error('Our mistake');
     });
-    const sync = createSyncSwitch(async () => fail);
+    const start = jest.fn<ReturnType<typeof createFakeConnection>, [AppConnectionOptions]>(fail);
+    const sync = createSyncSwitch(async () => start);
     const turnOff = sync.turnOn(options);
     await settle();
     expect(sync.getState()).toEqual({ status: 'stopped', reason: 'invalid' });
     await jest.advanceTimersByTimeAsync(LOAD_AGAIN_MS * 2);
     expect(fail).toHaveBeenCalledTimes(1);
+    start.mockImplementation(createFakeConnection);
+    sync.retry();
+    sync.retry();
+    await settle();
+    expect(opened).toHaveLength(1);
+    expect(sync.getState()).toEqual({ status: 'connecting' });
     turnOff();
     expect(sync.getState()).toEqual({ status: 'off' });
   });

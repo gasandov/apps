@@ -6,6 +6,7 @@ import { withUniwind } from 'uniwind';
 
 /** Font Awesome 6 Free glyphs the app uses that only exist as solid shapes. */
 type SolidGlyph =
+  | 'arrows-rotate'
   | 'book-open'
   | 'camera'
   | 'cart-shopping'
@@ -13,7 +14,9 @@ type SolidGlyph =
   | 'chevron-left'
   | 'chevron-right'
   | 'chevron-up'
+  | 'circle-check'
   | 'circle-info'
+  | 'copy'
   | 'file-import'
   | 'gear'
   | 'kitchen-set'

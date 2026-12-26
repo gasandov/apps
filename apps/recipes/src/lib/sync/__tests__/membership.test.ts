@@ -341,6 +341,58 @@ describe('storage that fails', () => {
   );
 });
 
+describe('joining, when nobody waits for the answer any more', () => {
+  /** Joins, and says when the answer comes. */
+  function joining(answers: Partial<SyncClient> = {}) {
+    let arrive: (entry: Awaited<ReturnType<SyncClient['joinSpace']>>) => void = () => undefined;
+    const device = createDevice();
+    const { membership, client } = device.open({
+      joinSpace: () => new Promise((resolve) => (arrive = resolve)),
+      ...answers,
+    });
+    const controller = new AbortController();
+    const answer = membership.joinSpace('x', controller.signal);
+    return { device, membership, client, controller, answer, arrive };
+  }
+
+  it('leaves with the new token, and is never a member', async () => {
+    const { device, membership, client, controller, answer, arrive } = joining();
+    const onChange = jest.fn();
+    membership.watch(onChange);
+    controller.abort();
+    arrive(B);
+    expect(await answer).toEqual({ error: 'cancelled' });
+    expect(client.disconnect).toHaveBeenCalledTimes(1);
+    expect(client.disconnect).toHaveBeenCalledWith(B.token);
+    expect(device.kept).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(await membership.createSpace()).toEqual({ code: shown('A') });
+  });
+
+  it('does nothing else if it can not leave, or did not join', async () => {
+    const failing = joining({ disconnect: jest.fn(async () => ({ error: 'offline' }) as const) });
+    failing.controller.abort();
+    failing.arrive(B);
+    expect(await failing.answer).toEqual({ error: 'cancelled' });
+    expect(failing.membership.getState()).toEqual({ status: 'none' });
+
+    const refused = joining();
+    refused.controller.abort();
+    refused.arrive({ error: 'code_not_found' });
+    expect(await refused.answer).toEqual({ error: 'cancelled' });
+    expect(refused.client.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('stays if that was only after it was saved', async () => {
+    const { membership, client, controller, answer, arrive } = joining();
+    arrive(B);
+    expect(await answer).toEqual({ code: shown('B') });
+    controller.abort();
+    expect(membership.getState()).toEqual(member('B'));
+    expect(client.disconnect).not.toHaveBeenCalled();
+  });
+});
+
 describe('disconnecting', () => {
   it('forgets first, and then tells the server', async () => {
     const device = createDevice();

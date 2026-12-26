@@ -1,0 +1,161 @@
+import { es } from '@/i18n/es';
+import type { MembershipErrorKind } from '@/lib/sync/membership';
+import type { StorageStatus } from '@/store/device-storage';
+import type { StopReason } from '@/sync/policy';
+import type { AppSyncState } from '@/sync/sync-switch';
+
+/** How the card shows the state of sync. */
+export type SyncView = Readonly<{
+  look: 'good' | 'working' | 'paused' | 'warning';
+  title: string;
+  detail?: string;
+  /** What changes often, such as a count or a time. It is never read aloud by itself. */
+  extra?: string;
+  canRetry: boolean;
+  /** For screen readers. Undefined if it is only a passing moment, which would repeat all day. */
+  announcement: string | undefined;
+}>;
+
+type Surroundings = Readonly<{
+  storageStatus: StorageStatus;
+  /** False only if there is surely no network. The connection may take a minute to notice it. */
+  isOnline: boolean;
+  isWeb: boolean;
+  now?: number;
+}>;
+
+const LOCALE = 'es-MX';
+const formatTime = (time: number) =>
+  new Date(time).toLocaleTimeString(LOCALE, { hour: 'numeric', minute: '2-digit' });
+/** A wait may end after midnight. The day by its name stays true once it is that day. */
+function formatNextTry(time: number, now: number): string {
+  return new Date(time).toDateString() === new Date(now).toDateString()
+    ? formatTime(time)
+    : new Date(time).toLocaleString(LOCALE, {
+        weekday: 'long',
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+}
+/** With the day, as a clock may have been days ahead. */
+const formatDay = (time: number) =>
+  new Date(time).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
+
+const texts = es.sync.status;
+
+function working(detail?: string): SyncView {
+  const { title } = texts.working;
+  return { look: 'working', title, detail, canRetry: false, announcement: undefined };
+}
+
+function view(
+  look: SyncView['look'],
+  { title, detail }: Readonly<{ title: string; detail?: string }>,
+  { extra, canRetry = false }: Readonly<{ extra?: string; canRetry?: boolean }> = {},
+): SyncView {
+  const announcement = detail === undefined ? title : `${title}. ${detail}`;
+  return { look, title, detail, extra, canRetry, announcement };
+}
+
+function viewOfSynced(
+  state: Extract<AppSyncState, { status: 'synced' }>,
+  storageStatus: StorageStatus,
+): SyncView {
+  if (state.hasProblem) {
+    return view('warning', texts.problem);
+  }
+  if (state.recipesLeft > 0) {
+    return working(texts.working.recipesLeft(state.recipesLeft));
+  }
+  if (state.isWorking) {
+    return working();
+  }
+  if (state.heldUntil !== undefined) {
+    return view('warning', texts.held, { extra: es.sync.heldUntil(formatDay(state.heldUntil)) });
+  }
+  return storageStatus === 'ok' ? view('good', texts.synced) : view('warning', texts.notKept);
+}
+
+type PlacedText = Readonly<{ browser: string; phone: string }>;
+const forPlace = ({ browser, phone }: PlacedText, isWeb: boolean) => (isWeb ? browser : phone);
+
+type Waiting = Extract<AppSyncState, { status: 'waiting' }>;
+function textOfWait(
+  reason: Exclude<Waiting['reason'], 'hidden'>,
+  isOnline: boolean,
+  isWeb: boolean,
+) {
+  if (reason === 'notLoaded') {
+    return { title: texts.notLoaded.title, detail: forPlace(texts.notLoaded, isWeb) };
+  }
+  return reason === 'noConnection' && !isOnline ? texts.offline : texts.waiting[reason];
+}
+
+function textOfStop(reason: StopReason, isWeb: boolean) {
+  if (reason === 'tooManyConnections') {
+    const text = texts.stopped.tooManyConnections;
+    return { title: text.title, detail: forPlace(text, isWeb) };
+  }
+  return texts.stopped[reason];
+}
+
+/** Why creating or joining a space, or leaving it, failed. */
+export function textOfSyncError(error: MembershipErrorKind, isWeb: boolean): string {
+  const { errors } = es.sync;
+  return error === 'storage' ? forPlace(errors.storage, isWeb) : errors[error];
+}
+
+/** Why this device can't start to sync, if it can't: what it joins would be lost on closing. */
+export function whyCannotStart(storageStatus: StorageStatus, isWeb: boolean): string | undefined {
+  const { memoryOnly, refused } = es.sync.cannotStart;
+  switch (storageStatus) {
+    case 'ok':
+    case 'saveFailed':
+      return undefined;
+    case 'memoryOnly':
+      return memoryOnly;
+    case 'refused':
+      return forPlace(refused, isWeb);
+  }
+}
+
+/** Never `good` unless everything is up to date, in the cloud and on this device. */
+export function viewOfSync(
+  state: AppSyncState,
+  { storageStatus, isOnline, isWeb, now = Date.now() }: Surroundings,
+): SyncView {
+  switch (state.status) {
+    case 'off': // For an instant, before it starts.
+    case 'connecting':
+      return { ...view('working', texts.connecting), announcement: undefined };
+    case 'firstSync': {
+      const { title, detail, problem, notKept, progress } = texts.firstSync;
+      if (storageStatus !== 'ok') {
+        return view('warning', { title: notKept.title, detail: notKept[storageStatus] });
+      }
+      if (!isOnline) {
+        return view('warning', texts.offline);
+      }
+      const extra = state.total === 0 ? undefined : progress(state.done, state.total);
+      return state.hasProblem
+        ? view('warning', { title, detail: problem }, { extra })
+        : view('working', { title, detail }, { extra });
+    }
+    case 'synced':
+      return isOnline ? viewOfSynced(state, storageStatus) : view('warning', texts.offline);
+    case 'waiting': {
+      if (state.reason === 'hidden') {
+        return { ...view('paused', texts.waiting.hidden), announcement: undefined };
+      }
+      const extra =
+        state.retryAt === undefined
+          ? undefined
+          : es.sync.nextTry(formatNextTry(state.retryAt, now));
+      return view('warning', textOfWait(state.reason, isOnline, isWeb), { extra, canRetry: true });
+    }
+    case 'stopped':
+      return view('warning', textOfStop(state.reason, isWeb), {
+        canRetry: state.reason !== 'revoked',
+      });
+  }
+}

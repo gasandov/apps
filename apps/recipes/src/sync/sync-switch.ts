@@ -1,13 +1,33 @@
+import { withTimeLimit } from '@/lib/time-limit';
+
 import type { AppConnectionOptions } from './app-connection';
 import type { SyncConnection, SyncState } from './connection';
 import { loadSyncCode } from './load-sync-code';
+import { isOnline } from './online';
 import { setRealTimer } from './waits';
 
 /** How long until it tries again to load the sync code, which on web is a file of its own. */
 export const LOAD_AGAIN_MS = 30_000;
+/** How long it may take to load. After this it counts as a failure, but the browser goes on. */
+export const LOAD_LIMIT_MS = 30_000;
 
-export type SyncSwitch = Pick<SyncConnection, 'getState' | 'watch' | 'retry'> &
+/** The connection's state, or why there isn't one yet. */
+export type AppSyncState =
+  | SyncState
+  | Readonly<{
+      status: 'waiting';
+      /**
+       * The sync code didn't load although there seems to be a network. On web, a tab open since
+       * before a deploy asks for a file that is gone, and only reloading the page fixes it.
+       */
+      reason: 'notLoaded';
+      retryAt: number;
+    }>;
+
+export type SyncSwitch = Pick<SyncConnection, 'watch' | 'retry'> &
   Readonly<{
+    /** The same object until something changes. */
+    getState: () => AppSyncState;
     /** Connects, instead of whatever was connected before. Returns how to turn it off. */
     turnOn: (options: AppConnectionOptions) => () => void;
   }>;
@@ -19,10 +39,10 @@ export type SyncSwitch = Pick<SyncConnection, 'getState' | 'watch' | 'retry'> &
  */
 export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
   const watchers = new Set<() => void>();
-  let state: SyncState = { status: 'off' };
+  let state: AppSyncState = { status: 'off' };
   let current: Readonly<{ retry: () => void; stop: () => void }> | undefined;
 
-  function setState(next: SyncState) {
+  function setState(next: AppSyncState) {
     state = next;
     [...watchers].forEach((watcher) => watcher());
   }
@@ -31,20 +51,28 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
     let connection: SyncConnection | undefined;
     let cancelTimer: (() => void) | undefined;
     let isStopped = false;
+    let isOpening = false;
 
     async function open() {
       cancelTimer = undefined;
+      isOpening = true;
+      await loadAndConnect();
+      isOpening = false;
+    }
+
+    async function loadAndConnect() {
       setState({ status: 'connecting' });
       let createAppConnection: Awaited<ReturnType<typeof load>>;
       try {
-        createAppConnection = await load();
+        // What loads after the limit isn't used here: the next try gets it at once.
+        createAppConnection = await withTimeLimit(LOAD_LIMIT_MS, load);
       } catch (error) {
         console.error('The sync code could not be loaded', error);
         if (!isStopped) {
           cancelTimer = setRealTimer(() => void open(), LOAD_AGAIN_MS);
           setState({
             status: 'waiting',
-            reason: 'noConnection',
+            reason: isOnline() ? 'notLoaded' : 'noConnection',
             retryAt: Date.now() + LOAD_AGAIN_MS,
           });
         }
@@ -59,7 +87,7 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
         opened.watch(() => setState(opened.getState()));
         setState(opened.getState());
       } catch (error) {
-        // Our own mistake: another try would fail too, and could leave one more half made.
+        // Our own mistake: another try would probably fail too, so only the person asks for it.
         console.error('The sync connection could not start', error);
         setState({ status: 'stopped', reason: 'invalid' });
       }
@@ -70,8 +98,8 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
       retry() {
         if (connection !== undefined) {
           connection.retry();
-        } else if (cancelTimer !== undefined) {
-          cancelTimer();
+        } else if (!isOpening) {
+          cancelTimer?.();
           void open();
         }
       },
