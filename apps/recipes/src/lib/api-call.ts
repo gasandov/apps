@@ -2,6 +2,9 @@ import { withTimeLimit } from './time-limit';
 
 /** What the CHEF and sync clients share: one call to our API, and how a guest introduces itself. */
 
+/** How long to wait for the body of an error, once its status says that it failed. */
+export const ERROR_BODY_MS = 5_000;
+
 export const DEVICE_ID_HEADER = 'X-Device-Id';
 
 export type GuestDeps = Readonly<{
@@ -10,7 +13,7 @@ export type GuestDeps = Readonly<{
   getTurnstileToken: (signal?: AbortSignal) => Promise<string>;
 }>;
 
-/** An answer read whole. `body` is undefined if it isn't JSON. */
+/** An answer read whole. `body` is undefined if it isn't JSON, or if that of an error is late. */
 export type ApiAnswer = Pick<Response, 'status' | 'ok' | 'headers'> & Readonly<{ body: unknown }>;
 
 /** `offline`: no answer came back at all. `unavailable`: out of time. */
@@ -33,7 +36,10 @@ export async function callApi(
     } catch {
       return 'offline'; // No network, or the server is unreachable.
     }
-    const body: unknown = await res.json().catch(() => undefined);
+    const reading: Promise<unknown> = res.json().catch(() => undefined);
+    const body = res.ok
+      ? await reading
+      : await withTimeLimit(ERROR_BODY_MS, () => reading).catch(() => undefined);
     return { status: res.status, ok: res.ok, headers: res.headers, body };
   }
 

@@ -1,3 +1,4 @@
+import { ERROR_BODY_MS } from '../../api-call';
 import { createSyncClient, SYNC_LIMIT_MS } from '../client';
 
 const DEVICE = '3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b';
@@ -117,6 +118,19 @@ it('gives up on an answer that never comes', async () => {
   jest.useRealTimers();
   expect(await answer).toEqual({ error: 'unavailable' });
   expect(calls[0]?.init?.signal?.aborted).toBe(true);
+});
+
+it('does not wait long for the body of an error', async () => {
+  jest.useFakeTimers();
+  const response = new Response('', { status: 500 });
+  jest.spyOn(response, 'json').mockReturnValue(new Promise(() => undefined));
+  const onEnd = jest.fn();
+  void setUp(() => response)
+    .client.replaceCode(TOKEN)
+    .then(onEnd);
+  await jest.advanceTimersByTimeAsync(ERROR_BODY_MS);
+  jest.useRealTimers();
+  expect(onEnd).toHaveBeenCalledWith({ error: 'unavailable' });
 });
 
 describe('getTicket', () => {
