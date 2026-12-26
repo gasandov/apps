@@ -31,3 +31,4 @@ The owner chose the first option of each on 2026-12-26: `uqr`, `expo-secure-stor
 ## Consequences
 - In the installed app, a scanned QR opens the web version, which has its own data. The screen must say to paste or type the code in the app instead.
 - Scanning inside the app can be added later without changing the code or the link.
+- `expo-secure-store` must keep `configureAndroidBackup: false` in `app.json`: its own backup rules would leave the recipes out of Android's backups. What it stores can't be read on another phone, so a restored one has the recipes but must join again.
