@@ -9,10 +9,11 @@ import { createDailyAttempts } from './daily-attempts';
 import { openLink, type SyncLink } from './link';
 import type { LostRecipe } from './lost-recipes';
 import {
+  afterConnection,
   connectsOnReturn,
+  dayOf,
   NO_TROUBLE,
   react,
-  STABLE_MS,
   type StopReason,
   type SyncEvent,
   type WaitReason,
@@ -22,6 +23,8 @@ import type { Surroundings } from './surroundings';
 
 /** How long the app may be hidden before it disconnects. Coming back later counts as opening it. */
 export const HIDDEN_LIMIT_MS = 60_000;
+/** If this device's clock moves this much against the other one, someone set it or the device slept. */
+const CLOCK_MOVED_MS = 30_000;
 
 export type SyncState =
   | Readonly<{ status: 'off' }>
@@ -57,7 +60,10 @@ export type SyncConnection = Readonly<{
   getState: () => SyncState;
   /** Calls back after each change of the state. Returns a way to stop. */
   watch: (onChange: () => void) => () => void;
-  /** The person asks to try now. It forgets earlier failures and is not one of the day's attempts. */
+  /**
+   * The person asks to try now. It forgets earlier failures and is not one of the
+   * day's attempts. Does nothing while connected, connecting or hidden.
+   */
   retry: () => void;
   /** Ends it for good and keeps all local data. For another space, or to go on, make a new one. */
   stop: () => void;
@@ -98,6 +104,9 @@ export function createSyncConnection({
   let nextTry: Readonly<{ at: number; waitMs: number }> | undefined;
   let cancelRetry: (() => void) | undefined;
   let hidden: Readonly<{ at: number; monotonicAt: number; cancel: () => void }> | undefined;
+  let cameOnline = false;
+  /** Both clocks when the last attempt failed. */
+  let failedAt = { now: now(), monotonic: monotonicNow() };
 
   function setState(next: SyncState) {
     state = next;
@@ -136,11 +145,9 @@ export function createSyncConnection({
     // Otherwise it has just connected, and doesn't know yet whether anything is missing.
   }
 
-  /** Forgets old failures if the connection that just closed lasted. */
-  function noteOpen(openMs: number) {
-    if (openMs >= STABLE_MS) {
-      memory = NO_TROUBLE;
-    }
+  function hasClockMoved(): boolean {
+    const passed = now() - failedAt.now;
+    return Math.abs(passed - (monotonicNow() - failedAt.monotonic)) > CLOCK_MOVED_MS;
   }
 
   function follow(event: SyncEvent) {
@@ -153,17 +160,33 @@ export function createSyncConnection({
       setState({ status: 'stopped', reason: reaction.reason });
       return;
     }
+    // Without attempts left, what the person has to know is still that the clock is wrong.
+    const isClockStillWrong =
+      event === 'dailyConnections' &&
+      state.status === 'waiting' &&
+      state.reason === 'wrongClock' &&
+      !hasClockMoved();
+    failedAt = { now: now(), monotonic: monotonicNow() };
     nextTry = { at: now() + reaction.delayMs, waitMs: reaction.delayMs };
     planRetry();
-    setState({ status: 'waiting', reason: reaction.reason, retryAt: nextTry.at });
+    setState({
+      status: 'waiting',
+      reason: isClockStillWrong ? 'wrongClock' : reaction.reason,
+      retryAt: nextTry.at,
+    });
   }
 
   /** The wait is a duration, so a clock that jumps can't make it longer. */
+  function waitLeft(): number {
+    return nextTry === undefined ? 0 : Math.min(Math.max(0, nextTry.at - now()), nextTry.waitMs);
+  }
+
   function planRetry() {
     cancelRetry?.();
     cancelRetry = undefined;
     if (nextTry !== undefined && hidden === undefined) {
-      const left = Math.min(Math.max(0, nextTry.at - now()), nextTry.waitMs);
+      const left = waitLeft();
+      nextTry = { at: now() + left, waitMs: left };
       cancelRetry = setTimer(() => connect(), left);
     }
   }
@@ -187,10 +210,8 @@ export function createSyncConnection({
     if (!isAsked && !mayConnectAlone()) {
       return;
     }
-    setState({ status: 'connecting' });
-    if (isStopped) {
-      return; // By whoever heard that.
-    }
+    memory = afterConnection(memory, 0, now());
+    // Before saying it: whoever hears it may ask to try again, or to stop.
     link = openLink({
       store,
       access,
@@ -206,17 +227,18 @@ export function createSyncConnection({
           setState({ status: 'firstSync', done: 0, total: 0, hasProblem: false });
         }
       },
-      onEnd(event, openMs) {
+      onEnd(event, goodMs) {
         link = undefined;
-        noteOpen(openMs);
+        memory = afterConnection(memory, goodMs, now());
         follow(event);
       },
     });
+    setState({ status: 'connecting' });
   }
 
   function disconnect() {
     if (link !== undefined) {
-      noteOpen(link.close());
+      memory = afterConnection(memory, link.close(), now());
       link = undefined;
     }
   }
@@ -232,6 +254,7 @@ export function createSyncConnection({
         waitHidden();
       }
     }, HIDDEN_LIMIT_MS);
+    cameOnline = false;
     hidden = { at: now(), monotonicAt: monotonicNow(), cancel };
     planRetry();
   }
@@ -243,16 +266,37 @@ export function createSyncConnection({
     const wasAway = Math.max(now() - at, monotonicNow() - monotonicAt) >= HIDDEN_LIMIT_MS;
     if (link !== undefined && !wasAway) {
       link.check();
-    } else if (
-      link !== undefined ||
-      ((state.status === 'waiting' || state.status === 'stopped') &&
-        (state.reason === 'hidden' || connectsOnReturn(state.reason, wasAway)))
-    ) {
+    } else if (link !== undefined || isWorthTrying(wasAway)) {
       disconnect();
       connect();
     } else {
       planRetry();
+      if (state.status === 'waiting' && nextTry !== undefined && nextTry.at !== state.retryAt) {
+        setState({ ...state, retryAt: nextTry.at });
+      }
     }
+  }
+
+  /** Whether to connect now that the app is shown, if it isn't connected. */
+  function isWorthTrying(wasAway: boolean): boolean {
+    if (state.status !== 'waiting' && state.status !== 'stopped') {
+      return false;
+    }
+    if (state.reason === 'hidden') {
+      return true;
+    }
+    const connects = connectsOnReturn(state.reason, {
+      wasAway,
+      cameOnline,
+      clockMoved: hasClockMoved(),
+      isAnotherDay: dayOf(now()) !== dayOf(failedAt.now),
+      leftMs: waitLeft(),
+      earlyTries: memory.earlyTries,
+    });
+    if (connects && !wasAway && !cameOnline) {
+      memory = { ...memory, earlyTries: memory.earlyTries + 1 };
+    }
+    return connects;
   }
 
   function onVisibilityChange() {
@@ -264,7 +308,9 @@ export function createSyncConnection({
   }
 
   function onOnline() {
-    if (hidden === undefined && state.status === 'waiting' && state.reason === 'noConnection') {
+    if (hidden !== undefined) {
+      cameOnline = true;
+    } else if (state.status === 'waiting' && state.reason === 'noConnection') {
       connect();
     }
   }
@@ -287,7 +333,7 @@ export function createSyncConnection({
       return () => watchers.delete(onChange);
     },
     retry() {
-      if (isStopped || link !== undefined) {
+      if (isStopped || link !== undefined || hidden !== undefined) {
         return;
       }
       memory = NO_TROUBLE;

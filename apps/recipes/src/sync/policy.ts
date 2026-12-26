@@ -14,8 +14,18 @@ const DAY = 24 * 60 * MINUTE;
 export const RETRY_DELAYS_MS = [5 * SECOND, 30 * SECOND, 2 * MINUTE, 10 * MINUTE, 30 * MINUTE];
 /** After 4002, before leaving it for the next day: a device that was only behind gets in the second time. */
 export const DAILY_CHANGES_DELAYS_MS = [5 * SECOND, 60 * SECOND];
-/** A connection that lasted this long means that all is well again. */
-export const STABLE_MS = 30 * MINUTE;
+/** A connection that goes on this long after a finished exchange means that the network is fine. */
+export const GOOD_CONNECTION_MS = MINUTE;
+/**
+ * How much of that, in one connection or several, means that what was refused is
+ * over. As long as the longest wait, so a device that is always refused again
+ * after that doesn't try more often than one that waits.
+ */
+export const GOOD_TIME_MS = 30 * MINUTE;
+/** On return without a network, a wait that ends sooner than this is left to end. */
+const SHORT_WAIT_MS = 30 * SECOND;
+/** How many times coming back quickly may cut a wait short, until a connection is good again. */
+const MAX_EARLY_TRIES = 10;
 /** Smaller parts would spend the rows that a space may write per day. */
 export const SMALLEST_PART = 100_000;
 /** Up to this much is added to every wait, so that devices and tabs don't all come back at once. */
@@ -57,29 +67,59 @@ export type WaitReason =
 export type StopReason =
   'revoked' | 'spaceFull' | 'tooManyConnections' | 'partTooLarge' | 'invalid' | 'mockRecipes';
 
-/** What the policy remembers between connections. */
+/** What the policy remembers between connections, while the app is open. */
 export type PolicyMemory = Readonly<{
-  /** In a row, of any kind that waits longer each time. */
+  /** Connections lost, or not made, in a row. */
   failures: number;
+  /** Times that coming back quickly cut a wait short. */
+  earlyTries: number;
+  /** What the room refused, until it is forgotten all at once (see `afterConnection`). */
+  refusals: number;
   dailyChanges: number;
   slow: number;
   tooLarge: number;
   invalid: number;
+  /** When the last one was (ms), and the good time since. */
+  refusedAt: number;
+  goodMs: number;
   /** The size of the next parts (characters). */
   partSize: number;
   /** Whether a new relay connects empty, so that all that is missing in the server goes in parts. */
   startsEmpty: boolean;
 }>;
 
-export const NO_TROUBLE: PolicyMemory = {
-  failures: 0,
+const NO_REFUSALS = {
+  refusals: 0,
   dailyChanges: 0,
   slow: 0,
   tooLarge: 0,
   invalid: 0,
+  refusedAt: 0,
+  goodMs: 0,
   partSize: PART_SIZE,
   startsEmpty: false,
 };
+
+export const NO_TROUBLE: PolicyMemory = { failures: 0, earlyTries: 0, ...NO_REFUSALS };
+
+/**
+ * What to remember once a connection ended, or before a new one. `goodMs` is how
+ * long it went on after its first finished exchange.
+ *
+ * Failures of the network are forgotten after a good minute. Refusals need more,
+ * or a device that works for a while and is then refused would go on forever:
+ * half an hour of good time since the last one, or a whole day. The size of the
+ * parts goes back to normal with them.
+ */
+export function afterConnection(memory: PolicyMemory, goodMs: number, now: number): PolicyMemory {
+  const totalMs = memory.goodMs + goodMs;
+  const isOver = totalMs >= GOOD_TIME_MS || now - memory.refusedAt >= DAY;
+  return {
+    ...memory,
+    ...(goodMs >= GOOD_CONNECTION_MS ? { failures: 0, earlyTries: 0 } : {}),
+    ...(isOver ? NO_REFUSALS : { goodMs: totalMs }),
+  };
+}
 
 export type Reaction = Readonly<{
   memory: PolicyMemory;
@@ -144,27 +184,23 @@ export function react(
     needsNewRelay: true,
   });
   /** `count` is how many times it had failed before. */
+  const delayAfter = (count: number, delays: readonly number[] = RETRY_DELAYS_MS) =>
+    (delays[Math.min(count, delays.length - 1)] ?? DAY) * (1 + JITTER * random());
   const wait = (
     reason: WaitReason,
-    count: number,
-    change: Partial<PolicyMemory>,
+    delayMs: number,
+    change: Partial<PolicyMemory> = {},
     needsNewRelay = false,
-    delays = RETRY_DELAYS_MS,
   ): Reaction => ({
     next: 'wait',
     reason,
-    delayMs: (delays[Math.min(count, delays.length - 1)] ?? DAY) * (1 + JITTER * random()),
+    delayMs,
     memory: { ...memory, ...change },
     needsNewRelay,
   });
-  const waitForTomorrow = (reason: WaitReason, change: Partial<PolicyMemory> = {}): Reaction => ({
-    next: 'wait',
-    reason,
-    delayMs: DAY - (now % DAY) + AFTER_MIDNIGHT_MS + MIDNIGHT_JITTER_MS * random(),
-    memory: { ...memory, ...change },
-    needsNewRelay: false,
-  });
-  const failures = memory.failures + 1;
+  const refused = { refusals: memory.refusals + 1, refusedAt: now, goodMs: 0 };
+  const refusedDelay = () => delayAfter(memory.failures + memory.refusals);
+  const untilTomorrow = () => DAY - (now % DAY) + AFTER_MIDNIGHT_MS + MIDNIGHT_JITTER_MS * random();
   const smallerPart = Math.max(SMALLEST_PART, Math.floor(memory.partSize / 2));
 
   switch (event) {
@@ -173,72 +209,96 @@ export function react(
     case 'tooManyConnections':
     case 'mockRecipes':
       return stop(event);
-    case 'dailyChanges':
-      return memory.dailyChanges < DAILY_CHANGES_DELAYS_MS.length
-        ? wait(
-            event,
-            memory.dailyChanges,
-            { dailyChanges: memory.dailyChanges + 1 },
-            false,
-            DAILY_CHANGES_DELAYS_MS,
-          )
-        : waitForTomorrow(event, { dailyChanges: 0 });
+    case 'dailyChanges': {
+      const { dailyChanges } = memory;
+      const isLast = dailyChanges >= DAILY_CHANGES_DELAYS_MS.length;
+      return wait(
+        event,
+        isLast ? untilTomorrow() : delayAfter(dailyChanges, DAILY_CHANGES_DELAYS_MS),
+        { ...refused, dailyChanges: isLast ? 0 : dailyChanges + 1 },
+      );
+    }
     case 'dailyConnections':
-      return waitForTomorrow(event);
+      return wait(event, untilTomorrow());
     case 'uncheckedWhileSending': {
       const slow = memory.slow + 1;
+      const change = { ...refused, slow };
       return slow === 1
-        ? wait('serverBusy', memory.failures, { failures, slow })
+        ? wait('serverBusy', refusedDelay(), change)
         : wait(
             'serverBusy',
-            memory.failures,
-            { failures, slow, partSize: smallerPart, startsEmpty: true },
+            refusedDelay(),
+            { ...change, partSize: smallerPart, startsEmpty: true },
             true,
           );
     }
     case 'unchecked':
-      return wait('serverBusy', memory.failures, { failures });
+      return wait('serverBusy', refusedDelay(), refused);
     case 'partTooLarge': {
       const tooLarge = memory.tooLarge + 1;
       if (tooLarge > 2) {
-        return stop(event);
+        return stop(event, refused);
       }
       const partSize = tooLarge === 1 ? memory.partSize : smallerPart;
-      const change = { failures, tooLarge, partSize, startsEmpty: true };
-      return wait('adjusting', memory.failures, change, true);
+      const change = { ...refused, tooLarge, partSize, startsEmpty: true };
+      return wait('adjusting', refusedDelay(), change, true);
     }
     case 'invalid':
       return memory.invalid > 0
-        ? stop(event)
-        : wait('adjusting', memory.failures, { failures, invalid: 1 }, true);
+        ? stop(event, refused)
+        : wait('adjusting', refusedDelay(), { ...refused, invalid: 1 }, true);
     case 'noConnection':
     case 'wrongClock':
-      return wait(event, memory.failures, { failures });
+      return wait(event, delayAfter(memory.failures), { failures: memory.failures + 1 });
   }
 }
 
+/** What changed while the app was hidden. */
+export type OnReturn = Readonly<{
+  /** It was hidden long enough to count as opening it again. */
+  wasAway: boolean;
+  /** The browser said meanwhile that the network is back. */
+  cameOnline: boolean;
+  /** Someone set this device's clock since the last try. */
+  clockMoved: boolean;
+  /** The day (UTC) of the last try is over. */
+  isAnotherDay: boolean;
+  /** What is left of the wait (ms). */
+  leftMs: number;
+  earlyTries: number;
+}>;
+
 /**
  * Whether coming back to the app is a reason to connect now, without waiting for
- * the time of the next try. `wasAway` is whether it was hidden long enough to
- * count as opening it again. The limits of the day are not over just by that,
- * and the server asked for the other waits.
+ * the time of the next try. Switching quickly between apps must not use up the
+ * attempts of the day, and the server asked for the waits that it doesn't cut short.
  */
-export function connectsOnReturn(reason: WaitReason | StopReason, wasAway: boolean): boolean {
+export function connectsOnReturn(reason: WaitReason | StopReason, change: OnReturn): boolean {
   switch (reason) {
-    case 'wrongClock': // Perhaps the person just corrected it.
-      return true;
+    case 'wrongClock':
+      return change.wasAway || change.clockMoved;
     case 'noConnection':
+      // Phones don't say when the network returns, and people leave the app to turn it on.
+      return (
+        change.wasAway ||
+        change.cameOnline ||
+        (change.leftMs > SHORT_WAIT_MS && change.earlyTries < MAX_EARLY_TRIES)
+      );
+    case 'dailyConnections':
+      return change.isAnotherDay;
     case 'spaceFull':
     case 'tooManyConnections':
     case 'partTooLarge':
     case 'invalid':
     case 'mockRecipes':
-      return wasAway;
+      return change.wasAway;
     case 'revoked':
     case 'serverBusy':
     case 'adjusting':
     case 'dailyChanges':
-    case 'dailyConnections':
       return false;
   }
 }
+
+/** Which day of the limits a time (ms) is in. It changes when `react` thinks that midnight is over. */
+export const dayOf = (time: number) => Math.floor((time - AFTER_MIDNIGHT_MS) / DAY);

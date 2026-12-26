@@ -41,13 +41,16 @@ type LinkOptions = Pick<
     partSize: number;
     onOpen: () => void;
     /** It ended by itself, and everything is already closed. Never called after `close`. */
-    onEnd: (event: SyncEvent, openMs: number) => void;
+    onEnd: (event: SyncEvent, goodMs: number) => void;
   }>;
 
 export type SyncLink = Readonly<{
   /** Checks now that the other side is there. Call it when the app is shown again. */
   check: () => void;
-  /** Ends it at once, without waiting for anything. Returns how long it was open (ms). */
+  /**
+   * Ends it at once, without waiting for anything. Returns how long it went on
+   * after its first finished exchange (ms), or 0.
+   */
   close: () => number;
 }>;
 
@@ -73,7 +76,8 @@ export function openLink({
   let gate: SocketGate | undefined;
   let destroySynchronizer: (() => Promise<unknown>) | undefined;
   let scheduler: SyncScheduler | undefined;
-  let openedAt: number | undefined;
+  /** When the first exchange finished. */
+  let goodSince: number | undefined;
   let check = () => {};
   // Until the scheduler says otherwise: TinyBase already exchanges things when it starts.
   let isSending = true;
@@ -90,7 +94,7 @@ export function openLink({
     scheduler?.stop();
     gate?.end(); // Before the next line, which would wait for the answers on their way.
     destroySynchronizer?.().catch(() => undefined);
-    return openedAt === undefined ? 0 : monotonicNow() - openedAt;
+    return goodSince === undefined ? 0 : monotonicNow() - goodSince;
   }
 
   function end(event: SyncEvent) {
@@ -155,7 +159,6 @@ export function openLink({
       await synchronizer.destroy();
       return;
     }
-    openedAt = monotonicNow();
     const channel = createSyncChannel(synchronizer, () => serverHashes);
 
     check = () => {
@@ -192,6 +195,9 @@ export function openLink({
       onFirstSyncDone: access.markFirstSyncDone,
       onProgress(progress: SyncProgress) {
         isSending = progress.isWorking;
+        if (!progress.isWorking && progress.error === undefined) {
+          goodSince ??= monotonicNow();
+        }
         onProgress(progress);
       },
     });

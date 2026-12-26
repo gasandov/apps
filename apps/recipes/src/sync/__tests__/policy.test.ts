@@ -1,11 +1,13 @@
 import { PART_SIZE } from '@/store/upload-parts';
 
 import {
+  afterConnection,
   connectsOnReturn,
   eventOfClose,
   eventOfError,
   NO_TROUBLE,
   react,
+  type PolicyMemory,
   type Reaction,
   type SyncEvent,
 } from '../policy';
@@ -142,14 +144,101 @@ it('waits longer also when the failures are of different kinds', () => {
   ]);
 });
 
-it('knows after what coming back to the app is a new chance', () => {
-  const returns = (reason: Parameters<typeof connectsOnReturn>[0]) =>
-    [false, true].map((wasAway) => connectsOnReturn(reason, wasAway));
-  expect(returns('wrongClock')).toEqual([true, true]);
-  for (const reason of ['noConnection', 'spaceFull', 'tooManyConnections', 'invalid'] as const) {
-    expect(returns(reason)).toEqual([false, true]);
-  }
-  for (const reason of ['revoked', 'serverBusy', 'dailyChanges', 'dailyConnections'] as const) {
-    expect(returns(reason)).toEqual([false, false]);
-  }
+it('waits short again after a drop, whatever was refused before, but not for the next refusal', () => {
+  expect(delays(after(['unchecked', 'unchecked', 'noConnection', 'unchecked']))).toEqual([
+    5 * SECOND,
+    30 * SECOND,
+    5 * SECOND,
+    10 * MINUTE,
+  ]);
+});
+
+describe('what is forgotten', () => {
+  const memory: PolicyMemory = {
+    failures: 4,
+    earlyTries: 3,
+    refusals: 2,
+    dailyChanges: 1,
+    slow: 2,
+    tooLarge: 1,
+    invalid: 1,
+    refusedAt: NOW,
+    goodMs: 0,
+    partSize: 400_000,
+    startsEmpty: true,
+  };
+
+  it('is nothing after a connection that did not last', () => {
+    expect(afterConnection(memory, MINUTE - 1, NOW)).toEqual({ ...memory, goodMs: MINUTE - 1 });
+  });
+
+  it('is only the network after a good minute', () => {
+    expect(afterConnection(memory, MINUTE, NOW)).toEqual({
+      ...memory,
+      failures: 0,
+      earlyTries: 0,
+      goodMs: MINUTE,
+    });
+  });
+
+  it('is everything after half an hour in all, also the size of the parts', () => {
+    let last = memory;
+    for (let count = 0; count < 29; count++) {
+      last = afterConnection(last, MINUTE, NOW);
+    }
+    expect(last).toMatchObject({ refusals: 2, partSize: 400_000 });
+    expect(afterConnection(last, MINUTE, NOW)).toEqual(NO_TROUBLE);
+    // A new refusal starts that time again.
+    const { memory: refused } = react(last, 'unchecked', { now: NOW, random: () => 0 });
+    expect(afterConnection(refused, MINUTE, NOW)).toMatchObject({ refusals: 3, goodMs: MINUTE });
+  });
+
+  it('is what was refused a day ago, but not a network that still fails', () => {
+    expect(afterConnection(memory, 0, NOW + 23 * HOUR)).toEqual(memory);
+    expect(afterConnection(memory, 0, NOW + 24 * HOUR)).toEqual({
+      ...NO_TROUBLE,
+      failures: 4,
+      earlyTries: 3,
+    });
+  });
+});
+
+describe('coming back to the app', () => {
+  const nothing = {
+    wasAway: false,
+    cameOnline: false,
+    clockMoved: false,
+    isAnotherDay: false,
+    leftMs: 10 * SECOND,
+    earlyTries: 0,
+  };
+  const connects = (reason: Parameters<typeof connectsOnReturn>[0]) =>
+    [
+      {},
+      { wasAway: true },
+      { cameOnline: true },
+      { clockMoved: true },
+      { isAnotherDay: true },
+      { leftMs: MINUTE },
+      { leftMs: MINUTE, earlyTries: 10 },
+    ].flatMap((change) =>
+      connectsOnReturn(reason, { ...nothing, ...change }) ? [Object.keys(change).join('+')] : [],
+    );
+
+  it.each([
+    ['wrongClock', ['wasAway', 'clockMoved']],
+    ['noConnection', ['wasAway', 'cameOnline', 'leftMs']],
+    ['dailyConnections', ['isAnotherDay']],
+    ['spaceFull', ['wasAway']],
+    ['tooManyConnections', ['wasAway']],
+    ['partTooLarge', ['wasAway']],
+    ['invalid', ['wasAway']],
+    ['mockRecipes', ['wasAway']],
+    ['revoked', []],
+    ['serverBusy', []],
+    ['adjusting', []],
+    ['dailyChanges', []],
+  ] as const)('after "%s" connects because of %j', (reason, changes) => {
+    expect(connects(reason)).toEqual(changes);
+  });
 });

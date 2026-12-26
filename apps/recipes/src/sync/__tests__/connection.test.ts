@@ -315,22 +315,88 @@ describe('after the room closes', () => {
     expect(app.connection.getState()).toEqual({ status: 'stopped', reason: 'invalid' });
   });
 
-  it('forgets old failures only once a connection has lasted', async () => {
+  /** Drops the connection with this code, and says how long it waits, or that it stopped. */
+  function drop(app: FakeApp, code: number) {
+    app.socket().drop(code);
+    const state = app.connection.getState();
+    return state.status === 'waiting' ? (state.retryAt ?? 0) - Date.now() : state.status;
+  }
+
+  /** Opens the app for this long, and hides it for some hours. */
+  async function keepOpen(app: FakeApp, ms: number, hoursAway = 3) {
+    app.show();
+    await pass(ms);
+    expect(app.connection.getState()).toEqual(SYNCED);
+    app.hide();
+    await pass(hoursAway * HOUR);
+  }
+
+  it('waits longer for each drop, but forgets them after a good minute', async () => {
     const app = await synced();
-    const waits: number[] = [];
-    const drop = () => {
-      app.socket().drop(1006);
-      const state = app.connection.getState();
-      waits.push(('retryAt' in state ? (state.retryAt ?? 0) : 0) - Date.now());
-    };
-    drop();
+    const waits: unknown[] = [];
+    for (const ms of [10 * SECOND, 40 * SECOND, 4 * MINUTE, 10 * SECOND, 40 * SECOND]) {
+      waits.push(drop(app, 1006));
+      await pass(ms);
+    }
+    expect(waits).toEqual([5, 30, 120, 5, 30].map((seconds) => seconds * SECOND));
+  });
+
+  it('always starts with a short wait for a drop now and then, on a phone', async () => {
+    const app = await synced();
+    for (let session = 0; session < 8; session++) {
+      await pass(2 * MINUTE);
+      expect(drop(app, 1006)).toBe(5 * SECOND);
+      await pass(10 * SECOND);
+      await keepOpen(app, 90 * SECOND, 10);
+      app.show();
+      await pass(5 * SECOND);
+    }
+  });
+
+  it('forgets a refusal after many short good sessions', async () => {
+    const app = await synced();
+    expect(drop(app, 4007)).toBe(5 * SECOND);
     await pass(10 * SECOND);
-    drop();
-    await pass(20 * MINUTE);
-    drop();
-    await pass(40 * MINUTE);
-    drop();
-    expect(waits).toEqual([5 * SECOND, 30 * SECOND, 2 * MINUTE, 5 * SECOND]);
+    for (let session = 0; session < 11; session++) {
+      await keepOpen(app, 3 * MINUTE, 1);
+    }
+    app.show();
+    await pass(5 * SECOND);
+    expect(drop(app, 4007)).toBe(5 * SECOND);
+  });
+
+  it('forgets a refusal of days ago, although the app was hardly used since', async () => {
+    const app = await synced();
+    drop(app, 4007);
+    await pass(10 * SECOND);
+    await keepOpen(app, 10 * SECOND, 50);
+    app.show();
+    await pass(5 * SECOND);
+    expect(drop(app, 4007)).toBe(5 * SECOND);
+    await pass(10 * SECOND);
+    expect(drop(app, 4007)).toBe('stopped');
+  });
+
+  it.each([
+    [4002, 'dailyChanges'],
+    [4005, 'serverBusy'],
+    [4006, 'partTooLarge'],
+    [4007, 'invalid'],
+  ])('does not go on forever if %i always comes after ten good minutes', async (code, reason) => {
+    const app = await synced();
+    const waits: unknown[] = [];
+    for (let count = 0; count < 5 && !waits.includes('stopped'); count++) {
+      await pass(10 * MINUTE);
+      waits.push(drop(app, code));
+      expect(app.connection.getState()).toMatchObject({ reason: expect.any(String) });
+      if (waits.at(-1) !== 'stopped' && Number(waits.at(-1)) < 30 * MINUTE) {
+        await pass(Number(waits.at(-1)) + 5 * SECOND);
+      } else {
+        break;
+      }
+    }
+    expect(app.connection.getState()).toMatchObject({ reason });
+    expect(waits.at(-1) === 'stopped' || Number(waits.at(-1)) >= 30 * MINUTE).toBe(true);
   });
 });
 
@@ -559,6 +625,82 @@ describe('when the app is hidden', () => {
   });
 });
 
+describe('coming back after less than a minute', () => {
+  /** Without a network for long enough to wait half an hour. */
+  async function offline() {
+    const app = await synced();
+    const { answer } = app;
+    app.answer = async () => {
+      throw new Error('No');
+    };
+    app.socket().drop(1006);
+    await pass(15 * MINUTE);
+    const goBack = () => (app.answer = answer);
+    return { app, goBack };
+  }
+
+  async function leaveFor(app: FakeApp, ms: number) {
+    app.hide();
+    await pass(ms);
+    app.show();
+    await pass(3 * SECOND);
+  }
+
+  it('from turning the network on, it connects', async () => {
+    const { app, goBack } = await offline();
+    app.hide();
+    goBack();
+    await pass(15 * SECOND);
+    app.show();
+    await pass(3 * SECOND);
+    expect(app.connection.getState()).toEqual(SYNCED);
+  });
+
+  it('it also connects if the browser said so meanwhile', async () => {
+    const app = await synced();
+    app.isOnline = false;
+    app.socket().drop(1006);
+    app.hide();
+    app.goOnline();
+    await pass(SECOND);
+    expect(app.tickets).toBe(1);
+    app.show();
+    await pass(SECOND);
+    expect(app.connection.getState()).toEqual(SYNCED);
+  });
+
+  it('many times without a network does not use up the day', async () => {
+    const { app, goBack } = await offline();
+    const before = app.tickets;
+    for (let count = 0; count < 200; count++) {
+      await leaveFor(app, 2 * SECOND);
+    }
+    expect(app.tickets - before).toBeLessThan(DAILY_ATTEMPTS / 4);
+    goBack();
+    await leaveFor(app, HIDDEN_LIMIT_MS);
+    expect(app.connection.getState()).toEqual(SYNCED);
+  });
+
+  it('with a wrong clock, it only tries if the clock was changed', async () => {
+    const app = open();
+    app.connection.stop();
+    jest.setSystemTime(Date.now() + 72 * HOUR);
+    app.reopen();
+    await pass(4 * MINUTE); // The next try is far.
+    const before = app.tickets;
+    for (let count = 0; count < 3; count++) {
+      await leaveFor(app, 0);
+    }
+    expect(app.tickets).toBe(before);
+    expect(app.connection.getState()).toMatchObject({ status: 'waiting', reason: 'wrongClock' });
+    app.hide();
+    jest.setSystemTime(Date.now() - 72 * HOUR);
+    app.show();
+    await pass(3 * SECOND);
+    expect(app.connection.getState()).toEqual(SYNCED);
+  });
+});
+
 describe('the attempts of a day', () => {
   /** Until it waits for the next day. */
   async function useAll(app: FakeApp) {
@@ -590,6 +732,55 @@ describe('the attempts of a day', () => {
     expect(app.tickets).toBe(DAILY_ATTEMPTS + 1);
   });
 
+  it('do not hide that the clock is wrong, and start again once it is right', async () => {
+    const app = open();
+    app.connection.stop();
+    jest.setSystemTime(Date.now() + 72 * HOUR);
+    app.reopen();
+    for (let count = 0; count < DAILY_ATTEMPTS + 5; count++) {
+      app.hide();
+      await pass(MINUTE);
+      app.show();
+      await pass(SECOND);
+    }
+    expect(app.tickets).toBe(DAILY_ATTEMPTS);
+    expect(app.connection.getState()).toMatchObject({ status: 'waiting', reason: 'wrongClock' });
+    app.hide();
+    jest.setSystemTime(Date.now() - 72 * HOUR);
+    app.show();
+    await pass(3 * SECOND);
+    expect(app.connection.getState()).toEqual(SYNCED);
+  });
+
+  it('start again on return if the clock says that it is another day', async () => {
+    const app = open();
+    const { answer } = app;
+    app.answer = async () => ({ error: 'daily_limit' });
+    await pass(SECOND);
+    app.hide();
+    app.show();
+    await pass(SECOND);
+    expect(app.tickets).toBe(1);
+    // Set back by some minutes: the time shown is that of the new clock.
+    app.hide();
+    jest.setSystemTime(Date.now() - 20 * MINUTE);
+    app.show();
+    const state = app.connection.getState();
+    expect('retryAt' in state && state.retryAt).toBeLessThanOrEqual(Date.now() + 14.1 * HOUR);
+    app.answer = answer;
+    app.hide();
+    await pass(HOUR);
+    app.show();
+    await pass(SECOND);
+    expect(app.tickets).toBe(1);
+    app.hide();
+    jest.setSystemTime(Date.now() + 20 * MINUTE);
+    await pass(13.6 * HOUR);
+    app.show();
+    await pass(3 * SECOND);
+    expect(app.connection.getState()).toEqual(SYNCED);
+  });
+
   it('start again after midnight UTC', async () => {
     const app = open();
     const { answer } = app;
@@ -609,7 +800,7 @@ describe('the attempts of a day', () => {
   });
 
   it('do not last forever if the clock was in the future, nor break with odd data', async () => {
-    const kept = new Map([[ATTEMPTS_KEY, '99999999:60']]);
+    const kept = new Map([[ATTEMPTS_KEY, `99999999:${DAILY_ATTEMPTS}`]]);
     await synced({ kept });
     await synced({ kept: new Map([[ATTEMPTS_KEY, 'x']]) });
   });
@@ -695,6 +886,45 @@ describe('at any moment of a first sync', () => {
     expect(old.store.getTables()).toEqual(app.store.getTables());
     expect(room.store.getRowIds('recipes')).toHaveLength(7);
   });
+});
+
+it.each(['connecting', 'synced', 'waiting', 'stopped'])(
+  'has one connection at most if someone asks to try again on every "%s"',
+  async (status) => {
+    const app = open();
+    let asked = 0;
+    app.connection.watch(() => {
+      if (app.connection.getState().status === status && asked < 20) {
+        asked++;
+        app.connection.retry();
+      }
+    });
+    const live = () => room.sockets.filter(({ readyState }) => readyState < 2).length;
+    for (const code of [1006, 4003]) {
+      await pass(10 * SECOND);
+      app.socket().drop(code);
+      await pass(SECOND);
+      expect(live()).toBeLessThanOrEqual(1);
+    }
+    app.connection.retry();
+    await pass(5 * SECOND);
+    expect(asked).toBeGreaterThan(0);
+    app.connection.stop();
+    expect(live()).toBe(0);
+    addRecipe(app.store, pastaInput());
+    await pass(MINUTE);
+    expect(inRoom()).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  },
+);
+
+it('ignores who asks to try again while hidden', async () => {
+  const app = await synced();
+  app.hide();
+  await pass(2 * MINUTE);
+  app.connection.retry();
+  await pass(MINUTE);
+  expect(app.tickets).toBe(1);
 });
 
 it('can be stopped while hidden, or by whoever hears of a new state', async () => {
