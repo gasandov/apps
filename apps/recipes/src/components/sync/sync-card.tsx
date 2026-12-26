@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { type HostInstance, Platform } from 'react-native';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState, type HostInstance, Platform } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Announcer, useSpokenText } from '@/components/sync/announcer';
@@ -17,7 +18,7 @@ import { useSpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
 import { focusOn } from '@/lib/focus-on';
 import { appMembership } from '@/lib/sync/app-membership';
-import { type SyncView, viewOfSync } from '@/lib/sync/sync-view';
+import { type SyncView, viewOfSync, whyCannotStart } from '@/lib/sync/sync-view';
 import { useStorageStatus } from '@/store/store-provider';
 import { isOnline, watchIsOnline } from '@/sync/online';
 import { useSync } from '@/sync/sync-provider';
@@ -75,6 +76,18 @@ function StatusRow({ look, title, detail, extra }: Omit<SyncView, 'canRetry' | '
 function CodeSection({ code }: Readonly<{ code: string | undefined }>) {
   const [isShown, setIsShown] = useState(false);
   const strings = es.sync;
+  useFocusEffect(
+    useCallback(() => {
+      const hide = () => setIsShown(false);
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state !== 'active') hide();
+      });
+      return () => {
+        subscription.remove();
+        hide(); // Another screen is in view.
+      };
+    }, []),
+  );
   if (code === undefined) {
     return <Text className="text-muted-foreground">{strings.codeMayBeOld}</Text>;
   }
@@ -98,9 +111,6 @@ function CodeSection({ code }: Readonly<{ code: string | undefined }>) {
   );
 }
 
-/** After a dialog's fade: until it ends, on web the dialog takes the focus back. */
-const FOCUS_DELAY_MS = 400;
-
 type OpenDialog = 'create' | 'join' | 'disconnect';
 
 /** The Ajustes card that connects this device to the others, says how it goes, and disconnects it. */
@@ -120,14 +130,18 @@ export function SyncCard() {
   const creation = useSpaceRequest();
   const joining = useSpaceRequest();
 
+  const isWeb = Platform.OS === 'web';
   const isMember = membership.status === 'member';
   const isRevoked = isMember && state.status === 'stopped' && state.reason === 'revoked';
   const goodCode = isMember && !isRevoked && !membership.codeMayBeOld ? membership.code : undefined;
   const view = viewOfSync(state, {
     storageStatus,
     isOnline: useSyncExternalStore(watchIsOnline, isOnline, isOnline),
-    isWeb: Platform.OS === 'web',
+    isWeb,
   });
+  const cannotStart = whyCannotStart(storageStatus, isWeb);
+  /** The browser blocks everything, so there may never have been anything to read. */
+  const isBlocked = membership.status === 'unreadable' && storageStatus === 'refused';
   const { unreadable } = strings;
   const unreadableMessage = hasRetriedReading ? unreadable.stillUnreadable : unreadable.message;
 
@@ -136,26 +150,20 @@ export function SyncCard() {
       case 'member':
         return view.announcement;
       case 'unreadable':
-        return `${unreadable.title}. ${unreadableMessage}`;
+        return isBlocked ? cannotStart : `${unreadable.title}. ${unreadableMessage}`;
       case 'none':
         return hasLeft ? strings.left : '';
     }
   }
   const [spoken, setSpoken] = useSpokenText(textToRead());
 
-  // The dialog gives the focus back to the button that opened it, unless that one is gone.
   const { status } = membership;
-  useEffect(() => {
-    if (dialog !== undefined || openedFrom.current === undefined) {
-      return undefined;
+  /** The dialog gives the focus back to the button that opened it, unless that one is gone. */
+  function onDialogClosed() {
+    if (dialog === undefined && openedFrom.current !== status) {
+      focusOn(heading.current);
     }
-    const isButtonGone = openedFrom.current !== status;
-    openedFrom.current = undefined;
-    const timer = setTimeout(() => {
-      if (isButtonGone) focusOn(heading.current);
-    }, FOCUS_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [dialog, status]);
+  }
 
   function open(next: OpenDialog) {
     openedFrom.current = status;
@@ -181,13 +189,18 @@ export function SyncCard() {
           {hasLeft ? <Text bold>{strings.left}</Text> : null}
           <Text>{strings.intro}</Text>
           <Text className="text-muted-foreground">{strings.staysHere}</Text>
-          <HStack space="md" className="flex-wrap">
-            <CardButton isMain label={strings.create} onPress={() => open('create')} />
-            <CardButton label={strings.join} onPress={() => open('join')} />
-          </HStack>
+          {cannotStart === undefined ? (
+            <HStack space="md" className="flex-wrap">
+              <CardButton isMain label={strings.create} onPress={() => open('create')} />
+              <CardButton label={strings.join} onPress={() => open('join')} />
+            </HStack>
+          ) : (
+            <Text bold>{cannotStart}</Text>
+          )}
         </>
       ) : null}
-      {membership.status === 'unreadable' ? (
+      {isBlocked ? <Text>{cannotStart}</Text> : null}
+      {membership.status === 'unreadable' && !isBlocked ? (
         <>
           <StatusRow look="warning" title={unreadable.title} detail={unreadableMessage} />
           <HStack space="md" className="flex-wrap">
@@ -197,6 +210,9 @@ export function SyncCard() {
               onPress={() => {
                 setHasRetriedReading(true);
                 appMembership.refresh();
+                if (appMembership.getState().status !== 'unreadable') {
+                  focusOn(heading.current); // This button is gone.
+                }
               }}
             />
             <CardButton label={unreadable.forget} onPress={() => open('disconnect')} />
@@ -214,6 +230,7 @@ export function SyncCard() {
                 onPress={() => {
                   setSpoken(strings.status.connecting.title);
                   retry();
+                  focusOn(heading.current); // This button goes while it connects.
                 }}
               />
             </HStack>
@@ -233,6 +250,7 @@ export function SyncCard() {
         request={creation.request}
         onCreate={() => void creation.start(appMembership.createSpace, () => setDialog('create'))}
         onClose={close}
+        onClosed={onDialogClosed}
       />
       <JoinSpaceDialog
         key={joinings}
@@ -240,24 +258,33 @@ export function SyncCard() {
         request={joining.request}
         onJoin={(typedCode) =>
           void joining.start(
-            () => appMembership.joinSpace(typedCode),
+            (signal) => appMembership.joinSpace(typedCode, signal),
             (isSaved) => setDialog(isSaved ? undefined : 'join'),
           )
         }
-        onClose={close}
+        onClose={() => {
+          joining.cancel();
+          close();
+        }}
+        onClosed={onDialogClosed}
       />
       <DisconnectDialog
         visible={dialog === 'disconnect'}
-        reason={
-          isRevoked ? 'revoked' : membership.status === 'unreadable' ? 'unreadable' : 'member'
-        }
-        code={goodCode}
+        leaving={{
+          reason: isRevoked
+            ? 'revoked'
+            : membership.status === 'unreadable'
+              ? 'unreadable'
+              : 'member',
+          code: goodCode,
+        }}
         onLeft={() => {
           setHasLeft(true);
           setHasRetriedReading(false);
           close();
         }}
         onClose={close}
+        onClosed={onDialogClosed}
       />
     </VStack>
   );

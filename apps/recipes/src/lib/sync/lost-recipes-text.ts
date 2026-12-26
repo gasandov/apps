@@ -4,6 +4,43 @@ import type { LostRecipe } from '@/sync/lost-recipes';
 /** More names than this would cover the screen of a phone. */
 const MAX_NAMES = 3;
 
+/** A title may be very long. */
+const MAX_TITLE = 40;
+
+const ZERO_WIDTH_JOINER = '\u200d';
+/** Accents, variants, skin tones and flag tags: what changes the character before. */
+const JOINS_BEFORE =
+  /^[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\u200d\ufe00-\ufe0f\ufe20-\ufe2f\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}]/u;
+/** Two of them are one flag. */
+const HALF_FLAG = /^[\u{1f1e6}-\u{1f1ff}]/u;
+
+/** Whether a cut before `characters[at]` breaks an emoji or an accent. */
+function breaksAt(characters: readonly string[], at: number): boolean {
+  const next = characters[at] ?? '';
+  let halves = 0;
+  while (HALF_FLAG.test(characters[at - 1 - halves] ?? '')) {
+    halves++;
+  }
+  return (
+    JOINS_BEFORE.test(next) ||
+    characters[at - 1] === ZERO_WIDTH_JOINER ||
+    (HALF_FLAG.test(next) && halves % 2 === 1)
+  );
+}
+
+/** By hand, as phones don't have `Intl.Segmenter`. */
+function shorten(title: string): string {
+  const characters = [...title];
+  if (characters.length <= MAX_TITLE) {
+    return title;
+  }
+  let end = MAX_TITLE;
+  while (end > 1 && breaksAt(characters, end)) {
+    end--;
+  }
+  return `${characters.slice(0, end).join('').trimEnd()}…`;
+}
+
 /** Adds the new ones, each recipe once: another tab or a second exchange may tell it again. */
 export function addLostRecipes(
   before: readonly LostRecipe[],
@@ -12,12 +49,14 @@ export function addLostRecipes(
   return [...new Map([...before, ...added].map((recipe) => [recipe.id, recipe])).values()];
 }
 
-/** The notice for recipes with recent changes, of anyone, that another device deleted. */
+/** The notice for recipes with changes, of anyone, that another device deleted. */
 export function lostRecipesText(
   recipes: readonly LostRecipe[],
 ): Readonly<{ title: string; message: string }> | undefined {
   const texts = es.sync.lost;
-  const names = recipes.map(({ title }) => (title === '' ? texts.untitled : texts.quoted(title)));
+  const names = recipes.map(({ title }) =>
+    title === '' ? texts.untitled : texts.quoted(shorten(title)),
+  );
   const [first] = names;
   if (first === undefined) {
     return undefined;

@@ -1,3 +1,4 @@
+import type * as React from 'react';
 import { act, type PropsWithChildren, type ReactNode } from 'react';
 
 import type * as Card from '@/components/sync/sync-card';
@@ -25,13 +26,22 @@ const mockSync: { state: AppSyncState; retry: jest.Mock } = {
   retry: jest.fn(),
 };
 
+type MockButton = Readonly<{ onPress?: () => void; 'aria-disabled'?: boolean }>;
 /** What is on screen now: its texts, its buttons by name, and the one field. */
 const mockScreen: {
   texts: string[];
-  buttons: Map<string, { onPress: () => void; isDisabled?: boolean }>;
+  buttons: Map<string, MockButton>;
   field?: { error?: string; onChangeText: (text: string) => void };
   close?: () => void;
-} = { texts: [], buttons: new Map() };
+  /** What a dialog that is closing still shows. */
+  closing: ReactNode[];
+  /** The end of a dialog's fade. */
+  closed?: () => void;
+} = { texts: [], buttons: new Map(), closing: [] };
+const mockStorage = { status: 'ok' };
+const mockFocusOn = jest.fn();
+/** Another screen, or the app in the background. */
+const mockAway: { blur?: () => void; appState?: (state: string) => void } = {};
 
 jest.mock('@/lib/sync/app-membership', () => {
   const { createMembershipStore, MEMBERSHIP_KEY } =
@@ -57,16 +67,29 @@ jest.mock('@/lib/sync/app-membership', () => {
   };
 });
 jest.mock('@/sync/sync-provider', () => ({ useSync: () => mockSync }));
-jest.mock('@/store/store-provider', () => ({ useStorageStatus: () => 'ok' }));
+jest.mock('@/store/store-provider', () => ({ useStorageStatus: () => mockStorage.status }));
 
 const mockInside = ({ children }: PropsWithChildren) => children;
 jest.mock('react-native', () => ({
   Platform: { OS: 'web' },
   View: mockInside,
-  AppState: {},
+  AppState: {
+    addEventListener(_event: string, listener: (state: string) => void) {
+      mockAway.appState = listener;
+      return { remove: () => undefined };
+    },
+  },
   AccessibilityInfo: {},
 }));
-jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+jest.mock('expo-router', () => ({
+  useIsFocused: () => true,
+  useFocusEffect: (effect: () => () => void) =>
+    jest.requireActual<typeof React>('react').useEffect(() => {
+      mockAway.blur = effect();
+      return mockAway.blur;
+    }, [effect]),
+}));
+jest.mock('@/lib/focus-on', () => ({ focusOn: mockFocusOn }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('@/components/icon', () => ({ Icon: () => null }));
 jest.mock('@/components/chef/turnstile-host', () => ({ TurnstileHost: () => null }));
@@ -80,10 +103,7 @@ jest.mock('@/components/ui/text', () => ({
   },
 }));
 jest.mock('@/components/ui/button', () => ({
-  Button({
-    children,
-    ...button
-  }: PropsWithChildren<Readonly<{ onPress: () => void; isDisabled?: boolean }>>) {
+  Button({ children, ...button }: PropsWithChildren<MockButton>) {
     const parts: readonly unknown[] = [children].flat(2);
     for (const part of parts) {
       const label = (part as { props?: { children?: unknown } } | null)?.props?.children; // The text.
@@ -100,14 +120,20 @@ jest.mock('@/components/app-dialog', () => ({
     children,
     footer,
     onRequestClose,
+    onClosed,
   }: Readonly<{
     visible: boolean;
     title: string;
     children: ReactNode;
     footer: ReactNode;
     onRequestClose: () => void;
+    onClosed: () => void;
   }>) {
-    if (!visible) return null;
+    mockScreen.closed = onClosed;
+    if (!visible) {
+      mockScreen.closing.push(children);
+      return null;
+    }
     mockScreen.texts.push(title);
     mockScreen.close = onRequestClose;
     return [children, footer];
@@ -134,14 +160,15 @@ async function draw() {
   mockScreen.buttons.clear();
   mockScreen.field = undefined;
   mockScreen.close = undefined;
+  mockScreen.closing = [];
   await act(async () => root.render(<SyncCard key="card" />));
 }
 async function press(label: string) {
   const button = mockScreen.buttons.get(label);
-  if (button === undefined || button.isDisabled) {
+  if (button?.onPress === undefined) {
     throw new Error(`No button «${label}» in: ${[...mockScreen.buttons.keys()].join(', ')}`);
   }
-  await act(async () => button.onPress());
+  await act(async () => button.onPress?.());
   await draw();
 }
 const strings = es.sync;
@@ -157,6 +184,15 @@ const SYNCED: AppSyncState = {
   heldUntil: undefined,
   hasProblem: false,
 };
+
+/** The texts of what a dialog was given to draw. */
+function textsIn(node: ReactNode): string[] {
+  return [node].flat().flatMap((part) => {
+    if (typeof part === 'string') return [part];
+    const inside = (part as { props?: { children?: ReactNode } } | null)?.props?.children; // An element.
+    return inside === undefined ? [] : textsIn(inside);
+  });
+}
 
 /** An answer that comes when the test says so. */
 function later<Answer>(ask: jest.Mock) {
@@ -184,6 +220,8 @@ beforeEach(() => {
   mockClient.disconnect.mockReset().mockResolvedValue({ done: true });
   mockSync.state = SYNCED;
   mockSync.retry.mockReset();
+  mockStorage.status = 'ok';
+  mockFocusOn.mockReset();
   root = createTestRoot();
 });
 afterEach(async () => {
@@ -206,7 +244,7 @@ describe('creating a code', () => {
     await press(strings.create);
     const answer = later<Entry>(mockClient.createSpace);
     await press(createDialog.confirm);
-    expect(mockScreen.buttons.get(createDialog.pending)?.isDisabled).toBe(true);
+    expect(mockScreen.buttons.get(createDialog.pending)?.['aria-disabled']).toBe(true);
     await answer(ENTRY);
     expect(mockScreen.texts).toEqual(
       expect.arrayContaining([SHOWN, strings.keepCode, strings.anyoneWithCode]),
@@ -357,4 +395,113 @@ it('reads again what it could not read, before offering to throw it away', async
   mockDevice.kept = JSON.stringify({ ...ENTRY, id: 'id' });
   await press(strings.retry);
   expect(mockScreen.texts).toContain(strings.status.synced.title);
+});
+
+it('cancels a join when its dialog is closed, and leaves if it was done', async () => {
+  await start();
+  await press(strings.join);
+  const answer = later<Entry>(mockClient.joinSpace);
+  await press(joinDialog.confirm);
+  expect(mockScreen.buttons.has(joinDialog.pending)).toBe(true);
+  await act(async () => mockScreen.close?.());
+  await draw();
+  await press(strings.join);
+  expect(mockScreen.buttons.has(joinDialog.confirm)).toBe(true); // Not still joining.
+  await answer(ENTRY);
+  expect(mockClient.disconnect).toHaveBeenCalledWith(ENTRY.token);
+  expect(mockDevice.kept).toBeNull();
+  expect(mockScreen.field?.error).toBeUndefined();
+  expect(mockScreen.texts).toContain(joinDialog.combine); // The dialog that was opened later.
+});
+
+it('warns that recipes deleted here may be deleted in the others', async () => {
+  await start();
+  await press(strings.join);
+  expect(mockScreen.texts).toContain(joinDialog.deletedBefore);
+});
+
+describe('a device that keeps nothing', () => {
+  it.each(['memoryOnly', 'refused'])('can not start to sync: %s', async (status) => {
+    mockStorage.status = status;
+    await start();
+    expect(mockScreen.buttons.size).toBe(0);
+    const { memoryOnly, refused } = strings.cannotStart;
+    expect(mockScreen.texts).toContain(status === 'refused' ? refused.browser : memoryOnly);
+  });
+
+  it('is not told of data that can not be read if the browser blocks them all', async () => {
+    mockStorage.status = 'refused';
+    await start();
+    mockDevice.kept = '{broken';
+    await act(async () => appMembership.refresh());
+    await draw();
+    expect(mockScreen.buttons.size).toBe(0);
+    const { browser } = strings.cannotStart.refused;
+    expect(new Set(mockScreen.texts)).toEqual(new Set([browser])); // Also the one read aloud.
+  });
+});
+
+describe('the code that is shown', () => {
+  beforeEach(async () => {
+    await start({ isMember: true });
+    await press(strings.showCode);
+    expect(mockScreen.texts).toContain(SHOWN);
+  });
+
+  it('hides when another screen is in view', async () => {
+    await act(async () => mockAway.blur?.());
+    await draw();
+    expect(mockScreen.texts).not.toContain(SHOWN);
+  });
+
+  it('hides when the app goes to the background', async () => {
+    await act(async () => mockAway.appState?.('active'));
+    await draw();
+    expect(mockScreen.texts).toContain(SHOWN);
+    await act(async () => mockAway.appState?.('background'));
+    await draw();
+    expect(mockScreen.texts).not.toContain(SHOWN);
+  });
+});
+
+describe('the focus', () => {
+  const endFade = () => act(async () => mockScreen.closed?.());
+
+  it('goes to the card once a dialog is off the screen, if its button is gone', async () => {
+    await start();
+    await press(strings.join);
+    await press(joinDialog.confirm);
+    expect(mockFocusOn).not.toHaveBeenCalled(); // The dialog would take it back.
+    await endFade();
+    expect(mockFocusOn).toHaveBeenCalledTimes(1);
+  });
+
+  it('is left to the dialog if its button is still there', async () => {
+    await start({ isMember: true });
+    await press(strings.disconnect);
+    await press(strings.cancel);
+    await endFade();
+    expect(mockFocusOn).not.toHaveBeenCalled();
+  });
+
+  it('goes to the card after «Reintentar», which goes away', async () => {
+    mockSync.state = { status: 'waiting', reason: 'noConnection', retryAt: 1 };
+    await start({ isMember: true });
+    await press(strings.retry);
+    expect(mockFocusOn).toHaveBeenCalledTimes(1);
+  });
+});
+
+it.each([
+  ['member', SYNCED, disconnectDialog.message],
+  ['revoked', { status: 'stopped', reason: 'revoked' }, disconnectDialog.revoked],
+] as const)('keeps saying what it said while it closes: %s', async (_name, state, text) => {
+  mockSync.state = state;
+  await start({ isMember: true });
+  await press(_name === 'member' ? strings.disconnect : strings.leaveToJoin);
+  await press(disconnectDialog.confirm);
+  expect(mockScreen.texts).toContain(strings.left);
+  const closing = JSON.stringify(mockScreen.closing.map(textsIn));
+  expect(closing).toContain(text);
+  expect(closing).not.toContain(disconnectDialog.unreadable);
 });

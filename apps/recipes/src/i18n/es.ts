@@ -47,12 +47,12 @@ export const es = {
     synced: {
       browser: {
         where:
-          'Tus recetas, fotos y menús se guardan en este navegador. Las recetas y los menús que ya se sincronizaron también están en la nube.',
+          'Tus recetas, menús, lista del súper y fotos se guardan en este navegador. Las recetas, los menús y la lista del súper que ya se sincronizaron también están en la nube.',
         loss: 'Si borras los datos del navegador, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás necesitas tu código. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
       },
       phone: {
         where:
-          'Tus recetas, fotos y menús se guardan en este dispositivo. Las recetas y los menús que ya se sincronizaron también están en la nube.',
+          'Tus recetas, menús, lista del súper y fotos se guardan en este dispositivo. Las recetas, los menús y la lista del súper que ya se sincronizaron también están en la nube.',
         loss: 'Si desinstalas la app, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás guarda tu código.',
       },
     },
@@ -565,7 +565,16 @@ export const es = {
       'Por ahora, las fotos se quedan en cada dispositivo. Las conversaciones con CHEF tampoco se sincronizan.',
     create: 'Crear un código',
     join: 'Tengo un código',
-    left: 'Este dispositivo se desconectó. Tus recetas siguen aquí.',
+    left: 'Este dispositivo se desconectó. Sus recetas no se borraron.',
+    /** Why a device can't join while it can't keep anything. */
+    cannotStart: {
+      memoryOnly:
+        'Ahora no puedes sincronizar, porque no pudimos leer tus datos guardados. Cierra la app y vuelve a abrirla.',
+      refused: {
+        browser: 'Para sincronizar, este navegador debe permitir que la app guarde datos.',
+        phone: 'Para sincronizar, este dispositivo debe permitir que la app guarde datos.',
+      },
+    },
     close: 'Cerrar',
     cancel: 'Cancelar',
     done: 'Listo',
@@ -591,6 +600,9 @@ export const es = {
       title: 'Escribe tu código',
       combine:
         'Se juntarán las recetas, los menús y la lista del súper de este dispositivo con los de tus otros dispositivos. Después, lo que cambies o elimines en uno cambiará en todos.',
+      // «Es posible»: a sample recipe deleted here comes back instead (decision 0024).
+      deletedBefore:
+        'Si antes eliminaste aquí recetas de esos dispositivos, es posible que también se eliminen en ellos.',
       onlyYours:
         'Usa solo un código tuyo o de alguien de confianza: quien lo tenga podrá ver y cambiar tus recetas.',
       field: 'Código',
@@ -603,20 +615,20 @@ export const es = {
     disconnectDialog: {
       title: '¿Dejar de sincronizar?',
       message:
-        'Tus recetas se quedan aquí, pero dejarán de sincronizarse. Este dispositivo olvidará el código.',
+        'Las recetas de este dispositivo no se borrarán, pero dejarán de sincronizarse. También olvidará el código.',
       saveCode:
         'Si es tu único dispositivo conectado, guarda antes el código: sin él no podrás recuperar tus recetas de la nube.',
       revoked:
-        'Tus recetas se quedan aquí. Para volver a conectarlo necesitas el código actual, que puedes ver en un dispositivo conectado.',
+        'Las recetas de este dispositivo no se borrarán. Para volver a conectarlo necesitas el código actual, que puedes ver en un dispositivo conectado.',
       unreadable:
-        'Olvidaremos los datos de sincronización de este dispositivo, también su código. Tus recetas se quedan aquí. Para volver a conectarlo necesitarás el código.',
+        'Borraremos solo los datos de sincronización que no pudimos leer, no las recetas. Si este dispositivo estaba conectado, necesitarás el código para volver a conectarlo.',
       confirm: 'Desconectar',
-      pending: 'Desconectando…',
     },
     unreadable: {
       title: 'No pudimos leer los datos de sincronización',
-      message: 'Este dispositivo no se está sincronizando. Tus recetas siguen aquí.',
-      stillUnreadable: 'Lo intentamos otra vez y no se pudo. Tus recetas siguen aquí.',
+      message: 'Este dispositivo no se está sincronizando. Sus recetas no se borraron.',
+      stillUnreadable:
+        'Lo intentamos otra vez y no se pudo. Las recetas de este dispositivo no se borraron.',
       forget: 'Empezar de nuevo',
     },
     showCode: 'Mostrar código',
@@ -633,6 +645,13 @@ export const es = {
         title: 'Primera sincronización en curso',
         detail: 'Puede tardar unos minutos. Deja la app abierta.',
         problem: 'Hubo un problema y todavía no termina. Lo intentaremos de nuevo pronto.',
+        /** It can't end while this device doesn't save. */
+        notKept: {
+          title: 'La primera sincronización no puede terminar',
+          saveFailed: 'No pudimos guardar en este dispositivo. Puede que le falte espacio.',
+          memoryOnly: 'No pudimos leer tus datos guardados. Cierra la app y vuelve a abrirla.',
+          refused: 'Este dispositivo no permite que la app guarde datos.',
+        },
         progress: (done: number, total: number) => `Recetas subidas: ${done} de ${total}`,
       },
       synced: { title: 'Sincronizado' },
@@ -656,8 +675,8 @@ export const es = {
       waiting: {
         hidden: { title: 'En pausa', detail: 'Seguirá cuando vuelvas a la app.' },
         noConnection: {
-          title: 'Sin conexión',
-          detail: 'Tus cambios se sincronizarán cuando podamos conectarnos.',
+          title: 'No pudimos conectarnos',
+          detail: 'Puede ser tu internet o nuestro servidor. Lo intentaremos de nuevo.',
         },
         serverBusy: {
           title: 'El servidor está ocupado',
@@ -680,6 +699,10 @@ export const es = {
           detail: 'Corrígela en la configuración del dispositivo y toca «Reintentar».',
         },
       },
+      offline: {
+        title: 'Sin conexión',
+        detail: 'Tus cambios se sincronizarán cuando vuelva tu internet.',
+      },
       notLoaded: {
         title: 'No pudimos cargar la sincronización',
         browser: 'Si tienes internet, recarga la página.',
@@ -689,16 +712,17 @@ export const es = {
         revoked: {
           title: 'Este dispositivo ya no está conectado',
           detail:
-            'Se quitó de tus dispositivos sincronizados. Tus recetas siguen aquí, pero ya no se sincronizan.',
+            'Se quitó de tus dispositivos sincronizados. Las recetas de este dispositivo no se borraron, pero ya no se sincronizan.',
         },
         spaceFull: {
           title: 'Tus cambios no caben en la nube',
           detail:
-            'El espacio está lleno o una receta tiene un texto demasiado largo. Tus recetas siguen aquí, pero ya no se sincronizan.',
+            'El espacio está lleno o una receta tiene un texto demasiado largo. Las recetas de este dispositivo no se borraron, pero ya no se sincronizan.',
         },
         tooManyConnections: {
           title: 'Hay demasiadas conexiones abiertas',
-          detail: 'Cierra otras pestañas de la app, espera unos minutos y toca «Reintentar».',
+          browser: 'Cierra otras pestañas de la app, espera unos minutos y toca «Reintentar».',
+          phone: 'Espera unos minutos y toca «Reintentar».',
         },
         partTooLarge: {
           title: 'Hay algo demasiado grande para sincronizar',
@@ -706,7 +730,8 @@ export const es = {
         },
         invalid: {
           title: 'La sincronización se detuvo',
-          detail: 'Hubo un problema. Tus recetas siguen aquí. Toca «Reintentar».',
+          detail:
+            'Hubo un problema. Las recetas de este dispositivo no se borraron. Toca «Reintentar».',
         },
         mockRecipes: {
           title: 'Las recetas de prueba no se sincronizan',
@@ -722,26 +747,29 @@ export const es = {
         'No pudimos comprobar que eres una persona. Revisa tu conexión a internet e inténtalo de nuevo.',
       revoked: 'Este dispositivo ya no está conectado.',
       offline: 'No recibimos respuesta. Revisa tu conexión a internet e inténtalo de nuevo.',
-      storage:
-        'No pudimos usar el almacenamiento de este dispositivo. Libera espacio e inténtalo de nuevo.',
+      storage: {
+        browser:
+          'No pudimos guardar datos en este navegador. Revisa si los bloquea o si falta espacio, e inténtalo de nuevo.',
+        phone: 'No pudimos guardar datos en este dispositivo. Libera espacio e inténtalo de nuevo.',
+      },
       unavailable: 'El servidor no pudo responder. Inténtalo de nuevo más tarde.',
       busy: 'Todavía estamos terminando lo anterior. Espera un momento e inténtalo de nuevo.',
       already_member: 'Este dispositivo ya está conectado, quizá desde otra pestaña.',
       not_member: 'Este dispositivo no está conectado.',
       code_in_doubt: 'El código cambió dos veces a la vez y no sabemos cuál sirve. Genera otro.',
     },
-    /** Recipes with recent changes that another device deleted. */
+    /** True also for a sample used long ago, on a device that joins again (`findLostRecipes`). */
     lost: {
       untitled: 'Una receta',
       quoted: (title: string) => `«${title}»`,
       one: {
         title: (name: string) => `${name} se eliminó en otro dispositivo`,
-        message: 'Tenía cambios recientes, que también se eliminaron.',
+        message: 'También se eliminó aquí, con los cambios que tenía.',
       },
       many: {
         title: (count: number) => `Se eliminaron ${count} recetas en otro dispositivo`,
         message: (names: string) =>
-          `Tenían cambios recientes, que también se eliminaron: ${names}.`,
+          `También se eliminaron aquí, con los cambios que tenían: ${names}.`,
       },
       more: (count: number) => `${count} más`,
       dismiss: 'Entendido',

@@ -1,25 +1,34 @@
+import { Platform } from 'react-native';
+
 import { AppDialog } from '@/components/app-dialog';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { FieldError } from '@/components/recipes/form-field';
+import { DialogButton } from '@/components/sync/dialog-button';
 import { SyncCode } from '@/components/sync/sync-code';
-import { Button, ButtonText } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import type { SpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
+import { textOfSyncError } from '@/lib/sync/sync-view';
 
 type CreateSpaceDialogProps = Readonly<{
   visible: boolean;
   request: SpaceRequest;
   onCreate: () => void;
   onClose: () => void;
+  onClosed: () => void;
 }>;
 
 /** Says what a code is, asks for one, and then shows it: it is the only way back to the recipes. */
-export function CreateSpaceDialog({ visible, request, onCreate, onClose }: CreateSpaceDialogProps) {
+export function CreateSpaceDialog({
+  visible,
+  request,
+  onCreate,
+  onClose,
+  onClosed,
+}: CreateSpaceDialogProps) {
   const strings = es.sync;
   const texts = strings.createDialog;
   const isDone = request.status === 'done';
-  const isPending = request.status === 'pending';
   return (
     <AppDialog
       visible={visible}
@@ -27,18 +36,17 @@ export function CreateSpaceDialog({ visible, request, onCreate, onClose }: Creat
       step={isDone ? 'code' : 'intro'}
       closeLabel={strings.close}
       onRequestClose={onClose}
+      onClosed={onClosed}
       overlay={<TurnstileHost topOnPhones />}
       footer={
         isDone ? (
-          <Button className="min-h-12" onPress={onClose}>
-            <ButtonText className="shrink text-center">{strings.done}</ButtonText>
-          </Button>
+          <DialogButton label={strings.done} onPress={onClose} />
         ) : (
-          <Button className="min-h-12" isDisabled={isPending} onPress={onCreate}>
-            <ButtonText className="shrink text-center">
-              {isPending ? texts.pending : texts.confirm}
-            </ButtonText>
-          </Button>
+          <DialogButton
+            label={texts.confirm}
+            busyLabel={request.status === 'pending' ? texts.pending : undefined}
+            onPress={onCreate}
+          />
         )
       }
     >
@@ -60,7 +68,11 @@ export function CreateSpaceDialog({ visible, request, onCreate, onClose }: Creat
           <Text>{strings.anyoneWithCode}</Text>
           <Text className="text-muted-foreground">{strings.staysHere}</Text>
           <FieldError
-            message={request.status === 'failed' ? strings.errors[request.error] : undefined}
+            message={
+              request.status === 'failed'
+                ? textOfSyncError(request.error, Platform.OS === 'web')
+                : undefined
+            }
           />
         </>
       )}

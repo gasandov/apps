@@ -4,7 +4,7 @@ import type { StopReason, WaitReason } from '@/sync/policy';
 import type { AppSyncState } from '@/sync/sync-switch';
 
 import { addLostRecipes, lostRecipesText } from '../lost-recipes-text';
-import { viewOfSync } from '../sync-view';
+import { textOfSyncError, viewOfSync, whyCannotStart } from '../sync-view';
 
 type Synced = Extract<SyncState, { status: 'synced' }>;
 const synced = (change: Partial<Synced> = {}): Synced => ({
@@ -22,8 +22,9 @@ const see = (
     storageStatus = 'ok',
     isOnline = true,
     isWeb = true,
+    now = AT,
   }: Partial<Parameters<typeof viewOfSync>[1]> = {},
-) => viewOfSync(state, { storageStatus, isOnline, isWeb });
+) => viewOfSync(state, { storageStatus, isOnline, isWeb, now });
 
 const WAIT_REASONS: Record<WaitReason | 'notLoaded', true> = {
   noConnection: true,
@@ -91,6 +92,56 @@ it('shows how the first sync goes, and that it has a problem', () => {
   expect(see({ ...state, hasProblem: true }).look).toBe('warning');
 });
 
+it('says that the first sync can not end while this device does not save, and why', () => {
+  const state = { status: 'firstSync', done: 0, total: 0, hasProblem: true } as const;
+  const views = (['saveFailed', 'memoryOnly', 'refused'] as const).map((storageStatus) =>
+    see(state, { storageStatus }),
+  );
+  views.forEach(({ title }) => expect(title).toBe('La primera sincronización no puede terminar'));
+  expect(new Set(views.map(({ detail }) => detail)).size).toBe(3);
+});
+
+it('says «Sin conexión» only if there is surely no network', () => {
+  const waiting = { status: 'waiting', reason: 'noConnection', retryAt: AT } as const;
+  expect(see(waiting, { isOnline: false }).title).toBe('Sin conexión');
+  expect(see(waiting)).toMatchObject({
+    title: 'No pudimos conectarnos',
+    detail: expect.stringMatching(/internet o nuestro servidor/),
+  });
+  const first = { status: 'firstSync', done: 0, total: 0, hasProblem: false } as const;
+  for (const state of [synced(), first]) {
+    expect(see(state, { isOnline: false }).title).toBe('Sin conexión');
+  }
+  // Another reason to wait is still the reason.
+  const busy = { ...waiting, reason: 'dailyChanges' } as const;
+  expect(see(busy, { isOnline: false }).title).toContain('límite');
+});
+
+it('says the day of the next try only if it is another one', () => {
+  const next = (now: number) =>
+    see({ status: 'waiting', reason: 'dailyChanges', retryAt: AT }, { now }).extra;
+  expect(next(AT - 3_600_000)).toMatch(/^Próximo intento: 6:05/);
+  expect(next(AT - 20 * 3_600_000)).toMatch(/^Próximo intento: domingo.*6:05/);
+});
+
+it('does not let a device join while it can not keep what it gets', () => {
+  expect(whyCannotStart('ok', true)).toBeUndefined();
+  expect(whyCannotStart('saveFailed', true)).toBeUndefined();
+  expect(whyCannotStart('memoryOnly', true)).toContain('Cierra la app');
+  expect(whyCannotStart('refused', true)).toBe(
+    'Para sincronizar, este navegador debe permitir que la app guarde datos.',
+  );
+  expect(whyCannotStart('refused', false)).not.toContain('navegador');
+});
+
+it('blames the browser only on web', () => {
+  expect(textOfSyncError('storage', true)).toMatch(/navegador.*bloquea.*espacio/);
+  expect(textOfSyncError('storage', false)).not.toMatch(/navegador|bloque/);
+  const stopped = { status: 'stopped', reason: 'tooManyConnections' } as const;
+  expect(see(stopped).detail).toContain('pestañas');
+  expect(see(stopped, { isWeb: false }).detail).not.toContain('pestañas');
+});
+
 it('says why it waits and when it tries again, and lets the person try', () => {
   const reasons = Object.keys(WAIT_REASONS) as (WaitReason | 'notLoaded')[]; // Its keys are these.
   const views = reasons.map((reason) => see({ status: 'waiting', reason, retryAt: AT }));
@@ -145,5 +196,27 @@ describe('recipes with changes that were lost', () => {
     const five = ['A', 'B', 'C', 'D', 'E'].map((title) => lost(title));
     expect(lostRecipesText(five)?.title).toMatch(/^Se eliminaron 5 recetas/);
     expect(lostRecipesText(five)?.message).toMatch(/: «A», «B», «C», 2 más\.$/);
+  });
+
+  it('may be old ones, so nothing says that the changes are recent', () => {
+    const texts = [[lost('a')], [lost('a'), lost('b')]].map(lostRecipesText);
+    expect(JSON.stringify(texts)).not.toContain('reciente');
+  });
+
+  it.each([
+    ['a word', 'a'.repeat(39) + 'bcd', 'a'.repeat(39) + 'b'],
+    ['a space', 'a'.repeat(39) + ' bcd', 'a'.repeat(39)],
+    ['an accent of its own', 'a'.repeat(39) + 'e\u0301xx', 'a'.repeat(39)],
+    ['a family', 'a'.repeat(38) + '👩‍👧‍👦xx', 'a'.repeat(38)],
+    ['a skin tone', 'a'.repeat(39) + '👍🏽xx', 'a'.repeat(39)],
+    ['a flag', 'a'.repeat(39) + '🇲🇽xx', 'a'.repeat(39)],
+    ['the second of two flags', 'a'.repeat(38) + '🇲🇽🇵🇪xx', 'a'.repeat(38) + '🇲🇽'],
+  ])('have a long title cut without breaking %s', (_what, title, kept) => {
+    expect(lostRecipesText([lost('a', title)])?.title).toMatch(`«${kept}…» se eliminó`);
+  });
+
+  it('keep a title of just the limit', () => {
+    const title = 'é'.repeat(40);
+    expect(lostRecipesText([lost('a', title)])?.title).toMatch(`«${title}»`);
   });
 });
