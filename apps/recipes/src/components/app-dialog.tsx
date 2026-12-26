@@ -1,6 +1,5 @@
 import { createContext, type ReactNode, use, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
   type HostInstance,
   KeyboardAvoidingView,
   Modal,
@@ -17,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { VStack } from '@/components/ui/vstack';
+import { focusOn } from '@/lib/focus-on';
 
 type Placement = 'center' | 'bottom';
 
@@ -107,9 +107,7 @@ export function AppDialog({
 
   useEffect(() => {
     body.current?.scrollTo({ y: 0, animated: false });
-    if (!heading.current) return;
-    if (Platform.OS === 'web') heading.current.focus();
-    else AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
+    focusOn(heading.current);
   }, [openings, step]);
 
   const { height, fontScale } = useWindowDimensions();

@@ -1,5 +1,5 @@
 import { usePathname } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -8,6 +8,7 @@ import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { useKeyboardShown } from '@/hooks/use-keyboard-shown';
+import { useMembership } from '@/hooks/use-membership';
 import { useSpaceUse } from '@/hooks/use-space-use';
 import { es } from '@/i18n/es';
 import { askToKeepData } from '@/lib/device-space';
@@ -29,7 +30,6 @@ const FRAME_CLASS = `w-full self-center gap-3 py-3 md:flex-row md:items-center $
  */
 export function StorageBanner() {
   const status = useStorageStatus();
-  const keyboardShown = useKeyboardShown();
   const spaceUse = useSpaceUse();
   // Until the app opens again: the risk goes on, but one reminder per visit is enough.
   const [lowSpaceDismissed, setLowSpaceDismissed] = useState(false);
@@ -47,13 +47,21 @@ export function StorageBanner() {
   if (notice === undefined) {
     return null;
   }
+  return (
+    <BannerFrame>
+      <BannerContent notice={notice} onDismissLowSpace={() => setLowSpaceDismissed(true)} />
+    </BannerFrame>
+  );
+}
+
+/** The strip above the tab bar where a notice and its button go. */
+export function BannerFrame({ children }: Readonly<{ children: ReactNode }>) {
+  const keyboardShown = useKeyboardShown();
   // While typing, the space goes to the form, as in the tab bar. Hidden and not
   // removed, so closing the keyboard doesn't announce the same notice again.
   return (
     <View className={keyboardShown ? 'hidden' : 'border-t border-highlight bg-card'}>
-      <View className={FRAME_CLASS}>
-        <BannerContent notice={notice} onDismissLowSpace={() => setLowSpaceDismissed(true)} />
-      </View>
+      <View className={FRAME_CLASS}>{children}</View>
     </View>
   );
 }
@@ -81,7 +89,8 @@ function BannerContent({ notice, onDismissLowSpace }: BannerContentProps) {
 /** Shows once per device, when there are a few recipes to lose. */
 function FirstRecipesNotice() {
   const store = useAppStore();
-  const texts = es.deviceStorage.firstRecipes;
+  const { firstRecipes } = es.deviceStorage;
+  const texts = useMembership().status === 'member' ? firstRecipes.synced : firstRecipes;
 
   function dismiss() {
     store.setValue('storageNoticeDismissed', true);
@@ -101,7 +110,7 @@ function FirstRecipesNotice() {
   );
 }
 
-function DismissButton({ onPress }: Readonly<{ onPress: () => void }>) {
+export function DismissButton({ onPress }: Readonly<{ onPress: () => void }>) {
   return (
     <Button variant="outline" className="min-h-12 self-end md:self-auto" onPress={onPress}>
       <ButtonText>{es.deviceStorage.dismiss}</ButtonText>
@@ -157,7 +166,12 @@ type NoticeProps = Readonly<{
 }>;
 
 /** The text of the banner, read aloud by screen readers when it appears. */
-function Notice({ title, message, icon = 'triangle-exclamation', role = 'alert' }: NoticeProps) {
+export function Notice({
+  title,
+  message,
+  icon = 'triangle-exclamation',
+  role = 'alert',
+}: NoticeProps) {
   useEffect(() => {
     // On web, the alert below does this. iOS has no live regions, and Android's
     // only react to a change of text, not to the same text again.
