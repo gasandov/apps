@@ -42,11 +42,12 @@ function CardButton({ label, onPress, isMain = false, isExpanded }: CardButtonPr
   return (
     <Button
       variant={isMain ? 'default' : 'outline'}
-      className="min-h-12"
+      className="min-h-12 shrink"
       aria-expanded={isExpanded}
       onPress={onPress}
     >
-      <ButtonText>{label}</ButtonText>
+      {/* Shrinks, so that large text wraps instead of leaving the card. */}
+      <ButtonText className="shrink text-center">{label}</ButtonText>
     </Button>
   );
 }

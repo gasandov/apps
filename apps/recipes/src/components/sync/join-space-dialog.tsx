@@ -40,7 +40,9 @@ export function JoinSpaceDialog({ visible, request, onJoin, onClose }: JoinSpace
       overlay={<TurnstileHost topOnPhones />}
       footer={
         <Button className="min-h-12" isDisabled={isPending} onPress={join}>
-          <ButtonText>{isPending ? texts.pending : texts.confirm}</ButtonText>
+          <ButtonText className="shrink text-center">
+            {isPending ? texts.pending : texts.confirm}
+          </ButtonText>
         </Button>
       }
     >

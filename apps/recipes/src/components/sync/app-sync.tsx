@@ -12,7 +12,7 @@ import type { MembershipStore } from '@/lib/sync/membership';
 import type { LostRecipe } from '@/sync/lost-recipes';
 import { SyncProvider } from '@/sync/sync-provider';
 
-type LostRecipes = Readonly<{ recipes: readonly LostRecipe[]; dismiss: () => void }>;
+export type LostRecipes = Readonly<{ recipes: readonly LostRecipe[]; dismiss: () => void }>;
 
 const LostRecipesContext = createContext<LostRecipes>({ recipes: [], dismiss: () => undefined });
 

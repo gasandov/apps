@@ -31,11 +31,13 @@ export function CreateSpaceDialog({ visible, request, onCreate, onClose }: Creat
       footer={
         isDone ? (
           <Button className="min-h-12" onPress={onClose}>
-            <ButtonText>{strings.done}</ButtonText>
+            <ButtonText className="shrink text-center">{strings.done}</ButtonText>
           </Button>
         ) : (
           <Button className="min-h-12" isDisabled={isPending} onPress={onCreate}>
-            <ButtonText>{isPending ? texts.pending : texts.confirm}</ButtonText>
+            <ButtonText className="shrink text-center">
+              {isPending ? texts.pending : texts.confirm}
+            </ButtonText>
           </Button>
         )
       }

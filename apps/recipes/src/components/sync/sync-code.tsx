@@ -43,7 +43,7 @@ export function SyncCode({ code }: Readonly<{ code: string }>) {
           size={16}
           colorClassName="accent-foreground"
         />
-        <ButtonText>{strings.copy}</ButtonText>
+        <ButtonText className="shrink text-center">{strings.copy}</ButtonText>
       </Button>
       <Text size="sm" className="text-center" aria-live="polite">
         {result === undefined ? '' : result === 'copied' ? strings.copied : strings.copyFailed}

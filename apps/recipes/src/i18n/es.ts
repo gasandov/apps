@@ -601,7 +601,7 @@ export const es = {
         'El código es correcto, pero este dispositivo no pudo guardarlo, así que no quedó conectado. Libera espacio e inténtalo de nuevo.',
     },
     disconnectDialog: {
-      title: '¿Desconectar este dispositivo?',
+      title: '¿Dejar de sincronizar?',
       message:
         'Tus recetas se quedan aquí, pero dejarán de sincronizarse. Este dispositivo olvidará el código.',
       saveCode:
