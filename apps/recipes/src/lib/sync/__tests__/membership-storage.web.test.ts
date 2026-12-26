@@ -31,17 +31,17 @@ afterAll(() => {
 });
 
 it('uses the data of the site', async () => {
-  expect(membershipStorage.read()).toBeNull();
-  membershipStorage.write('text');
+  expect(membershipStorage.getItem(MEMBERSHIP_KEY)).toBeNull();
+  membershipStorage.setItem(MEMBERSHIP_KEY, 'text');
   expect(kept.get(MEMBERSHIP_KEY)).toBe('text');
-  expect(membershipStorage.read()).toBe('text');
-  await membershipStorage.remove();
-  expect(membershipStorage.read()).toBeNull();
+  expect(membershipStorage.getItem(MEMBERSHIP_KEY)).toBe('text');
+  await membershipStorage.removeItem(MEMBERSHIP_KEY);
+  expect(membershipStorage.getItem(MEMBERSHIP_KEY)).toBeNull();
 });
 
 it('hears of other tabs, of cleared data and of coming back', () => {
   const onChange = jest.fn();
-  const stop = membershipStorage.watch?.(onChange);
+  const stop = membershipStorage.watch(MEMBERSHIP_KEY, onChange);
   const tell = (key: string | null) =>
     fakes.window.dispatchEvent(Object.assign(new Event('storage'), { key }));
   tell('other');
@@ -50,7 +50,7 @@ it('hears of other tabs, of cleared data and of coming back', () => {
   tell(null);
   page.dispatchEvent(new Event('visibilitychange'));
   expect(onChange).toHaveBeenCalledTimes(3);
-  stop?.();
+  stop();
   tell(null);
   page.dispatchEvent(new Event('visibilitychange'));
   expect(onChange).toHaveBeenCalledTimes(3);

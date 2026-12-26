@@ -17,6 +17,8 @@ export type SyncErrorKind =
   | 'revoked'
   /** No answer came back. What was asked may still have been done. */
   | 'offline'
+  /** This device's storage can't be read or written. Nothing was asked of the server. */
+  | 'storage'
   /** The server failed, or took too long. What was asked may still have been done. */
   | 'unavailable';
 
@@ -63,7 +65,8 @@ function readCode(value: unknown): string | undefined {
 export function createSyncClient({
   baseUrl,
   fetcher = fetch,
-  ...guestDeps
+  getDeviceId,
+  getTurnstileToken,
 }: GuestDeps & Readonly<{ baseUrl: string; fetcher?: typeof fetch }>): SyncClient {
   async function send(
     path: string,
@@ -87,12 +90,13 @@ export function createSyncClient({
 
   /** For the routes open to anyone, with their bot check. */
   async function sendAsGuest(path: string, body?: unknown): Promise<Reply | Failure> {
-    let guest: Awaited<ReturnType<typeof guestHeaders>>;
+    let deviceId: string;
     try {
-      guest = await guestHeaders(guestDeps);
+      deviceId = getDeviceId();
     } catch {
-      return { error: 'unavailable' }; // The device's ID can't be read or kept.
+      return { error: 'storage' };
     }
+    const guest = await guestHeaders({ getDeviceId: () => deviceId, getTurnstileToken });
     return guest === undefined
       ? { error: 'bot_check' }
       : send(path, {

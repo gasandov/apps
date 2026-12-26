@@ -2,20 +2,29 @@ import { formatSyncCode, isRecord } from '@apps/shared';
 
 import type { SyncAccess } from '@/sync/access';
 
+import type { KeyValueStorage } from '../chef/device-id';
+
 import type { Entry, SyncClient, SyncErrorKind } from './client';
 import { type AccessDeps, createSyncAccess } from './sync-access';
 
-/** Where the device keeps one text with its code and token. Any call may throw. */
-export type MembershipStorage = Readonly<{
-  /** Null if there is nothing. */
-  read: () => string | null;
-  write: (text: string) => void;
-  remove: () => Promise<void>;
-  /** Calls back when something else, such as another tab, may have changed it. Returns a way to stop. */
-  watch?: (onChange: () => void) => () => void;
-}>;
+/** Where the device keeps its secrets for sync, and its ID there. Any call may throw. */
+export type MembershipStorage = KeyValueStorage &
+  Readonly<{
+    removeItem: (key: string) => Promise<void>;
+    /** Calls back when the text of `key` may have changed, or be readable now. Returns a way to stop. */
+    watch: (key: string, onChange: () => void) => () => void;
+  }>;
 
 export const MEMBERSHIP_KEY = 'recipes.syncMembership';
+/**
+ * The random ID that sync knows this device by. Not CHEF's, which a backup takes to another phone:
+ * the server keeps one place in a space for each ID, so the two phones would throw each other out.
+ */
+export const SYNC_DEVICE_ID_KEY = 'recipes.syncDeviceId';
+/** Where to try whether a membership would fit. Empty otherwise. */
+const TRIAL_KEY = 'recipes.syncTrial';
+/** More than a membership takes. */
+const TRIAL_TEXT = ' '.repeat(300);
 
 /** What is kept on the device. */
 type Membership = Entry &
@@ -45,8 +54,6 @@ export type MembershipState =
 
 export type MembershipErrorKind =
   | SyncErrorKind
-  /** This device's storage can't be read or written. Nothing was asked of the server. */
-  | 'storage'
   /** Another of these requests hasn't ended. */
   | 'busy'
   /** It is in a space already: disconnect first. */
@@ -143,7 +150,7 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
   function refresh(): MembershipState {
     let text: string | null;
     try {
-      text = storage.read();
+      text = storage.getItem(MEMBERSHIP_KEY);
     } catch {
       // What was read before is still good.
       state ??= { status: 'unreadable' };
@@ -155,12 +162,23 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
   function save(next: Membership): boolean {
     const text = JSON.stringify(next);
     try {
-      storage.write(text);
+      storage.setItem(MEMBERSHIP_KEY, text);
     } catch {
       return false;
     }
     take(text);
     return true;
+  }
+
+  /** Asking for a space that can't be kept would leave one on the server, out of a few a day. */
+  function canSave(): boolean {
+    try {
+      storage.setItem(TRIAL_KEY, TRIAL_TEXT);
+      storage.setItem(TRIAL_KEY, '');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   async function alone<Answer>(
@@ -184,6 +202,9 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
     if (status !== 'none') {
       return { error: status === 'member' ? 'already_member' : 'storage' };
     }
+    if (!canSave()) {
+      return { error: 'storage' };
+    }
     const entry = await ask();
     if ('error' in entry) {
       return entry;
@@ -204,8 +225,8 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
     getState: () => state ?? refresh(),
     watch(onChange) {
       watchers.add(onChange);
-      if (stopWatching === undefined && storage.watch !== undefined) {
-        stopWatching = storage.watch(refresh);
+      if (stopWatching === undefined) {
+        stopWatching = storage.watch(MEMBERSHIP_KEY, refresh);
         refresh(); // Nobody was listening until now.
       }
       return () => {
@@ -249,7 +270,7 @@ export function createMembershipStore(deps: MembershipDeps): MembershipStore {
         const token = membership?.token;
         // Here first: it works offline, and closing the app halfway leaves the device out, not in.
         try {
-          await storage.remove();
+          await storage.removeItem(MEMBERSHIP_KEY);
         } catch {
           return { error: 'storage' };
         }

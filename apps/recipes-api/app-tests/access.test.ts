@@ -1,32 +1,40 @@
 import { randomUUID } from 'node:crypto';
 import { formatSyncCode } from '@apps/shared';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { DEVICE_ID_KEY } from '@/lib/chef/device-id';
 import type { SyncClient } from '@/lib/sync/client';
-import { createMembershipStore } from '@/lib/sync/membership';
+import { createMembershipStore, type MembershipStore } from '@/lib/sync/membership';
 import { DAILY_TICKETS } from '../src/sync/tickets';
 import { useSpaces } from './spaces';
 
-const { createClient, run } = useSpaces({ SYNC_CREATE_DEVICE_LIMIT: 1, SYNC_JOIN_DEVICE_LIMIT: 2 });
+const { createClient, address, run } = useSpaces({
+  SYNC_CREATE_DEVICE_LIMIT: 1,
+  SYNC_JOIN_DEVICE_LIMIT: 2,
+});
 const { signal } = new AbortController();
 const TICKET = { ticket: expect.any(String), serverTime: expect.any(Number) };
 
+function createStorage(kept = new Map<string, string>()) {
+  return {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => void kept.set(key, value),
+    removeItem: async (key: string) => void kept.delete(key),
+    watch: () => () => {},
+  };
+}
+
 /** A phone's membership over the real routes. Only its storage is not real. */
 function createPhone(client: SyncClient = createClient()) {
-  let kept: string | null = null;
-  const marks = new Map<string, string>();
   const membership = createMembershipStore({
     client,
-    storage: {
-      read: () => kept,
-      write: (text) => void (kept = text),
-      remove: async () => void (kept = null),
-    },
-    marks: {
-      getItem: (key) => marks.get(key) ?? null,
-      setItem: (key, value) => void marks.set(key, value),
-    },
+    storage: createStorage(),
+    marks: createStorage(),
     newId: randomUUID,
   });
+  return withTickets(membership);
+}
+
+function withTickets(membership: MembershipStore) {
   const askTicket = () => {
     const state = membership.getState();
     return state.status === 'member' ? state.access.getTicket(signal) : undefined;
@@ -82,4 +90,26 @@ it('says why the server refuses', async () => {
   expect(await client.disconnect(entry.token)).toEqual({ done: true });
   expect(await client.disconnect(entry.token)).toEqual({ error: 'revoked' });
   expect(await client.getTicket(entry.token, signal)).toEqual({ error: 'revoked' });
+});
+
+it('keeps a phone and the one restored from its backup in the same space', async () => {
+  /** What the backup takes to the other phone: CHEF's device ID, but no secrets. */
+  const backedUp = new Map<string, string>([[DEVICE_ID_KEY, randomUUID()]]);
+  async function openApp() {
+    vi.resetModules();
+    vi.doMock('@/lib/chef/config', () => ({ API_URL: address() }));
+    vi.doMock('@/lib/chef/device-storage', () => ({
+      deviceStorage: createStorage(new Map(backedUp)),
+      newId: randomUUID,
+    }));
+    vi.doMock('@/lib/chef/turnstile', () => ({ getTurnstileToken: async () => 'person' }));
+    vi.doMock('@/lib/sync/membership-storage', () => ({ membershipStorage: createStorage() }));
+    return withTickets((await import('@/lib/sync/app-membership')).appMembership);
+  }
+  const [one, two] = [await openApp(), await openApp()];
+  const code = codeOf(await one.createSpace());
+  expect(await two.joinSpace(code)).toEqual({ code });
+  expect(await one.askTicket()).toEqual(TICKET);
+  expect(await two.askTicket()).toEqual(TICKET);
+  await createClient().createSpace(); // `useSpaces` wants a secret to look for.
 });

@@ -76,6 +76,7 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
     };
   }
 
+  const address = () => url.origin;
   const openSocket = (ticket: string) => new WebSocket(socketUrl(url.origin, ticket, true));
 
   /** The database, to make happen what would take a whole day. */
@@ -128,5 +129,5 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
     });
   }
 
-  return { worker, addDevice, createClient, openSocket, inspect, run, untilEqual };
+  return { worker, addDevice, createClient, address, openSocket, inspect, run, untilEqual };
 }

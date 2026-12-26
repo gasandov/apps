@@ -1,6 +1,7 @@
 import type { Entry, SyncClient } from '../client';
 import {
   createMembershipStore,
+  MEMBERSHIP_KEY,
   type MembershipState,
   type MembershipStorage,
   type MembershipStore,
@@ -43,13 +44,14 @@ function createDevice() {
     };
     let refreshOwn: (() => void) | undefined;
     const storage: MembershipStorage = {
-      read() {
+      getItem() {
         check(device.canRead);
         return device.kept;
       },
-      write: change,
-      remove: async () => change(null),
-      watch(onChange) {
+      // The other key is only for trying whether something can be written.
+      setItem: (key, text) => (key === MEMBERSHIP_KEY ? change(text) : check(device.canWrite)),
+      removeItem: async () => change(null),
+      watch(_key, onChange) {
         refreshOwn = onChange;
         tabs.add(onChange);
         return () => tabs.delete(onChange);
@@ -243,10 +245,38 @@ describe('replacing the code', () => {
 describe('storage that fails', () => {
   it('hands over the code of a space that cannot be kept', async () => {
     const device = createDevice();
-    device.canWrite = false;
-    const { membership } = device.open();
+    const { membership } = device.open({
+      createSpace: async () => {
+        device.canWrite = false;
+        return A;
+      },
+    });
     expect(await membership.createSpace()).toEqual({ error: 'not_saved', code: shown('A') });
     expect(membership.getState()).toEqual({ status: 'none' });
+  });
+
+  it('asks for no space if this device could not keep it', async () => {
+    const device = createDevice();
+    device.canWrite = false;
+    const { membership, client } = device.open();
+    expect(await membership.createSpace()).toEqual({ error: 'storage' });
+    expect(await membership.joinSpace('x')).toEqual({ error: 'storage' });
+    expect(client.createSpace).not.toHaveBeenCalled();
+    expect(client.joinSpace).not.toHaveBeenCalled();
+  });
+
+  it('gets over a first read that failed when it is told to read again', async () => {
+    const device = createDevice();
+    await device.open().membership.createSpace();
+    device.canRead = false;
+    const { membership } = device.open();
+    const onChange = jest.fn();
+    membership.watch(onChange);
+    expect(membership.getState()).toEqual({ status: 'unreadable' });
+    device.canRead = true;
+    device.tabs.forEach((tell) => tell());
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(membership.getState()).toEqual(member('A'));
   });
 
   it('does not take what it cannot read for nothing, nor writes over it', async () => {

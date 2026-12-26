@@ -11,11 +11,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * The random ID that stands for this device in API calls (guest daily limit).
  * Made on first use and kept; a damaged value is replaced. It is not an account.
+ * Throws if it can't be read or kept. Sync has one of its own, under another key.
  */
-export function getDeviceId(storage: KeyValueStorage, makeId: () => string): string {
-  const saved = storage.getItem(DEVICE_ID_KEY);
+export function getDeviceId(
+  storage: KeyValueStorage,
+  makeId: () => string,
+  key = DEVICE_ID_KEY,
+): string {
+  const saved = storage.getItem(key);
   if (saved !== null && UUID.test(saved)) return saved;
   const created = makeId();
-  storage.setItem(DEVICE_ID_KEY, created);
+  storage.setItem(key, created);
   return created;
 }

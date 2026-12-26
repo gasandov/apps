@@ -98,7 +98,8 @@ it('says when there is no network, no bot check or no device ID', async () => {
     throw new Error('Storage is blocked');
   };
   const nobody = setUp(cut, { getDeviceId });
-  expect(await nobody.client.createSpace()).toEqual({ error: 'unavailable' });
+  expect(await nobody.client.createSpace()).toEqual({ error: 'storage' });
+  expect(await nobody.client.joinSpace(CODE)).toEqual({ error: 'storage' });
   expect([...robot.calls, ...nobody.calls]).toEqual([]);
 });
 
