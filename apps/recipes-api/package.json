@@ -6,7 +6,7 @@
     "dev": "wrangler dev",
     "deploy": "sh scripts/deploy.sh",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p app-tests",
     "test": "vitest run"
   },
   "dependencies": {
