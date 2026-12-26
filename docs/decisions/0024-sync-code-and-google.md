@@ -5,9 +5,11 @@
 - **Decided by:** owner
 
 ## Context
+
 Sync was planned with Google as the only way in ([0005](0005-sign-in.md)). The owner does not want customers to depend on Google for everything. It must stay at US$0 for now, and the app has no domain of its own ([0017](0017-web-hosting-cloudflare-workers-builds.md)), which reliable sign-in emails need.
 
 ## Options considered
+
 1. **Email code:** no passwords. The email service has a free plan (Resend: 3,000 emails a month, 100 a day), but only delivers to other people from a domain we own, about US$10–15 a year.
 2. **Email and password:** same domain cost for resets and verification. Password hashing likely exceeds the 10 ms of CPU on Workers Free, so it probably also needs Workers Paid (from US$5 a month).
 3. **Passkeys:** US$0 on web. iOS probably needs the Apple Developer membership (US$99 a year). Passkeys are tied to the web address and are hard to recover without email.
@@ -15,6 +17,7 @@ Sync was planned with Google as the only way in ([0005](0005-sign-in.md)). The o
 5. **Google only**, with email added once there is a domain.
 
 ## Decision
+
 The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and replaces the earlier choice of Google only.
 
 - **One sync space, two ways in.** A sync space has its own random ID. A sync code or a Google account leads to a space; neither one is its ID.
@@ -29,6 +32,7 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - **When the space is full** (owner, 2026-12-25): that device stops syncing and says so until space is freed; its recipes stay safe on it. The other option was to keep receiving without sending, which needs more code and leaves devices different for longer.
 - **When a deletion beats an edit** (owner, 2026-12-25): the person whose edit is lost sees a short notice with the recipe's name. The other option was to say nothing.
 - **Samples deleted before the first sync** (owner, 2026-12-24): a sample recipe deleted on a new device before it connects stays on the other devices, and comes back on the new one. The other option was to delete it everywhere, even where it is in use.
+- **Joining again** (how it works today, not a choice of the owner, 2026-12-26): a device that disconnects and joins again counts as new, also in the same space. So a sample that it deleted while disconnected comes back, and its other deletions are sent: a recipe that it deleted while disconnected is deleted on every device. The app says so before joining. If a sample that was a favorite, planned or edited here was deleted in the space, the notice about lost edits names it, however old that use is.
 - **A sample deleted on one device and used on another that joins later** (owner, 2026-12-25): the deletion wins, as with any other recipe, and the notice about lost edits names it. This happens when the space doesn't have the sample yet at the moment the first device sends its deletion, for example because that device was the first to sync. The other option was to keep a sample that was edited, a favorite or planned, with more rules to build and test.
 - **Who shares a space** (owner, 2026-12-24): mostly one person with several devices. Several people at once should work, but isn't worth complex rules.
 - **What syncs** (owner, 2026-12-24): recipes, favorites, the weekly menu and its «Comemos fuera» marks, the grocery list and its ticks, whether breakfast and dinner are shown, and the «Siempre tengo» list. The last two describe the household, not the device; if they differ when two devices first connect, the most recent change wins.
@@ -44,6 +48,7 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - 60,000 written rows a day for all spaces together, out of the 100,000 that the free plan shares with CHEF and imports. It protects those, not sync itself: thirty spaces that write all they may use it up, and then no space can save until 00:00 UTC.
 
 ## Consequences
+
 - Sync no longer requires an account, and the sync code can ship before any Google setup.
 - Anyone with the code can see and change the recipes until it is replaced. The app must say so.
 - With only a code, losing it and every connected device means losing the cloud copy. The app says this when the code is created and suggests saving it. Google gives a way back in.
