@@ -5,11 +5,9 @@
 - **Decided by:** owner
 
 ## Context
-
 Sync was planned with Google as the only way in ([0005](0005-sign-in.md)). The owner does not want customers to depend on Google for everything. It must stay at US$0 for now, and the app has no domain of its own ([0017](0017-web-hosting-cloudflare-workers-builds.md)), which reliable sign-in emails need.
 
 ## Options considered
-
 1. **Email code:** no passwords. The email service has a free plan (Resend: 3,000 emails a month, 100 a day), but only delivers to other people from a domain we own, about US$10–15 a year.
 2. **Email and password:** same domain cost for resets and verification. Password hashing likely exceeds the 10 ms of CPU on Workers Free, so it probably also needs Workers Paid (from US$5 a month).
 3. **Passkeys:** US$0 on web. iOS probably needs the Apple Developer membership (US$99 a year). Passkeys are tied to the web address and are hard to recover without email.
@@ -17,7 +15,6 @@ Sync was planned with Google as the only way in ([0005](0005-sign-in.md)). The o
 5. **Google only**, with email added once there is a domain.
 
 ## Decision
-
 The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and replaces the earlier choice of Google only.
 
 - **One sync space, two ways in.** A sync space has its own random ID. A sync code or a Google account leads to a space; neither one is its ID.
@@ -48,7 +45,6 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - 60,000 written rows a day for all spaces together, out of the 100,000 that the free plan shares with CHEF and imports. It protects those, not sync itself: thirty spaces that write all they may use it up, and then no space can save until 00:00 UTC.
 
 ## Consequences
-
 - Sync no longer requires an account, and the sync code can ship before any Google setup.
 - Anyone with the code can see and change the recipes until it is replaced. The app must say so.
 - With only a code, losing it and every connected device means losing the cloud copy. The app says this when the code is created and suggests saving it. Google gives a way back in.
