@@ -6,6 +6,7 @@ import { exportContent, mergeContent } from '@/store/mergeable-content';
 import { createFirstRelay, createRelay, type Relay } from '@/store/relay';
 
 import type { SyncChannel } from '../channel';
+import type { LostRecipe } from '../lost-recipes';
 import { createSyncScheduler, type SyncProgress, type SyncScheduler } from '../scheduler';
 
 /** A server without a network, and devices with the scheduler, all on jest's fake timers. */
@@ -94,6 +95,8 @@ export type FakeDevice = {
   /** Everything that the scheduler asked for, in order. */
   steps: Step[];
   progress: SyncProgress[];
+  /** The recipes reported as lost to a deletion. */
+  lost: LostRecipe[];
   /** Called at each step, before it happens. It may throw. */
   onStep: (step: Step) => unknown;
   relay: Relay;
@@ -149,6 +152,7 @@ export function createFakeDevice(space: FakeSpace, fill?: (store: AppStore) => v
         onStep('firstSyncDone');
         device.joined = true;
       },
+      onRecipesLost: (recipes) => device.lost.push(...recipes),
       onProgress: (progress) => device.progress.push(progress),
     });
   }
@@ -158,6 +162,7 @@ export function createFakeDevice(space: FakeSpace, fill?: (store: AppStore) => v
     joined: false,
     steps: [],
     progress: [],
+    lost: [],
     onStep: () => undefined,
     relay: createRelay(),
     channel: undefined,

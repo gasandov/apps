@@ -41,6 +41,7 @@ async function sync(server: MergeableStore, store: AppStore) {
     serverNow: Date.now,
     saveToDisk: async () => true,
     onFirstSyncDone: () => undefined,
+    onRecipesLost: () => undefined,
     onProgress: (next) => progress.push(next),
     setTimer(action, ms) {
       const planned = {};

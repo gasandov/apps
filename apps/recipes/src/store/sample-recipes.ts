@@ -11,7 +11,7 @@ import { addRecipe } from './recipes';
  * one millisecond after 1970, so anything a person does is newer: a device that
  * adds the samples late can't undo edits or deletions made elsewhere.
  */
-const SAMPLE_STAMP_TIME = 1;
+export const SAMPLE_STAMP_TIME = 1;
 
 /** Sample recipes and their rows have ids that start with this. */
 export const SAMPLE_ID_PREFIX = 'sample-';
