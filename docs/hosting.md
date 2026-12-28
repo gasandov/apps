@@ -126,18 +126,26 @@ A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). 
 | Route | What it does |
 | --- | --- |
 | `GET /sync/ways` | Says `{ "google": true }` once everything is set. The app shows its button only then |
-| `GET /auth/start?to=web\|app&challenge=…` | Sets a cookie for 10 minutes and goes to Google. The challenge is the SHA-256 of a token that the app makes for this once and keeps |
-| `GET /auth/callback/google` | Google's answer. Goes back to `<site>/settings` or `recipes://google` with `#google=<grant>`, or with `#google-error=` and `cancelled`, `failed` or `daily_limit` |
+| `GET /auth/start?to=web&challenge=…` | Sets a cookie for 10 minutes and goes to Google. The challenge is the SHA-256 of a token that the app makes for this once and keeps |
+| `GET /auth/callback/google` | Google's answer. Goes back to `<site>/settings` with `#google=<grant>`, or with `#google-error=` and `cancelled`, `failed` or `daily_limit` |
 
 The last two are opened in the browser, never with `fetch`, and reply 404 while Google is off. If the answer isn't of a sign-in that this browser started, a page says to go back to the app.
 
-**The grant** is good once, for 10 minutes, and only together with the token that the app kept. So it is worth nothing to someone who sees the address, and nobody can get another person into their own account by sending them a link. Each sign-in gives one at most, even if Google's answer is sent again.
+**The grant** is good once, for 10 minutes, and only together with the token that the app kept. So it is worth nothing to someone who only sees the address, and nobody can get another person into their own account by sending them a link. Each sign-in gives one at most, even if Google's answer is sent again. It doesn't protect from whoever starts the sign-in and also gets the answer, so that must be only our app. On the web it is. On phones any app may register `recipes://`, so signing in from them is off until S7.3 decides how.
 
 **What is stored:** Google's number for the account (`sub`), in D1. No name, address, picture or token of Google, and no session: Better Auth runs without a database, and only `src/google/better-auth.ts` knows about it. An expired grant is deleted by the next sign-in of anyone.
 
-**Limits and costs:** 50 starts a day per IP address (`GOOGLE_START_IP_LIMIT`). Each one writes one row of Durable Objects, and none once the limit is reached. Coming back from Google writes two rows in D1, plus those of the expired grants that it deletes. `/sync/ways` reads nothing.
+**Limits and costs:** 50 starts a day per IP address (`GOOGLE_START_IP_LIMIT`). Each one writes one row of Durable Objects, and none once the limit is reached. Only a person going to the page counts: other sites can't use the starts up with pictures or frames, except in browsers too old to say so. Coming back from Google has no limit of its own, which we accept: it needs the cookie of a start, good for 10 minutes, and repeating it costs a call to Google and its CPU, but gives no second grant. Coming back from Google writes two rows in D1, plus those of the expired grants that it deletes. `/sync/ways` reads nothing.
 
-**CPU** (the whole process, on a Mac; Cloudflare may be slower): the library is loaded when the Worker starts, which has 1 s of CPU, because the first sign-in would take 18 ms otherwise and a request has 10 ms. With it loaded, the first start takes 6 ms and the first way back 8 ms; later ones, 2 and 3. If Cloudflare shows error 1102 there, replace the library: only that file changes. The library makes the Worker larger, from 338 to 570 KB compressed, and each start takes 9 ms more of CPU even with Google off, only to read the file, and 20 ms with it on.
+**CPU** (on a Mac; Cloudflare may be slower): the library is loaded when the Worker starts, which has 1 s of CPU, because a request has 10 ms and the first sign-in would take 18 ms otherwise. Nothing waits for it, so if it failed or never ended the rest of the API would work. With it loaded, the first start takes 6 ms and the first way back 7 ms; later ones, 2 and 3 (the whole local process, D1 included). If Cloudflare shows error 1102 there, replace the library: only `better-auth.ts` changes.
+
+**Each start of the Worker** takes about 14 ms more of CPU even with Google off, only to read a larger file (570 KB compressed instead of 338), and 28 ms with it on: 21, 35 and 49 ms in the profile of `wrangler check startup`, medians of 7.
+
+**The version of `better-auth` is exact**, not a range: the code depends on what it does when it is told that there is no such user, and on which cookies it leaves. Read its changes and run the tests before updating it.
+
+## Logs of the API
+
+`observability` in `apps/recipes-api/wrangler.jsonc` keeps what the code writes with `console`, for some days, in Cloudflare → `recipes-api` → Observability. It keeps no record of each request (`invocation_logs`), which would have its address, headers and IP, and it takes away what comes after `?` in any address that does get there (`redact_query_string`): Google's code and state, and the tickets of the sync connections. So never write an address, a header or an error that may quote one with `console`. To see how many requests fail, use Metrics, which has only counts.
 
 ## Tokens and secrets
 
