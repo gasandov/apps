@@ -177,9 +177,12 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const isSpaceDeleted = isRemoved && state.status === 'stopped' && state.reason === 'spaceDeleted';
   /** For a dialog that was open: another tab may have deleted everything. */
   const wasDeleted = membership.status === 'none' && membership.wasDeleted === true;
-  const isUnfinished = deletion.status === 'failed' && deletion.isUnfinished;
+  /** Another tab may have changed the space since the question was opened. */
+  const isAboutThisSpace = isMember && deletion.id === membership.id;
+  const isUnfinished = isAboutThisSpace && deletion.status === 'failed' && deletion.isUnfinished;
   /** The space may be still there, so the person can ask again although the room closed. */
-  const canDeleteAgain = isSpaceDeleted && (isUnfinished || deletion.status === 'pending');
+  const canDeleteAgain =
+    isSpaceDeleted && (isUnfinished || (isAboutThisSpace && deletion.status === 'pending'));
   const codeMayBeOld = isMember && membership.codeMayBeOld;
   const codeIsOld = isMember && membership.codeIsOld;
   const hasNewerRequest =
@@ -247,10 +250,15 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     if (next === 'replace') {
       replacement.reset(); // Unless it is still being asked.
     }
-    // One that isn't done yet still counts, but only for the space that it was about.
-    setDeletion((now) =>
-      now.status === 'pending' || (isMember && isUnfinished) ? now : { status: 'idle' },
-    );
+    if (next === 'delete' && isMember) {
+      const { id } = membership;
+      // One that isn't done yet still counts, but only for the space that it was about.
+      setDeletion((now) =>
+        now.id === id && (now.status === 'pending' || (now.status === 'failed' && now.isUnfinished))
+          ? now
+          : { status: 'idle', id },
+      );
+    }
     setDialog(next);
   }
   async function replaceCode() {
@@ -272,28 +280,51 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     setDialog('replace');
   }
   async function deleteData() {
+    const { id } = deletion;
+    if (id === undefined) {
+      return; // Nobody was asked.
+    }
     if (!isOnline()) {
-      setDeletion(failedDeletion('notAsked', deletion));
+      setDeletion(failedDeletion(id, 'notAsked', deletion));
       return;
     }
-    setDeletion({ status: 'pending' });
-    const answer = await appMembership.deleteCloudData();
+    setDeletion({ status: 'pending', id });
+    const answer = await appMembership.deleteCloudData(id);
+    // The question may be another by now.
+    const settle = (after: DeletionRequest) => setDeletion((now) => (now.id === id ? after : now));
+    const kept = appMembership.getState();
+    const isInAnother = kept.status === 'member' && kept.id !== id;
     if ('deleted' in answer) {
-      setDeletion({ status: 'done' });
+      settle({ status: 'done', id });
+      if (isInAnother) {
+        return;
+      }
       setLeftBy('deleted');
       close();
       return;
     }
-    if (answer.error === 'revoked' && !isSpaceDeleted) {
+    settle(failedDeletion(id, answer.error, deletion));
+    if (isInAnother) {
+      return; // It was about a space that this device has left.
+    }
+    if (answer.error === 'revoked') {
       retry(); // The connection may not know it yet, and then the card says it.
     }
-    setDeletion(failedDeletion(answer.error, deletion));
     // Also if it was closed meanwhile: the person must know that it may not be done.
     setDialog('delete');
   }
   function close() {
     setDialog(undefined);
     setIsClosing(true);
+  }
+
+  // The question never becomes one about another space.
+  if (dialog === 'delete' && isMember && !isAboutThisSpace) {
+    if (mayOpenAlone) {
+      close();
+    } else {
+      setDialog(undefined); // It isn't on the screen, so nothing fades out.
+    }
   }
 
   if (link !== seenLink) {

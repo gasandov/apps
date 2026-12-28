@@ -638,31 +638,75 @@ describe('deleting the data in the cloud', () => {
     await press(deleteDialog.confirm);
     mockClient.deleteSpace.mockResolvedValueOnce({ error: 'revoked' });
     await press(deleteDialog.confirm);
-    expect(mockSync.retry).not.toHaveBeenCalled(); // It would forget why it is out.
     expect(mockScreen.texts).toContain(spaceDeleted.title);
     expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
     await press(strings.close);
     expect(mockScreen.buttons.has(deleteData)).toBe(false);
   });
 
-  it('forgets how it went with a space that this device has left', async () => {
-    await ask();
-    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'unavailable' });
-    await press(deleteDialog.confirm);
-    await press(strings.close);
-    await endFade();
-    await press(strings.disconnect);
-    await press(disconnectDialog.confirm);
-    await endFade();
-    await press(strings.create);
-    await closeDialog();
-    await endFade();
-    mockDevice.kept = JSON.stringify({ ...ENTRY, id: 'id' });
+  /** Another tab leaves the space and enters a new one. */
+  async function changeSpaceInAnotherTab() {
+    mockDevice.kept = JSON.stringify({ ...ENTRY, id: 'new', token: 'NEW-token' });
     await act(async () => appMembership.refresh());
+    endFirstSync();
+    mockSync.state = SYNCED;
     await draw();
+  }
+  function expectNoQuestion() {
+    expect(mockScreen.close).toBeUndefined();
+    expect(mockScreen.texts).not.toContain(deleteDialog.errors.notFinished);
+    expect(mockClient.deleteSpace.mock.calls).not.toContainEqual(['NEW-token']);
+  }
+  /** Only a new question can be about the new space. */
+  async function askAboutTheNewOne() {
+    await endFade();
     await press(deleteData);
     expect(mockScreen.texts).not.toContain(deleteDialog.errors.notFinished);
+    await press(deleteDialog.confirm);
+    expect(mockClient.deleteSpace).toHaveBeenLastCalledWith('NEW-token');
+  }
+
+  it('offers nothing about a new space when the answer about the old one comes', async () => {
+    await ask();
+    const answer = later(mockClient.deleteSpace);
+    await press(deleteDialog.confirm);
+    await closeDialog();
+    await endFade();
+    await changeSpaceInAnotherTab();
+    await press(strings.replaceCode);
+    await answer({ error: 'unavailable' });
+    expect(mockClient.deleteSpace.mock.calls).toEqual([[ENTRY.token]]);
+    expect(mockScreen.texts).toContain(replaceDialog.title); // The dialog in use stays.
+    await closeDialog();
+    expectNoQuestion();
+    await askAboutTheNewOne();
   });
+
+  it('leaves the question about a new space open when the old one is deleted', async () => {
+    await ask();
+    const answer = later(mockClient.deleteSpace);
+    await press(deleteDialog.confirm);
+    await changeSpaceInAnotherTab();
+    await endFade();
+    await press(deleteData);
+    await answer({ done: true });
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(true);
+    expect(mockScreen.texts).not.toContain(strings.deleted);
+  });
+
+  it.each(['that nobody answered', 'that failed'])(
+    'closes a question %s if the space changes meanwhile',
+    async (which) => {
+      await ask();
+      if (which === 'that failed') {
+        mockClient.deleteSpace.mockResolvedValueOnce({ error: 'unavailable' });
+        await press(deleteDialog.confirm);
+      }
+      await changeSpaceInAnotherTab();
+      expectNoQuestion();
+      await askAboutTheNewOne();
+    },
+  );
 
   /** Another tab leaves the space, which this one finds out from the storage. */
   async function leaveInAnotherTab() {

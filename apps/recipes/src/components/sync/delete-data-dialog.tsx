@@ -10,20 +10,27 @@ import { Text } from '@/components/ui/text';
 import { es } from '@/i18n/es';
 import { type DeletionError, textOfDeletionError } from '@/lib/sync/sync-view';
 
+/** `id`: the membership that the person was asked about. For another one it says nothing. */
 export type DeletionRequest =
-  | Readonly<{ status: 'idle' | 'pending' | 'done' }>
+  | Readonly<{ status: 'idle'; id?: string }>
+  | Readonly<{ status: 'pending' | 'done'; id: string }>
   | Readonly<{
       status: 'failed';
+      id: string;
       error: DeletionError;
       /** The server said that it isn't done yet, and nothing since then says that it is. */
       isUnfinished: boolean;
     }>;
 
 /** `before` is the request that failed before this one, if any. */
-export function failedDeletion(error: DeletionError, before: DeletionRequest): DeletionRequest {
+export function failedDeletion(
+  id: string,
+  error: DeletionError,
+  before: DeletionRequest,
+): DeletionRequest {
   const wasUnfinished = before.status === 'failed' && before.isUnfinished;
   const isUnfinished = error === 'unavailable' || (wasUnfinished && error !== 'revoked');
-  return { status: 'failed', error, isUnfinished };
+  return { status: 'failed', id, error, isUnfinished };
 }
 
 type DeleteDataDialogProps = Readonly<{

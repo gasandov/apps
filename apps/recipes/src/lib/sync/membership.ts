@@ -145,11 +145,12 @@ export type MembershipStore = Readonly<{
    * Deletes all that the cloud has of the space, for all its devices, and then leaves it. The recipes
    * stay here. After `offline` or `unavailable` it may have been done, and asking again finds out:
    * `revoked` means that this device has no place there any more, for that or another reason. Refused
-   * until this device's first sync with the space is done.
+   * until this device's first sync with the space is done, and with `not_member` if `id` isn't the
+   * membership that the device has now: the person was asked about another space.
    */
-  deleteCloudData: () => Promise<
-    Readonly<{ deleted: true }> | Readonly<{ error: CloudDeletionErrorKind }>
-  >;
+  deleteCloudData: (
+    id: string,
+  ) => Promise<Readonly<{ deleted: true }> | Readonly<{ error: CloudDeletionErrorKind }>>;
 }>;
 
 export type MembershipDeps = Readonly<{
@@ -538,12 +539,15 @@ export function createMembershipStore({
         const answer = await client.disconnect(token);
         return { toldServer: !('error' in answer) || answer.error === 'revoked' };
       }),
-    deleteCloudData: () =>
+    deleteCloudData: (id) =>
       alone(async () => {
         const { status } = refresh();
         const before = membership;
         if (before === undefined) {
           return { error: status === 'unreadable' ? 'storage' : 'not_member' };
+        }
+        if (before.id !== id) {
+          return { error: 'not_member' };
         }
         if (!firstSync.isDone(before.id)) {
           return { error: 'first_sync' };
