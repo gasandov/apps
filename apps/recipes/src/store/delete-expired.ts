@@ -76,7 +76,7 @@ export type ExpiryOptions = Readonly<{
 }>;
 
 /**
- * Looks at the clock, and deletes for good the recipes whose 30 days are over (see
+ * Looks at the clock, and deletes for good the recipes whose 60 days are over (see
  * `deletion-clock.ts`). Returns the ids of those deleted. Never rejects: it is tried again another time.
  */
 export async function deleteExpired({

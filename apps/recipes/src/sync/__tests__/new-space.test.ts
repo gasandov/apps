@@ -96,7 +96,7 @@ it('ends the first sync and goes quiet, also after opening again', async () => {
   app.reopen();
   await pass(10 * SECOND);
   expect(app.connection.getState()).toEqual(SYNCED);
-  // The 30 days of a deleted recipe only end after this one (D7).
+  // The days of a deleted recipe only end after this one (D7).
   expect(upToDate).toHaveReturnedWith(true);
   const before = messages();
   await pass(HOUR);
