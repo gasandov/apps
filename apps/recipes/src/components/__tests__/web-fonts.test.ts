@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import packageCodes from '@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/FontAwesome6Free.json';
+
 import { charactersOf } from '@/test-utils/woff2';
 
 import codes from '../icon-codes.json';
@@ -23,6 +25,12 @@ describe('icons on web', () => {
 
   test('the outline font has every icon with an outline', () => {
     expect(missingFrom('recetas-icons-outline', OUTLINABLE_ICONS)).toEqual([]);
+  });
+
+  test('every icon has the code that Font Awesome gives it', () => {
+    const names = [...SOLID_ICONS, ...OUTLINABLE_ICONS].toSorted();
+    expect(packageCodes).toMatchObject(codes);
+    expect(Object.keys(codes).toSorted()).toEqual(names);
   });
 
   test('an icon that nobody added is missing', () => {

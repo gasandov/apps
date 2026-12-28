@@ -1,7 +1,11 @@
 # The names of these files change with what is in them, so nobody needs to ask for one twice.
 # Pages keep the default, which checks them again on each visit. What happens with a file that
 # isn't there is in site/worker.ts, and the paths must be the same in both.
+# Vary: Cloudflare answers with the page, and these headers, if a person types the address of a file
+# that isn't there. Without it, browsers would give that page to the app as its script for a year.
 /_expo/static/*
   Cache-Control: public, max-age=31536000, immutable
+  Vary: Sec-Fetch-Mode
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
+  Vary: Sec-Fetch-Mode
