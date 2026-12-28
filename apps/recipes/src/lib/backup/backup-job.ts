@@ -1,4 +1,5 @@
 import { es } from '@/i18n/es';
+import { withTimeLimit } from '@/lib/time-limit';
 import { toIsoDate } from '@/lib/week';
 import type { AppStore } from '@/store/create-store';
 
@@ -37,6 +38,12 @@ export type BackupState =
       fileName: string;
       /** `shared` doesn't mean saved: neither phones nor browsers tell. */
       sharing: 'notYet' | 'pending' | 'shared' | 'failed';
+      /** Once it worked, however the next times end. */
+      wasShared: boolean;
+      /** The person wants to close before that, which loses the backup. */
+      asksToClose: boolean;
+      /** Photos that are only a link to a website, so the file doesn't have them. */
+      linkedPhotos: number;
     }>
   | Readonly<{ step: 'notMade'; problem: 'notLoaded' | 'failed' }>
   /** `isOpening`: the picker is open, or the phone is bringing the file. Never set on web. */
@@ -71,6 +78,8 @@ export type BackupJobOptions = Readonly<{
 export type BackupJob = Readonly<{
   /** The same object until something changes. */
   getState: () => BackupState;
+  /** Loads the code now, for when there may be no other chance: see `BackupSection`. */
+  prepare: () => void;
   watch: (watcher: () => void) => () => void;
   make: (store: AppStore) => Promise<void>;
   /** Saves or sends the backup that was made, as many times as needed. */
@@ -80,8 +89,13 @@ export type BackupJob = Readonly<{
   pick: (device: BackupDevice) => Promise<void>;
   /** The person accepted the summary. */
   restore: () => Promise<void>;
-  /** Closes the dialog and cancels what is running, except a restore, which goes on. */
+  /**
+   * Closes the dialog and cancels what is running, except a restore, which goes on. With
+   * a backup that was never shared, it asks first, and calling it again goes back to it.
+   */
   close: () => void;
+  /** Closes also with a backup that was never shared. */
+  closeAnyway: () => void;
 }>;
 
 type OpenedFile = Readonly<{
@@ -98,14 +112,26 @@ function stopIfAborted({ aborted }: AbortSignal) {
   }
 }
 
+/** How long the code may take to load. */
+const LOAD_LIMIT_MS = 30_000;
+
+const whenAborted = (signal: AbortSignal) =>
+  new Promise<never>((_resolve, reject) =>
+    signal.addEventListener('abort', () => reject(new Error('Cancelled'))),
+  );
+
+/** The hour as "1432", so that two backups of one day aren't taken for the same one. */
+const hourOf = (date: Date) =>
+  [date.getHours(), date.getMinutes()].map((part) => String(part).padStart(2, '0')).join('');
+
 /** Never 100: something is always left after the last piece. */
 const percentOf = (done: number, total: number) =>
   Math.min(99, Math.floor((100 * done) / Math.max(1, total)));
 
-/** Tidies up. If it fails, only a file in the cache is left. */
-function quietly(tidyUp: () => void) {
+/** For what comes after the important part, such as tidying up a file. */
+function quietly(action: () => void) {
   try {
-    tidyUp();
+    action();
   } catch {
     // Nothing that the person can do about it.
   }
@@ -126,7 +152,8 @@ export function createBackupJob({
   const watchers = new Set<() => void>();
   let state: BackupState = { step: 'closed' };
   let running = new AbortController();
-  let last = Promise.resolve();
+  let last: Promise<unknown> = Promise.resolve();
+  let loaded: typeof BackupTools | undefined;
   let finished: FinishedBackup | undefined;
   let opened: OpenedFile | undefined;
 
@@ -135,13 +162,29 @@ export function createBackupJob({
     [...watchers].forEach((watcher) => watcher());
   }
 
+  async function load() {
+    loaded ??= await loadTools();
+    return loaded;
+  }
+
+  /** Undefined if they can't be loaded. It stops waiting as soon as it is cancelled. */
+  const waitForTools = (signal: AbortSignal) =>
+    withTimeLimit(LOAD_LIMIT_MS, () => Promise.race([load(), whenAborted(signal)])).catch(
+      () => undefined,
+    );
+
   /**
-   * Runs `work`, which ends with the next step. If it was cancelled, that is ignored,
-   * but whatever comes next still waits for it: both may use the same file.
+   * Runs `work`, which ends with the next step. If it was cancelled, that is ignored.
+   * `work` waits for `previous` before it touches a file, as what was cancelled may still
+   * be using it, but not to load the code, which may never end.
    */
   function run(
     step: 'making' | 'reading' | 'restoring',
-    work: (signal: AbortSignal, showProgress: (percent: number) => void) => Promise<BackupState>,
+    work: (
+      signal: AbortSignal,
+      showProgress: (percent: number) => void,
+      previous: Promise<unknown>,
+    ) => Promise<BackupState>,
     ifItThrows: BackupState,
   ): Promise<void> {
     const { signal } = (running = new AbortController());
@@ -154,15 +197,15 @@ export function createBackupJob({
         setState({ step, percent });
       }
     };
-    last = (async () => {
-      await previous;
-      // Also if it was cancelled meanwhile: it may have a file to close.
-      const next = await work(signal, showProgress).catch(() => ifItThrows);
+    const ending = (async () => {
+      const next = await work(signal, showProgress, previous).catch(() => ifItThrows);
       if (!signal.aborted) {
         setState(next);
       }
     })();
-    return last;
+    // Both, as one that was cancelled may end before the one that it was waiting for.
+    last = Promise.all([previous, ending]);
+    return ending;
   }
 
   async function share() {
@@ -170,14 +213,14 @@ export function createBackupJob({
     if (file === undefined || state.step !== 'made' || state.sharing === 'pending') {
       return;
     }
-    const made = state;
+    const made = { ...state, asksToClose: false };
     setState({ ...made, sharing: 'pending' });
     const sharing = await file.share().then(
       () => 'shared' as const,
       () => 'failed' as const,
     );
     if (file === finished) {
-      setState({ ...made, sharing });
+      setState({ ...made, sharing, wasShared: made.wasShared || sharing === 'shared' });
     }
   }
 
@@ -187,16 +230,18 @@ export function createBackupJob({
     }
     await run(
       'making',
-      async (signal, showProgress) => {
-        const tools = await loadTools().catch(() => undefined);
+      async (signal, showProgress, previous) => {
+        const tools = await waitForTools(signal);
         if (tools === undefined) {
           return { step: 'notMade', problem: 'notLoaded' };
         }
+        await previous;
         stopIfAborted(signal);
         const time = now();
-        const total = tools.collectBackup(store, time).photos.length;
+        const { data, photos: toPack } = tools.collectBackup(store, time);
+        const total = toPack.length;
         let read = 0;
-        const fileName = es.backup.fileName(toIsoDate(new Date(time)));
+        const fileName = es.backup.fileName(toIsoDate(new Date(time)), hourOf(new Date(time)));
         const target = createTarget(fileName);
         try {
           const written = await tools.writeBackup({
@@ -215,7 +260,15 @@ export function createBackupJob({
           const file = await target.finish();
           stopIfAborted(signal);
           finished = file;
-          return { step: 'made', written, fileName, sharing: 'notYet' };
+          return {
+            step: 'made',
+            written,
+            fileName,
+            sharing: 'notYet',
+            wasShared: false,
+            asksToClose: false,
+            linkedPhotos: data.recipes.filter(({ photoUrl }) => photoUrl !== undefined).length,
+          };
         } catch (error) {
           quietly(target.cancel);
           throw error;
@@ -231,13 +284,14 @@ export function createBackupJob({
   const read = (device: BackupDevice, file: PickedFile) =>
     run(
       'reading',
-      async (signal, showProgress) => {
+      async (signal, showProgress, previous) => {
         let isKept = false;
         try {
-          const tools = await loadTools().catch(() => undefined);
+          const tools = await waitForTools(signal);
           if (tools === undefined) {
             return { step: 'choosing', problem: 'notLoaded' };
           }
+          await previous;
           let bytesRead = 0;
           const reading = await tools.readBackup({
             size: file.size,
@@ -286,7 +340,8 @@ export function createBackupJob({
     const { tools, device, file, backup } = opened;
     await run(
       'restoring',
-      async (_signal, showProgress) => {
+      async (_signal, showProgress, previous) => {
+        await previous;
         let done = 0;
         const result = await tools.applyRestore({
           ...device,
@@ -306,7 +361,11 @@ export function createBackupJob({
         }
         opened = undefined;
         quietly(file.close);
-        const { counts } = tools.summarizeRestore(device.store, result.plan, backup.data, now());
+        let { counts } = summary;
+        quietly(() => {
+          // The recipes are in the app by now, so nothing here may look like a failure.
+          ({ counts } = tools.summarizeRestore(device.store, result.plan, backup.data, now()));
+        });
         const lostPhotos = result.problems.filter(({ kind }) => kind === 'photo').length;
         return {
           step: 'restored',
@@ -323,8 +382,23 @@ export function createBackupJob({
     );
   }
 
+  function closeAnyway() {
+    if (state.step === 'closed' || state.step === 'restoring') {
+      return;
+    }
+    running.abort();
+    finished = undefined;
+    const file = opened?.file;
+    opened = undefined;
+    if (file !== undefined) {
+      quietly(file.close);
+    }
+    setState({ step: 'closed' });
+  }
+
   return {
     getState: () => state,
+    prepare: () => void load().catch(() => undefined), // It is tried again when it is needed.
     watch(watcher) {
       watchers.add(watcher);
       return () => watchers.delete(watcher);
@@ -357,17 +431,12 @@ export function createBackupJob({
     },
     restore,
     close() {
-      if (state.step === 'closed' || state.step === 'restoring') {
-        return;
+      if (state.step === 'made' && !state.wasShared) {
+        setState({ ...state, asksToClose: !state.asksToClose });
+      } else {
+        closeAnyway();
       }
-      running.abort();
-      finished = undefined;
-      const file = opened?.file;
-      opened = undefined;
-      if (file !== undefined) {
-        quietly(file.close);
-      }
-      setState({ step: 'closed' });
     },
+    closeAnyway,
   };
 }

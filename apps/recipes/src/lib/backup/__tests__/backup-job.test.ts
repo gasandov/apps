@@ -179,7 +179,165 @@ describe('making a backup', () => {
   });
 });
 
+describe('a backup that was not saved yet', () => {
+  it('asks before it is lost, on closing, until it was shared once', async () => {
+    const device = await deviceWith('Mole');
+    const { job, share } = setUp(device, { isWeb: false });
+    await job.make(device.store);
+    job.close();
+    expect(inStep(job, 'made').asksToClose).toBe(true);
+    job.close(); // Back to it.
+    expect(inStep(job, 'made').asksToClose).toBe(false);
+    share.mockRejectedValueOnce(new Error('No sheet'));
+    await job.share();
+    job.close();
+    expect(inStep(job, 'made').asksToClose).toBe(true);
+    await job.share();
+    expect(inStep(job, 'made')).toMatchObject({ asksToClose: false, wasShared: true });
+    share.mockRejectedValueOnce(new Error('No sheet'));
+    await job.share();
+    job.close();
+    inStep(job, 'closed');
+
+    await job.make(device.store);
+    job.closeAnyway();
+    inStep(job, 'closed');
+  });
+
+  it('stays closed when the sheet answers later', async () => {
+    const device = await deviceWith('Mole');
+    const { job, share } = setUp(device, { isWeb: false });
+    await job.make(device.store);
+    const sheet = gate();
+    share.mockImplementationOnce(async () => void (await sheet.opened));
+    const sharing = job.share();
+    job.closeAnyway();
+    sheet.open();
+    await sharing;
+    inStep(job, 'closed');
+  });
+
+  it('is thrown away when it was cancelled while it was being finished', async () => {
+    const device = await deviceWith('Mole');
+    const finishing = gate();
+    const share = jest.fn(async () => undefined);
+    const cancel = jest.fn();
+    const finish = jest.fn(async () => {
+      await finishing.opened;
+      return { share };
+    });
+    const createTarget = () => ({ write: async () => undefined, finish, cancel });
+    const { job } = setUp(device, { createTarget });
+    const making = job.make(device.store);
+    while (finish.mock.calls.length === 0) await Promise.resolve();
+    job.close();
+    finishing.open();
+    await making;
+    inStep(job, 'closed');
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(share).not.toHaveBeenCalled();
+  });
+
+  it('has the hour in its name, and counts the photos that are links', async () => {
+    const device = await deviceWith('Mole');
+    const photoUri = 'https://example.com/a.jpg';
+    addRecipe(device.store, pastaInput({ photoUri }), deps);
+    const time = new Date(2026, 11, 27, 9, 5).getTime();
+    const { job } = setUp(device, { now: () => time });
+    await job.make(device.store);
+    expect(inStep(job, 'made')).toMatchObject({
+      fileName: 'recetas-2026-12-27-0905.zip',
+      written: { photos: 1 },
+      linkedPhotos: 1,
+    });
+  });
+});
+
+describe('code that does not load', () => {
+  const never = () => new Promise<typeof tools>(() => undefined);
+
+  it('does not hold the job when it is cancelled', async () => {
+    const device = await deviceWith('Mole');
+    const { file, pickFile } = picked(await backupOf(device.store));
+    const loadTools = jest.fn(async () => tools);
+    loadTools.mockImplementationOnce(never).mockImplementationOnce(never);
+    const { job } = setUp(device, { loadTools, pickFile });
+    const making = job.make(device.store);
+    job.close();
+    await making;
+    job.startRestore();
+    const reading = job.pick(device);
+    while (job.getState().step !== 'reading') await Promise.resolve();
+    job.close();
+    await reading;
+    expect(file.close).toHaveBeenCalledTimes(1);
+    await job.make(device.store);
+    inStep(job, 'made');
+  });
+
+  it('counts as a failure after a while', async () => {
+    const device = await deviceWith('Mole');
+    jest.useFakeTimers();
+    const { job } = setUp(device, { loadTools: never });
+    const making = job.make(device.store);
+    await jest.advanceTimersByTimeAsync(30_000);
+    await making;
+    jest.useRealTimers();
+    expect(inStep(job, 'notMade').problem).toBe('notLoaded');
+  });
+
+  it('is not needed again once it was prepared', async () => {
+    const device = await deviceWith('Mole');
+    const loadTools = jest.fn(async () => tools);
+    const { job } = setUp(device, { loadTools });
+    job.prepare();
+    await Promise.resolve();
+    loadTools.mockRejectedValue(new Error('Offline'));
+    await job.make(device.store);
+    inStep(job, 'made');
+  });
+
+  it('still waits for the files of the last one, however many were cancelled since', async () => {
+    const device = await deviceWith('Mole');
+    const reading = gate();
+    const readPhoto = jest.fn(async (uri: string) => {
+      await reading.opened;
+      return device.photos.get(uri);
+    });
+    const { job, made } = setUp(device, { photos: { ...device, readPhoto } });
+    const first = job.make(device.store);
+    while (readPhoto.mock.calls.length === 0) await Promise.resolve();
+    job.close();
+    const second = job.make(device.store);
+    job.close();
+    const third = job.make(device.store);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(made).toHaveLength(1);
+    reading.open();
+    await Promise.all([first, second, third]);
+    inStep(job, 'made');
+  });
+});
+
 describe('restoring a backup', () => {
+  it('ends as restored although counting what it did fails', async () => {
+    const old = await deviceWith('Mole');
+    const device = await openDevice();
+    const summarizeRestore = jest.fn(tools.summarizeRestore);
+    const { job } = setUp(device, {
+      ...picked(await backupOf(old.store, old.readPhoto)),
+      loadTools: async () => ({ ...tools, summarizeRestore }),
+    });
+    job.startRestore();
+    await job.pick(device);
+    summarizeRestore.mockImplementation(() => {
+      throw new Error('A bug');
+    });
+    await job.restore();
+    expect(inStep(job, 'restored')).toMatchObject({ isSaved: true, counts: { new: 1 } });
+    expect(titlesOn(device)).toEqual(['Mole']);
+  });
+
   it('writes nothing until the person accepts, then says what it did', async () => {
     const old = await deviceWith('Mole', 'Pozole');
     const { file, pickFile } = picked(await backupOf(old.store, old.readPhoto));

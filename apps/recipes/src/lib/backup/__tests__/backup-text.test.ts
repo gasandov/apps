@@ -1,4 +1,13 @@
-import { contentsText, countLines, dayOfBackup, problemLines } from '../backup-text';
+import { es } from '@/i18n/es';
+
+import {
+  contentsText,
+  countLines,
+  dayOfBackup,
+  photoLines,
+  problemLines,
+  reachesOtherDevices,
+} from '../backup-text';
 
 const NONE = {
   new: 0,
@@ -12,6 +21,15 @@ const NONE = {
   weeks: 0,
   favorites: 0,
 };
+const MADE = {
+  step: 'made',
+  written: { recipes: 3, photos: 0, problems: [] },
+  fileName: '',
+  sharing: 'shared',
+  wasShared: true,
+  asksToClose: false,
+  linkedPhotos: 0,
+} as const;
 const photo = (name: string) => ({ kind: 'photo', name }) as const;
 
 it('has a line only for what there is, first what changes', () => {
@@ -39,9 +57,25 @@ it('names a few of the recipes with a problem', () => {
 
 it('does not count as saved a recipe that can not be restored', () => {
   const written = { recipes: 3, photos: 1, problems: [{ kind: 'recipe', name: 'Mole' } as const] };
-  expect(contentsText({ step: 'made', written, fileName: '', sharing: 'shared' })).toBe(
-    'Tiene 2 recetas y 1 foto.',
-  );
+  expect(contentsText({ ...MADE, written })).toBe('Tiene 2 recetas y 1 foto.');
+});
+
+it('says which photos are not in a copy', () => {
+  const { onlyPhotosHere, otherDevices } = es.backup.made;
+  const withPhotos = { ...MADE, written: { ...MADE.written, photos: 2 } };
+  expect(photoLines(MADE, false)).toEqual([onlyPhotosHere]);
+  expect(photoLines(withPhotos, false)).toEqual([]);
+  expect(photoLines(withPhotos, true)).toEqual([otherDevices]);
+  expect(photoLines({ ...withPhotos, linkedPhotos: 1 }, false)).toEqual([
+    'Además, 1 foto es un enlace a un sitio web: no está en el archivo y depende de ese sitio.',
+  ]);
+});
+
+it('knows that photos alone reach no other device', () => {
+  expect(reachesOtherDevices({ ...NONE, photos: 3, same: 3, newerHere: 1 })).toBe(false);
+  for (const key of ['new', 'update', 'repaired', 'comesBack', 'weeks', 'favorites'] as const) {
+    expect(reachesOtherDevices({ ...NONE, [key]: 1 })).toBe(true);
+  }
 });
 
 it('says the day of the backup', () => {

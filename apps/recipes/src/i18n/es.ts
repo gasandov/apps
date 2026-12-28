@@ -11,8 +11,8 @@ export const es = {
   },
   loading: 'Cargando…',
   backup: {
-    /** Name of the backup file. `date` is "2026-12-27". */
-    fileName: (date: string) => `recetas-${date}.zip`,
+    /** Name of the backup file. `date` is "2026-12-27" and `hour` is "1432". */
+    fileName: (date: string, hour: string) => `recetas-${date}-${hour}.zip`,
     /** In the storage card. */
     intro:
       'Guarda una copia en un archivo para recuperar tus recetas, fotos y menús si pierdes este dispositivo o cambias a otro.',
@@ -21,6 +21,8 @@ export const es = {
     restore: 'Restaurar una copia',
     unreadableStorage:
       'Ahora no puedes guardar ni restaurar una copia, porque no pudimos leer tus datos guardados. Cierra la app y vuelve a abrirla.',
+    /** Under `unreadableStorage`. Never suggest clearing the app's data: it may still be read. */
+    restoreElsewhere: 'Si ya tienes una copia, puedes restaurarla en otro dispositivo o navegador.',
     refusedStorage:
       'Para restaurar una copia, este navegador debe permitir que la app guarde datos. Revisa si bloquea el almacenamiento o si estás en modo privado.',
     /** Only what is in the app now, which will be lost on closing it. */
@@ -33,6 +35,21 @@ export const es = {
     making: 'Haciendo la copia…',
     made: {
       title: 'Tu copia está lista',
+      /** Until it has been shared or downloaded. */
+      notSavedTitle: 'Falta guardar tu copia',
+      onlyPhotosHere: 'Solo incluye las fotos que están en este dispositivo.',
+      otherDevices:
+        'Solo incluye las fotos que están en este dispositivo. Para guardar las de tus otros dispositivos, haz una copia en cada uno.',
+      linkedPhotos: (count: number) =>
+        count === 1
+          ? 'Además, 1 foto es un enlace a un sitio web: no está en el archivo y depende de ese sitio.'
+          : `Además, ${count} fotos son enlaces a sitios web: no están en el archivo y dependen de esos sitios.`,
+      leaving: {
+        title: '¿Cerrar sin guardar la copia?',
+        message: 'Si cierras ahora, la copia se perderá y tendrás que hacer otra.',
+        confirm: 'Cerrar sin guardar',
+        back: 'Volver',
+      },
       contents: (recipes: number, photos: number) =>
         `Tiene ${recipes === 1 ? '1 receta' : `${recipes} recetas`} y ${photos === 0 ? 'ninguna foto' : photos === 1 ? '1 foto' : `${photos} fotos`}.`,
       browser: {
@@ -63,6 +80,13 @@ export const es = {
     /** Its code is a file of its own, which on web needs a connection. */
     notLoaded:
       'No pudimos cargar lo necesario. Revisa tu conexión e inténtalo de nuevo. Si sigue igual, recarga la app.',
+    /** The same when changes aren't being saved. Reloading would lose them, so never suggest it. */
+    notLoadedUnsaved: {
+      refused:
+        'No pudimos cargar lo necesario. No cierres ni recargues la app: perderías tus recetas. Revisa tu conexión e inténtalo de nuevo. Si sigue igual, toma capturas de pantalla de tus recetas.',
+      saveFailed:
+        'No pudimos cargar lo necesario. No cierres ni recargues la app: perderías tus últimos cambios. Revisa tu conexión e inténtalo de nuevo. También puedes liberar espacio, cerrar esta ventana y tocar «Reintentar» en el aviso de abajo.',
+    },
     choosing: {
       title: 'Restaurar una copia',
       message:
@@ -84,6 +108,9 @@ export const es = {
       notOpened:
         'No pudimos abrirlo. Si está en la nube, descárgalo primero. Si falta espacio, libera un poco e inténtalo de nuevo.',
     },
+    /** `newerVersion` when changes aren't being saved: updating the app would lose them. */
+    newerVersionUnsaved:
+      'Esta copia se hizo con una versión más nueva de la app. Antes de actualizarla, libera espacio, cierra esta ventana y toca «Reintentar» en el aviso de abajo. Si no, perderías tus últimos cambios.',
     reading: 'Revisando la copia…',
     summary: {
       title: '¿Restaurar esta copia?',

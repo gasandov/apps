@@ -56,6 +56,27 @@ export function contentsText({
   return es.backup.made.contents(recipes - damaged, photos);
 }
 
+/**
+ * Which photos aren't in a backup that was made. Recipes that came from another device
+ * have no photo here, and nothing tells which of them have one there.
+ */
+export function photoLines(
+  { written: { photos }, linkedPhotos }: Extract<BackupState, { step: 'made' }>,
+  hasOtherDevices: boolean,
+): string[] {
+  const { made } = es.backup;
+  return [
+    ...(hasOtherDevices ? [made.otherDevices] : photos === 0 ? [made.onlyPhotosHere] : []),
+    ...(linkedPhotos > 0 ? [made.linkedPhotos(linkedPhotos)] : []),
+  ];
+}
+
+/** Whether a restore changes something that syncs. Photos don't. */
+export function reachesOtherDevices(counts: RestoreCounts): boolean {
+  const { new: added, update, repaired, comesBack, weeks, favorites } = counts;
+  return added + update + repaired + comesBack + weeks + favorites > 0;
+}
+
 /** The day a backup was made: "27 de diciembre de 2026". */
 export function dayOfBackup(createdAt: number): string {
   const date = new Date(createdAt);
