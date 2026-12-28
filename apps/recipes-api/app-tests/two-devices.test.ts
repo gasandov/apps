@@ -1,5 +1,8 @@
 import { SYNC_PING } from '@apps/shared';
 import { expect, it } from 'vitest';
+import { timeOf } from '@/store/change-times';
+import type { AppStore } from '@/store/create-store';
+import { applyStamped, type Stamp } from '@/store/mergeable-stamps';
 import { deleteRecipe, listRecipeIds, updateRecipe } from '@/store/recipes';
 import { addSampleRecipes, SAMPLE_ID_PREFIX } from '@/store/sample-recipes';
 import { until } from './device';
@@ -127,4 +130,26 @@ it('asks for another ticket when its own was already used', async () => {
   );
   await untilEqual(one);
   expect(one.tickets).toBe(3);
+});
+
+it('rests after both wrote different things with the same date, as two restores can', async () => {
+  const write = (store: AppStore, title: string) => {
+    const time = timeOf(1, title);
+    const cell = <Value>(value: Value): Stamp<Value> => [value, time];
+    const recipes = { old: { createdAt: cell(1), title: cell(title), updatedAt: cell(1) } };
+    applyStamped(store, { recipes });
+  };
+  const one = await addDevice();
+  const two = await addDevice({ code: one.code });
+  await untilEqual(one, two);
+  write(one.store, 'Una');
+  write(two.store, 'Otra');
+  await untilEqual(one, two);
+  // With a tie this never ends: the room's hash is never its own, so it asks again and again.
+  two.close();
+  await two.open();
+  await untilEqual(one, two);
+  updateRecipe(two.store, 'old', recipe({ title: 'Editada' }));
+  await until(() => expect(one.store.getCell('recipes', 'old', 'title')).toBe('Editada'));
+  await untilEqual(one, two);
 });
