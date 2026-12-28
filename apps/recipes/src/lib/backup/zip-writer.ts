@@ -1,8 +1,8 @@
 import { Deflate, strToU8 } from 'fflate';
 
-import { createBreather } from './breather';
-import { crc32 } from './crc32';
 import {
+  crc32,
+  createBreather,
   DEFLATED,
   DIRECTORY_END,
   DIRECTORY_ENTRY,

@@ -1,9 +1,9 @@
 import { Inflate, strFromU8 } from 'fflate';
 
-import { createBreather } from './breather';
-import { crc32 } from './crc32';
 import { BACKUP_LIMITS } from './limits';
 import {
+  crc32,
+  createBreather,
   DEFLATED,
   DIRECTORY_END,
   DIRECTORY_ENTRY,

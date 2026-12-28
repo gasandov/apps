@@ -1,6 +1,6 @@
 import { unzipSync, zipSync } from 'fflate';
 
-import { crc32 } from '../crc32';
+import { crc32 } from '../zip-format';
 import { openZip, readEntry, type ZipEntry } from '../zip-reader';
 import { sourceOf, zipOf } from './backup-helpers';
 
