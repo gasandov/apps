@@ -185,7 +185,9 @@ const lastDeletionTimes = new WeakMap<StampedStore, DeletionTimes>();
 /**
  * When each deleted recipe was deleted, which is also the time of all that its deletion took
  * with it: `checkDeletions` and `deleteMarkedRecipes` write it in every cell that isn't newer.
- * Without samples, as they may come back. Read again only if some recipe changed.
+ * Without samples, as they may come back, nor their copies from a backup (`restored-1-sample-…`),
+ * whose times may be those of a line taken away from the sample itself. Read again only if some
+ * recipe changed.
  */
 export function recipeDeletionTimes(store: StampedStore): ReadonlySet<string> {
   const hash = store.getMergeableTableHashes().recipes;
@@ -195,7 +197,7 @@ export function recipeDeletionTimes(store: StampedStore): ReadonlySet<string> {
   }
   const deleted = mapIds(store.getMergeableRowHashes({ recipes: -1 }), (hashes, tableId) =>
     mapIds(hashes, (rowHash, id) =>
-      hasMarker(store, tableId, id) || id.startsWith(SAMPLE_ID_PREFIX) ? undefined : rowHash,
+      hasMarker(store, tableId, id) || id.includes(SAMPLE_ID_PREFIX) ? undefined : rowHash,
     ),
   );
   const times = new Set<string>();

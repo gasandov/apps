@@ -186,6 +186,15 @@ describe('deletions', () => {
     expect(inSpace('menuItems')).toEqual(['dish']);
   });
 
+  it('does not go by a copy of a sample that a backup brought', () => {
+    const { store } = newDevice();
+    const id = `restored-1-${SAMPLE_IDS[0]}`;
+    addNamed(store, id); // Its title is also its id.
+    deleteForGood(store, id);
+    expect(getRecipe(store, id)).toBeUndefined();
+    expect(recipeDeletionTimes(store).size).toBe(0);
+  });
+
   it('leaves nothing pending: copying again does nothing, in parts or not', () => {
     const { store } = withDeletions();
     const relay = createRelay(CREATED);
