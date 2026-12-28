@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useIsFocused } from 'expo-router';
 import { type RefObject, useCallback, useState, useSyncExternalStore } from 'react';
 import { AppState, type HostInstance, Platform } from 'react-native';
 
@@ -152,6 +152,13 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const [dialog, setDialog] = useState<OpenDialog>();
   /** It opens once the one before is off the screen: iOS doesn't show two at once. */
   const [nextDialog, setNextDialog] = useState<OpenDialog>();
+  /** The last dialog is still fading out. */
+  const [isClosing, setIsClosing] = useState(false);
+  /**
+   * For the dialogs that an answer may open. Not over another screen, which may have a dialog too,
+   * nor while one closes: iOS wouldn't show it. It opens as soon as neither is true.
+   */
+  const mayOpenAlone = useIsFocused() && !isClosing;
   /** Another number is another dialog, with only the code of the link that opened it, if any. */
   const [joining, setJoining] = useState<Readonly<{ number: number; linkedCode?: string }>>({
     number: 0,
@@ -206,6 +213,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const { status } = membership;
   /** The dialog gives the focus back to the button that opened it, unless that one is gone. */
   function onDialogClosed() {
+    setIsClosing(false);
     if (nextDialog !== undefined) {
       setNextDialog(undefined);
       open(nextDialog);
@@ -216,6 +224,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
 
   function open(next: OpenDialog, linkedCode?: string) {
     setOpenedFrom(buttons);
+    setIsClosing(false); // A press always opens it.
     setHasLeft(false);
     setUnusedLink(undefined);
     if (next === 'join') {
@@ -243,7 +252,10 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     // Also if it was closed meanwhile: the person must know which code works.
     setDialog('replace');
   }
-  const close = () => setDialog(undefined);
+  function close() {
+    setDialog(undefined);
+    setIsClosing(true);
+  }
 
   if (link !== seenLink) {
     setSeenLink(link);
@@ -338,7 +350,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         </>
       ) : null}
       <CreateSpaceDialog
-        visible={dialog === 'create'}
+        visible={dialog === 'create' && mayOpenAlone}
         request={creation.request}
         onCreate={() => void creation.start(appMembership.createSpace, () => setDialog('create'))}
         onClose={close}
@@ -352,7 +364,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         onClosed={onDialogClosed}
       />
       <ReplaceCodeDialog
-        visible={dialog === 'replace'}
+        visible={dialog === 'replace' && mayOpenAlone}
         request={replacement.request}
         goodCode={goodCode}
         codeMayBeOld={codeMayBeOld}

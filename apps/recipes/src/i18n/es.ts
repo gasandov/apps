@@ -608,7 +608,7 @@ export const es = {
         'Se juntarán las recetas, los menús y la lista del súper de este dispositivo con los de tus otros dispositivos. Después, lo que cambies o elimines en uno cambiará en todos.',
       // «Es posible»: a sample recipe deleted here comes back instead (decision 0024).
       deletedBefore:
-        'Si antes eliminaste aquí recetas de esos dispositivos, es posible que también se eliminen en ellos.',
+        'Si una receta estaba también en esos dispositivos y la eliminaste en ellos, se eliminará aquí. Si la eliminaste aquí, es posible que se elimine en ellos. Las que creaste aquí y no has sincronizado se conservarán.',
       onlyYours:
         'Usa solo un código tuyo o de alguien de confianza: quien lo tenga podrá ver y cambiar tus recetas.',
       /** When a link filled in the code: someone else may have sent it. */

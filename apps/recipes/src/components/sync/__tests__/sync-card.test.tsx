@@ -44,6 +44,8 @@ const mockScreen: {
   buttons: Map<string, MockButton>;
   field?: { value: string; error?: string; onChangeText: (text: string) => void };
   close?: () => void;
+  /** Outside the dialog. */
+  tapOutside?: () => void;
   /** The text in the QR. */
   qr?: string;
   /** What a dialog that is closing still shows. */
@@ -54,7 +56,11 @@ const mockScreen: {
 const mockStorage = { status: 'ok' };
 const mockFocusOn = jest.fn();
 /** Another screen, or the app in the background. */
-const mockAway: { blur?: () => void; appState?: (state: string) => void } = {};
+const mockAway: {
+  isFocused: boolean;
+  blur?: () => void;
+  appState?: (state: string) => void;
+} = { isFocused: true };
 
 jest.mock('@/lib/sync/app-membership', () => {
   const { createMembershipStore, MEMBERSHIP_KEY } =
@@ -102,7 +108,7 @@ jest.mock('react-native', () => ({
   AccessibilityInfo: {},
 }));
 jest.mock('expo-router', () => ({
-  useIsFocused: () => true,
+  useIsFocused: () => mockAway.isFocused,
   useFocusEffect: (effect: () => () => void) =>
     jest.requireActual<typeof React>('react').useEffect(() => {
       mockAway.blur = effect();
@@ -141,6 +147,7 @@ jest.mock('@/components/app-dialog', () => ({
     children,
     footer,
     onRequestClose,
+    onBackdropPress,
     onClosed,
   }: Readonly<{
     visible: boolean;
@@ -148,6 +155,7 @@ jest.mock('@/components/app-dialog', () => ({
     children: ReactNode;
     footer: ReactNode;
     onRequestClose: () => void;
+    onBackdropPress?: () => void;
     onClosed: () => void;
   }>) {
     mockScreen.closed = onClosed;
@@ -157,6 +165,7 @@ jest.mock('@/components/app-dialog', () => ({
     }
     mockScreen.texts.push(title);
     mockScreen.close = onRequestClose;
+    mockScreen.tapOutside = onBackdropPress;
     return [children, footer];
   },
 }));
@@ -183,6 +192,7 @@ async function draw() {
   mockScreen.field = undefined;
   mockScreen.qr = undefined;
   mockScreen.close = undefined;
+  mockScreen.tapOutside = undefined;
   mockScreen.closing = [];
   await act(async () =>
     root.render(<SyncCard key="card" heading={{ current: null }} link={link} />),
@@ -194,6 +204,14 @@ async function press(label: string) {
     throw new Error(`No button «${label}» in: ${[...mockScreen.buttons.keys()].join(', ')}`);
   }
   await act(async () => button.onPress?.());
+  await draw();
+}
+async function endFade() {
+  await act(async () => mockScreen.closed?.());
+  await draw();
+}
+async function closeDialog() {
+  await act(async () => mockScreen.close?.());
   await draw();
 }
 const noteQr = (text: string) => void (mockScreen.qr = text);
@@ -259,6 +277,7 @@ beforeEach(() => {
   mockSync.state = SYNCED;
   mockSync.retry.mockReset();
   mockStorage.status = 'ok';
+  mockAway.isFocused = true;
   mockFocusOn.mockReset();
   root = createTestRoot();
 });
@@ -318,11 +337,15 @@ describe('creating a code', () => {
     await press(strings.create);
     const answer = later<Entry>(mockClient.createSpace);
     await press(createDialog.confirm);
-    await act(async () => mockScreen.close?.());
-    await draw();
+    await closeDialog();
     expect(mockScreen.close).toBeUndefined();
+    await endFade();
+    mockAway.isFocused = false;
     mockDevice.canWrite = false;
     await answer(ENTRY);
+    expect(mockScreen.close).toBeUndefined(); // Not over another screen.
+    mockAway.isFocused = true;
+    await draw();
     expect(mockScreen.texts).toEqual(expect.arrayContaining([SHOWN, createDialog.notSaved]));
     await press(strings.done);
     expect(mockScreen.texts).toContain(strings.intro); // It isn't in the space.
@@ -463,14 +486,6 @@ describe('a new code', () => {
     await press(strings.replaceCode);
     await press(replaceDialog.confirm);
   }
-  const closeDialog = async () => {
-    await act(async () => mockScreen.close?.());
-    await draw();
-  };
-  const endFade = async () => {
-    await act(async () => mockScreen.closed?.());
-    await draw();
-  };
   const includes = (part: string) => mockScreen.texts.some((text) => text.includes(part));
 
   it('says what it does first, and then shows the new code and its QR', async () => {
@@ -559,6 +574,7 @@ describe('a new code', () => {
     const answer = later(mockClient.replaceCode);
     await ask();
     await closeDialog();
+    await endFade();
     expect(mockScreen.texts).toContain(replaceDialog.pending);
     mockDevice.canWrite = false;
     await answer({ code: NEW_CODE });
@@ -578,9 +594,55 @@ describe('a new code', () => {
     expect(mockScreen.buttons.has(replaceDialog.pending)).toBe(true);
     expect(mockScreen.buttons.has(disconnectDialog.confirm)).toBe(false);
     await closeDialog();
+    await endFade();
     await answer({ error: 'offline' });
     expect(mockScreen.texts).toContain(`${errors.offline} ${replaceDialog.inDoubt}`);
     expect(mockClient.replaceCode).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['another screen is in view', 'the dialog is still closing'])(
+    'waits to be shown while %s',
+    async (reason) => {
+      await start({ isMember: true });
+      const answer = later(mockClient.replaceCode);
+      await ask();
+      await closeDialog();
+      if (reason === 'another screen is in view') {
+        await endFade();
+        mockAway.isFocused = false;
+      }
+      await answer({ code: NEW_CODE });
+      expect(mockScreen.close).toBeUndefined();
+      mockAway.isFocused = true;
+      await endFade();
+      expect(mockScreen.texts).toEqual(
+        expect.arrayContaining([replaceDialog.doneTitle, NEW_SHOWN]),
+      );
+    },
+  );
+
+  it('takes no second press, and does not go with a tap outside once it came', async () => {
+    await start({ isMember: true });
+    const answer = later(mockClient.replaceCode);
+    await ask();
+    expect(mockScreen.buttons.get(replaceDialog.pending)?.onPress).toBeUndefined();
+    expect(mockScreen.tapOutside).toBeDefined();
+    await answer({ code: NEW_CODE });
+    expect(mockScreen.tapOutside).toBeUndefined();
+  });
+
+  it('starts again without the last answer', async () => {
+    await start({ isMember: true });
+    mockClient.replaceCode.mockResolvedValueOnce({ error: 'daily_limit' });
+    await ask();
+    await press(strings.close);
+    await press(strings.replaceCode);
+    expect(includes(errors.daily_limit)).toBe(false);
+    await press(replaceDialog.confirm);
+    await press(strings.done);
+    await press(strings.replaceCode);
+    expect(mockScreen.texts).toContain(replaceDialog.title);
+    expect(mockScreen.texts).not.toContain(NEW_SHOWN);
   });
 
   it('tells a removed device that it is out, and finds out why', async () => {
@@ -679,6 +741,7 @@ describe('a new code', () => {
     expect(mockScreen.texts).toContain(strings.codeMayBeOld);
     expect(mockScreen.buttons.has(strings.showCode)).toBe(false);
     expectNoOldCode();
+    await act(async () => void jest.advanceTimersByTime(60_000)); // That request has ended.
     await ask();
     expect(mockScreen.texts).toContain(NEW_SHOWN);
   });
@@ -751,10 +814,11 @@ it('cancels a join when its dialog is closed, and leaves if it was done', async 
   expect(mockScreen.texts).toContain(joinDialog.combine); // The dialog that was opened later.
 });
 
-it('warns that recipes deleted here may be deleted in the others', async () => {
+it('warns of what was deleted on either side', async () => {
   await start();
   await press(strings.join);
   expect(mockScreen.texts).toContain(joinDialog.deletedBefore);
+  expect(joinDialog.deletedBefore).toContain('la eliminaste en ellos, se eliminará aquí');
 });
 
 describe('a device that keeps nothing', () => {
@@ -804,8 +868,6 @@ describe('the code that is shown', () => {
 });
 
 describe('the focus', () => {
-  const endFade = () => act(async () => mockScreen.closed?.());
-
   it('goes to the card once a dialog is off the screen, if its button is gone', async () => {
     await start();
     await press(strings.join);
