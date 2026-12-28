@@ -12,7 +12,11 @@ const { createClient, address, run } = useSpaces({
   SYNC_JOIN_DEVICE_LIMIT: 2,
 });
 const { signal } = new AbortController();
-const TICKET = { ticket: expect.any(String), serverTime: expect.any(Number) };
+const TICKET = {
+  ticket: expect.any(String),
+  serverTime: expect.any(Number),
+  spaceCreatedAt: expect.any(Number),
+};
 /** The same, for a device that sent the code that it keeps. */
 const CHECKED = { ...TICKET, codeIsCurrent: true };
 
