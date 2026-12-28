@@ -14,6 +14,7 @@ import {
   mapIds,
 } from './mergeable-stamps';
 import { allowUploads, type Relay } from './relay';
+import { isRecentlyDeleted } from './recently-deleted';
 import { SAMPLE_ID_PREFIX } from './sample-recipes';
 import { cellSyncs } from './synced-data';
 
@@ -48,19 +49,26 @@ export function readServerHashes(
     : undefined;
 }
 
-/** The samples that are in the relay and were deleted on this device, by id. */
+/**
+ * The samples that are in the relay and were deleted on this device, by id: for good, or
+ * recently (`recently-deleted.ts`) if the others still show them.
+ */
 function samplesDeletedHere(store: AppStore, relay: Relay): ReadonlySet<string> {
   // The rule, not what shows: an edit from the relay may already be on top of the deletion.
   const { deletedRecipes } = checkDeletions(store).checked;
+  const recentlyDeleted = store
+    .getRowIds('recipes')
+    .filter((id) => isRecentlyDeleted(store, id) && !relay.getCell('recipes', id, 'deletedAt'));
   return new Set(
-    [...deletedRecipes.keys()].filter(
+    [...deletedRecipes.keys(), ...recentlyDeleted].filter(
       (id) => id.startsWith(SAMPLE_ID_PREFIX) && hasMarker(relay, 'recipes', id),
     ),
   );
 }
 
 /**
- * The relay's version of those recipes, for every cell that is deleted here. Each
+ * The relay's version of those recipes, for every cell that is deleted here, and for the
+ * date of those recently deleted. Each
  * cell gets a new time just after its own deletion: not now, nor the last one in
  * the row, so that a change that another device made later, and hasn't sent yet,
  * still wins.
@@ -91,9 +99,10 @@ async function undoDeletions(
 
   return mapIds(allCells(store, rows), (tableRows, tableId) =>
     mapIds(tableRows, (cells, rowId) => {
-      const deleted = mapIds(cells, ([value, time]) =>
-        value === undefined && time ? time : undefined,
-      );
+      const deleted = mapIds(cells, ([value, time], cellId) => {
+        const isDate = tableId === 'recipes' && cellId === 'deletedAt' && Boolean(value);
+        return (value === undefined || isDate) && time ? time : undefined;
+      });
       return mapIds(deleted, (deletedAt, cellId): Cells[string] | undefined => {
         const [value, time = ''] = theirs[tableId]?.[rowId]?.[cellId] ?? [];
         if (value !== undefined) {

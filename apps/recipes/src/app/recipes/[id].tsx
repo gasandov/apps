@@ -23,7 +23,7 @@ import { recipeTimeLabel } from '@/lib/recipe-details';
 import { scaleIngredients } from '@/lib/scaling';
 import { parseServingsParam } from '@/lib/servings';
 import { isWebUrl } from '@/lib/web-url';
-import { useTable } from '@/store/hooks';
+import { useRecipes, useTable } from '@/store/hooks';
 import { deleteRecipe, recipeFromTables, type Recipe } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
@@ -32,7 +32,7 @@ export default function RecipeDetailScreen() {
   const params = useLocalSearchParams<{ id: string; servings?: string }>();
   const id = typeof params.id === 'string' ? params.id : '';
   // Reactive reads: the screen re-renders when these tables change.
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const recipeIngredients = useTable('recipeIngredients');
   const recipeSteps = useTable('recipeSteps');
   const recipe = useMemo(

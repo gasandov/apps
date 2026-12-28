@@ -4,6 +4,7 @@ import { MAX_SERVINGS, MIN_SERVINGS } from '@/lib/servings';
 
 import type { AppStore } from './create-store';
 import { addDish, menuIdForWeek } from './menus';
+import { hasRecipe, liveRecipes } from './recently-deleted';
 import { defaultDeps, type Deps } from './recipes';
 
 export type ApplyMode = 'replace' | 'fill';
@@ -20,7 +21,7 @@ export function menuRecipesFromStore(store: AppStore): MenuRecipe[] {
     list.push({ position: line.position, name: line.ingredientName });
     names.set(line.recipeId, list);
   }
-  return Object.entries(store.getTable('recipes')).map(([id, row]) => ({
+  return Object.entries(liveRecipes(store.getTable('recipes'))).map(([id, row]) => ({
     id,
     title: row.title,
     cuisine: row.cuisine,
@@ -59,7 +60,7 @@ export function applyChefMenu(
     }
     for (const item of items) {
       const course = store.getCell('recipes', item.recipeId, 'course');
-      if (course === undefined) continue;
+      if (course === undefined || !hasRecipe(store, item.recipeId)) continue;
       addDish(
         store,
         {

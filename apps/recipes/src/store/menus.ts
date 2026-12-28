@@ -5,6 +5,7 @@ import { DAYS_IN_WEEK, isWeekStart } from '@/lib/week';
 import type { Table } from 'tinybase/with-schemas';
 
 import type { AppSchemas, AppStore } from './create-store';
+import { hasRecipe } from './recently-deleted';
 import { defaultDeps, type Deps } from './recipes';
 
 /** Where a dish sits in the week, and how it is served. */
@@ -71,7 +72,7 @@ export function addDish(store: AppStore, dish: NewDish, deps: Deps = defaultDeps
   if (!isWeekStart(dish.weekStart)) {
     throw new Error('Menu week must start on a Monday, as YYYY-MM-DD');
   }
-  if (!store.hasRow('recipes', dish.recipeId)) {
+  if (!hasRecipe(store, dish.recipeId)) {
     throw new Error('Only saved recipes can be added to a menu');
   }
   validatePlacement(dish);
@@ -172,13 +173,13 @@ export function clearWeek(store: AppStore, weekStart: string): number {
 
 type AppTables = AppSchemas[0];
 
-/** The tables a week's dishes are read from, as `useTable` returns them. */
+/** The tables a week's dishes are read from. `recipes` has only those not deleted (`liveRecipes`). */
 export type MenuTables = Readonly<{
   menuItems: Table<AppTables, 'menuItems'>;
   recipes: Table<AppTables, 'recipes'>;
 }>;
 
-/** A dish with its recipe's title and photo, or undefined if the dish or its recipe is gone. */
+/** A dish with its recipe's title and photo, or undefined if the dish or its recipe is gone or deleted. */
 export function dishFromTables(id: string, tables: MenuTables): MenuDish | undefined {
   const item = tables.menuItems[id];
   const recipe = item === undefined ? undefined : tables.recipes[item.recipeId];

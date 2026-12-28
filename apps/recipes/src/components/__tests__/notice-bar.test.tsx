@@ -33,7 +33,7 @@ jest.mock('@/store/store-provider', () => ({
   useAppStore: () => ({}),
   useDeviceStorage: () => ({}),
 }));
-jest.mock('@/store/hooks', () => ({ useRowIds: () => [], useValue: () => true }));
+jest.mock('@/store/hooks', () => ({ useRecipes: () => ({}), useValue: () => true }));
 jest.mock('@/hooks/use-space-use', () => ({ useSpaceUse: () => undefined }));
 jest.mock('@/hooks/use-keyboard-shown', () => ({ useKeyboardShown: () => false }));
 jest.mock('@/hooks/use-membership', () => ({ useMembership: () => ({ status: 'member' }) }));

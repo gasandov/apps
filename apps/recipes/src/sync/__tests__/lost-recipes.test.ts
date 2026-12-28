@@ -1,5 +1,8 @@
 import type { AppStore } from '@/store/create-store';
 import { addDish } from '@/store/menus';
+import { deleteMarkedRecipes } from '@/store/deletion-rule';
+import { applyStamped } from '@/store/mergeable-stamps';
+import { hasRecipe, moveToRecentlyDeleted, recoverRecipe } from '@/store/recently-deleted';
 import {
   addRecipe,
   deleteRecipe,
@@ -125,6 +128,75 @@ it('says nothing again if showing it fails', async () => {
   expect(error).toHaveBeenCalledTimes(1);
   expect(both.one.progress.at(-1)).toMatchObject({ isWorking: false, error: undefined });
   error.mockRestore();
+});
+
+describe('a recipe recently deleted elsewhere', () => {
+  const deleteForGood = (store: AppStore, id: string) =>
+    applyStamped(store, deleteMarkedRecipes(store, [id]));
+
+  it('is named if it was edited here, and it is here to be recovered', async () => {
+    const { one, two, id } = await apart();
+    moveToRecentlyDeleted(two.store, id);
+    await pass(1_000);
+    updateRecipe(one.store, id, pastaInput({ title: 'Mole negro' }));
+    two.connect();
+    one.connect();
+    await pass(10_000);
+    expect(hasRecipe(one.store, id)).toBe(false);
+    expect(one.lost).toEqual([{ id, title: 'Mole negro' }]);
+    expect(two.lost).toEqual([]);
+    // The end of the 30 days says nothing new.
+    deleteForGood(two.store, id);
+    await pass(10_000);
+    expect(one.store.hasRow('recipes', id)).toBe(false);
+    expect(one.lost).toHaveLength(1);
+  });
+
+  it('is not named with nothing newer here, nor if it was recovered here later', async () => {
+    const { one, two, id } = await apart();
+    updateRecipe(one.store, id, pastaInput({ title: 'Antes' }));
+    await pass(1_000);
+    moveToRecentlyDeleted(two.store, id);
+    two.connect();
+    one.connect();
+    await pass(10_000);
+    expect(hasRecipe(one.store, id)).toBe(false);
+    one.disconnect();
+    two.disconnect();
+    recoverRecipe(two.store, id);
+    moveToRecentlyDeleted(two.store, id);
+    await pass(1_000);
+    moveToRecentlyDeleted(one.store, id);
+    recoverRecipe(one.store, id);
+    two.connect();
+    one.connect();
+    await pass(10_000);
+    expect(hasRecipe(two.store, id)).toBe(true);
+    expect([...one.lost, ...two.lost]).toEqual([]);
+  });
+
+  it.each([
+    ['edited', (store: AppStore, id: string) => updateRecipe(store, id, pastaInput())],
+    ['recovered', recoverRecipe],
+  ])('is named if it was %s here before it was deleted for good', async (_name, change) => {
+    const { one, two, id } = await apart();
+    moveToRecentlyDeleted(two.store, id);
+    if (change === recoverRecipe) {
+      two.connect();
+      one.connect();
+      await pass(10_000);
+      one.disconnect();
+    }
+    await pass(1_000);
+    change(one.store, id);
+    await pass(30 * 24 * 60 * 60_000);
+    deleteForGood(two.store, id); // Later than the change, but it has the time of the mark.
+    two.connect();
+    one.connect();
+    await pass(10_000);
+    expect(one.store.hasRow('recipes', id)).toBe(false);
+    expect(one.lost).toMatchObject([{ id }]);
+  });
 });
 
 describe('a sample deleted elsewhere before this device joins', () => {

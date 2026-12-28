@@ -31,6 +31,7 @@ const SYNCED_TABLES = {
     sourceType: true,
     createdAt: true,
     updatedAt: true,
+    deletedAt: true,
   },
   recipeIngredients: true,
   recipeSteps: true,
