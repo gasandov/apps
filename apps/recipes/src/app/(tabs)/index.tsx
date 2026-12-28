@@ -33,7 +33,7 @@ import {
 } from '@/lib/recipe-filters';
 import { gridColumns } from '@/lib/recipe-grid';
 import { searchRecipes } from '@/lib/recipe-search';
-import { useRecipes, useTable } from '@/store/hooks';
+import { useDeletedRecipes, useRecipes, useTable } from '@/store/hooks';
 import { filterableRecipesFromTables } from '@/store/recipes';
 
 /** The message shown when the list is empty, by why it is empty. */
@@ -54,6 +54,7 @@ function emptyMessage(reason: EmptyReason, query: string) {
 
 export default function RecipesScreen() {
   const recipes = useRecipes();
+  const deletedCount = useDeletedRecipes().length;
   const recipeIngredients = useTable('recipeIngredients');
   const favorites = useTable('favorites');
   const openAddRecipe = useAddRecipe();
@@ -176,6 +177,19 @@ export default function RecipesScreen() {
     </VStack>
   );
 
+  // After the results, so it is also there when a search doesn't find a deleted recipe.
+  const footer =
+    deletedCount === 0 ? undefined : (
+      <View className="px-1.5 pt-4">
+        <Link href="/recipes/deleted" asChild>
+          <Button variant="link" className="min-h-12 shrink self-start px-0">
+            <Icon name="trash-can" outline size={16} colorClassName="accent-muted-foreground" />
+            <ButtonText className="shrink">{es.deletedRecipes.link(deletedCount)}</ButtonText>
+          </Button>
+        </Link>
+      </View>
+    );
+
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <FlatList
@@ -186,6 +200,7 @@ export default function RecipesScreen() {
         keyExtractor={(recipe) => recipe.id}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={header}
+        ListFooterComponent={footer}
         contentContainerClassName={`w-full self-center ${GRID_PADDING_CLASS} pb-28 ${PAGE_WIDTH_CLASS}`}
         renderItem={({ item }) => {
           const row = recipes[item.id];
