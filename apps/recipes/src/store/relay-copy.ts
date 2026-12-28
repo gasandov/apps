@@ -1,6 +1,6 @@
 import { acceptedFrom, firstTooFarAhead, timeJustAfter } from './change-times';
 import type { AppStore } from './create-store';
-import { hasMarker, recipeOfRow } from './deletion-rule';
+import { hasMarker, recipeDeletionTimes, recipeOfRow } from './deletion-rule';
 import { staysOut } from './held-back';
 import {
   allCells,
@@ -154,7 +154,7 @@ export function newerCells(
   const staysHere = (tableId: string, rowId: string, cells: Cells) =>
     spaceCreatedAt !== undefined &&
     others[tableId]?.[rowId] === undefined &&
-    staysOut(tableId, rowId, cells, spaceCreatedAt);
+    staysOut(tableId, cells, spaceCreatedAt, () => recipeDeletionTimes(from));
   /** Recipes with something held, and when the last of it can go. */
   const waitingRecipes = new Map<string, string>();
 

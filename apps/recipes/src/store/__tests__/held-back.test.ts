@@ -1,11 +1,12 @@
+import { timeOf } from '../change-times';
 import type { AppStore } from '../create-store';
-import { deleteMarkedRecipes } from '../deletion-rule';
+import { deleteMarkedRecipes, recipeDeletionTimes } from '../deletion-rule';
 import { addExtraItem, type GroceryListItem, setItemChecked } from '../grocery';
-import { TICKS_KEPT_MS } from '../held-back';
+import { staysOut, TICKS_KEPT_MS } from '../held-back';
 import { applyStamped } from '../mergeable-stamps';
 import { addDish, removeDish } from '../menus';
-import { moveToRecentlyDeleted } from '../recently-deleted';
-import { addRecipe, deleteRecipe, toggleFavorite } from '../recipes';
+import { moveToRecentlyDeleted, recoverRecipe } from '../recently-deleted';
+import { addRecipe, getRecipe, toggleFavorite, updateRecipe } from '../recipes';
 import { createRelay } from '../relay';
 import { copyToRelay } from '../relay-copy';
 import { addSampleRecipes } from '../sample-recipes';
@@ -20,15 +21,14 @@ import {
   now,
   resetClock,
   setTime,
-  sync,
   syncAll,
 } from './sync-helpers';
 
 jest.mock('@/lib/uuid', () => ({ newId: () => 'unused' }));
 
 const DAY = 24 * 60 * 60_000;
-/** A Monday. The new space is created at noon. */
-const CREATED = Date.UTC(2027, 5, 7, 12);
+/** A Monday in the past, as `sync` goes by the real clock. The new space is created at noon. */
+const CREATED = Date.UTC(2026, 5, 8, 12);
 
 beforeEach(resetClock);
 
@@ -62,59 +62,128 @@ const tick = (store: AppStore, weekStart: string, id: string) =>
 const mondayBefore = (weeks: number) =>
   new Date(CREATED - weeks * 7 * DAY).toISOString().slice(0, 10);
 
+/** What the person deletes for good, or the end of its 30 days. */
+function deleteForGood(store: AppStore, id: string) {
+  moveToRecentlyDeleted(store, id, now);
+  applyStamped(store, deleteMarkedRecipes(store, [id]));
+}
+
+const planDish = (store: AppStore, recipeId: string, id: string) =>
+  addDish(
+    store,
+    {
+      weekStart: mondayBefore(1),
+      recipeId,
+      day: 0,
+      meal: 'lunch',
+      course: 'main',
+      servings: 2,
+      days: 1,
+    },
+    { ...deps, newId: () => id },
+  );
+
+/** Ids that say whose each row is. */
+function idsFrom(name: string) {
+  let next = 0;
+  return () => (next === 0 ? (next++, name) : `${name}-${next++}`);
+}
+const addNamed = (store: AppStore, title: string) =>
+  addRecipe(store, pastaInput({ title }), { ...deps, newId: idsFrom(title) });
+
 describe('deletions', () => {
   function withDeletions(): Device {
     const device = newDevice();
     const { store } = device;
-    const [kept, before, after] = ['kept', 'before', 'after'].map((title) =>
-      addRecipe(store, pastaInput({ title }), { ...deps, newId: idsFrom(title) }),
-    );
-    toggleFavorite(store, before ?? '', deps);
-    const dish = addDish(
-      store,
-      {
-        weekStart: mondayBefore(1),
-        recipeId: kept ?? '',
-        day: 0,
-        meal: 'lunch',
-        course: 'main',
-        servings: 2,
-        days: 1,
-      },
-      deps,
-    );
-    removeDish(store, dish);
-    deleteRecipe(store, before ?? '');
+    for (const title of ['kept', 'before', 'after']) {
+      addNamed(store, title);
+      planDish(store, title, `${title}-dish`);
+      toggleFavorite(store, title, deps);
+    }
+    deleteForGood(store, 'before');
     setTime(CREATED);
-    deleteRecipe(store, after ?? '');
+    deleteForGood(store, 'after');
     return device;
   }
-  function idsFrom(name: string) {
-    let next = 0;
-    return () => (next === 0 ? (next++, name) : `${name}-${next++}`);
-  }
 
-  it('leaves out what was deleted before the space, with its rows, and sends the rest', () => {
+  it('sends a recipe deleted before the space without what went with it, and the rest whole', () => {
     const inSpace = sent(withDeletions(), CREATED);
-    expect(inSpace('recipes').sort()).toEqual(['after', 'kept']);
-    expect(inSpace('recipeIngredients').some((id) => id.startsWith('before'))).toBe(false);
-    expect(inSpace('recipeIngredients').some((id) => id.startsWith('after'))).toBe(true);
-    expect(inSpace('favorites')).toEqual([]);
-    expect(inSpace('menuItems')).toEqual([]);
+    expect(inSpace('recipes').sort()).toEqual(['after', 'before', 'kept']);
+    for (const tableId of ['recipeIngredients', 'recipeSteps', 'menuItems', 'favorites']) {
+      const owners = new Set(inSpace(tableId).map((id) => id.replace(/-.*/, '')));
+      expect([tableId, ...owners].sort()).toEqual([tableId, 'after', 'kept'].sort());
+    }
   });
 
   it('sends everything if it is not known when the space was created', () => {
     const inSpace = sent(withDeletions());
-    expect(inSpace('recipes').sort()).toEqual(['after', 'before', 'kept']);
-    expect(inSpace('favorites')).toEqual(['before']);
-    expect(inSpace('menuItems')).toHaveLength(1);
+    expect(inSpace('recipeSteps').some((id) => id.startsWith('before'))).toBe(true);
+    expect(inSpace('favorites').sort()).toEqual(['after', 'before', 'kept']);
+    expect(inSpace('menuItems')).toHaveLength(3);
   });
 
-  it('always sends those of samples, which every new device brings', () => {
+  it('sends what was deleted by itself, whatever became of its recipe', () => {
+    const device = newDevice();
+    const { store } = device;
+    addNamed(store, 'kept');
+    addNamed(store, 'gone');
+    for (const id of ['kept', 'gone']) {
+      planDish(store, id, `${id}-dish`);
+      removeDish(store, `${id}-dish`);
+      toggleFavorite(store, id, deps);
+      toggleFavorite(store, id, deps);
+      updateRecipe(store, id, pastaInput({ title: id, steps: ['Uno.'] }), deps);
+    }
+    const removed = pastaInput().steps.length - 1;
+    deleteForGood(store, 'gone');
+    const inSpace = sent(device, CREATED);
+    expect(inSpace('menuItems').sort()).toEqual(['gone-dish', 'kept-dish']);
+    expect(inSpace('favorites').sort()).toEqual(['gone', 'kept']);
+    // All of one recipe, and of the other one only what an edit had taken away.
+    expect(inSpace('recipeSteps')).toHaveLength(pastaInput().steps.length + removed);
+  });
+
+  it('never leaves out the recipe itself, even with that time in every cell', () => {
+    const time = timeOf(CREATED - DAY);
+    const isLeftOut = (tableId: string) =>
+      staysOut(tableId, { title: [undefined, time] }, CREATED, () => new Set([time]));
+    expect(['recipes', 'recipeSteps'].map(isLeftOut)).toEqual([false, true]);
+  });
+
+  it('sends what someone edited after the recipe was marked', () => {
+    const device = newDevice();
+    const { store } = device;
+    addNamed(store, 'edited');
+    moveToRecentlyDeleted(store, 'edited', now);
+    const [first = ''] = store.getRowIds('recipeSteps');
+    store.setCell('recipeSteps', first, 'text', 'Otra cosa.');
+    applyStamped(store, deleteMarkedRecipes(store, ['edited']));
+    expect(sent(device, CREATED)('recipeSteps')).toEqual([first]);
+  });
+
+  it('goes by the last deletion of a recipe that was recovered', () => {
+    const device = newDevice();
+    const { store } = device;
+    addNamed(store, 'again');
+    moveToRecentlyDeleted(store, 'again', now);
+    recoverRecipe(store, 'again');
+    expect(recipeDeletionTimes(store).size).toBe(0);
+    deleteForGood(store, 'again');
+    expect(recipeDeletionTimes(store).size).toBe(1);
+    expect(sent(device, CREATED)('recipes')).toEqual(['again']);
+    expect(sent(device, CREATED)('recipeSteps')).toEqual([]);
+  });
+
+  it('always sends those of samples, which may come back, with their dishes', () => {
     const device = newDevice();
     addSampleRecipes(device.store);
-    deleteRecipe(device.store, SAMPLE_IDS[0]);
-    expect(sent(device, CREATED)('recipes')).toContain(SAMPLE_IDS[0]);
+    planDish(device.store, SAMPLE_IDS[0], 'dish');
+    deleteForGood(device.store, SAMPLE_IDS[0]);
+    const [inSpace, all] = [sent(device, CREATED), sent(device)];
+    for (const tableId of ['recipes', 'recipeIngredients', 'recipeSteps', 'menuItems']) {
+      expect(inSpace(tableId)).toEqual(all(tableId));
+    }
+    expect(inSpace('menuItems')).toEqual(['dish']);
   });
 
   it('leaves nothing pending: copying again does nothing, in parts or not', () => {
@@ -141,61 +210,73 @@ describe('deletions', () => {
   });
 });
 
-describe('a deleted recipe that another device brings', () => {
-  /** `knows` deleted a recipe that `late`, offline since before, still has. */
+describe('a device that was offline', () => {
+  /** `late` didn't connect since `knows` had these same two recipes. */
   function apart() {
-    const oldServer = newServer();
     const [knows, late] = [newDevice(), newDevice()];
-    const id = addRecipe(knows.store, pastaInput({ title: 'Vieja' }), deps);
-    addRecipe(knows.store, pastaInput({ title: 'Otra' }), deps);
-    syncAll(oldServer, knows, late);
-    return { id, knows, late };
+    addNamed(knows.store, 'sopa');
+    addNamed(knows.store, 'mole');
+    syncAll(newServer(), knows, late);
+    return { knows, late };
   }
 
-  it('is deleted again as soon as one that knows it connects', () => {
-    const { id, knows, late } = apart();
-    deleteRecipe(knows.store, id);
+  it('learns that a recipe was deleted, and leaves nothing of what it added to it', () => {
+    const { knows, late } = apart();
+    toggleFavorite(knows.store, 'mole', deps);
+    deleteForGood(knows.store, 'mole');
+    const more = pastaInput({ title: 'Editada', steps: ['1', '2', '3', '4', '5', '6'] });
+    updateRecipe(late.store, 'mole', more, deps);
+    planDish(late.store, 'mole', 'dish');
+    toggleFavorite(late.store, 'mole', deps);
     setTime(CREATED + DAY);
+
+    // The one that knows it isn't there any more.
     const [one, two, server] = [joins(knows), joins(late), newServer()];
-    sync(server, one, two);
-    // Nobody in the space knew of the deletion until now, so it is back for a moment.
-    expect(server.hasRow('recipes', id)).toBe(true);
+    syncAll(server, one);
+    syncAll(server, two);
     syncAll(server, one, two);
     for (const store of [server, one.store, two.store]) {
-      expect(store.getRowIds('recipes')).toHaveLength(1);
-      expect(store.hasRow('recipes', id)).toBe(false);
+      expect(store.getRowIds('recipes')).toEqual(['sopa']);
+      expect(store.getRowIds('menuItems')).toEqual([]);
+      expect(store.getRowIds('favorites')).toEqual([]);
+      for (const tableId of ['recipeIngredients', 'recipeSteps'] as const) {
+        const owners = store.getRowIds(tableId).map((id) => store.getCell(tableId, id, 'recipeId'));
+        expect(new Set(owners)).toEqual(new Set(['sopa']));
+      }
     }
-    // Its lines and steps go too.
-    expect(two.store.getRowIds('recipeIngredients')).toHaveLength(
-      one.store.getRowIds('recipeIngredients').length,
-    );
   });
 
-  it('stays only while no device that knows it is in the space', () => {
-    const { id, knows, late } = apart();
-    deleteRecipe(knows.store, id);
+  it('learns which lines an edit took away, so that what is written later stays', () => {
+    const { knows, late } = apart();
+    updateRecipe(knows.store, 'sopa', pastaInput({ title: 'sopa', steps: ['Uno.'] }), deps);
     setTime(CREATED + DAY);
-    const [two, server] = [joins(late), newServer()];
+    const [one, two, server] = [joins(knows), joins(late), newServer()];
+    syncAll(server, one);
     syncAll(server, two);
-    expect(two.store.hasRow('recipes', id)).toBe(true);
-    syncAll(server, joins(knows), two);
-    expect(two.store.hasRow('recipes', id)).toBe(false);
+    expect(getRecipe(two.store, 'sopa')?.steps).toEqual(['Uno.']);
+    const steps = ['Nuevo 1.', 'Nuevo 2.', 'Nuevo 3.'];
+    updateRecipe(two.store, 'sopa', pastaInput({ title: 'sopa', steps }), deps);
+    syncAll(server, two);
+    syncAll(server, one, two);
+    expect([one, two].map(({ store }) => getRecipe(store, 'sopa')?.steps)).toEqual([steps, steps]);
   });
 
-  it('is deleted for good after the move with the time of its mark, of before', () => {
-    const { id, knows, late } = apart();
-    moveToRecentlyDeleted(knows.store, id, now);
+  it('deletes for good after the move, with the time of a mark of before', () => {
+    const { knows, late } = apart();
+    moveToRecentlyDeleted(knows.store, 'mole', now);
     setTime(CREATED + DAY);
     const [one, two, server] = [joins(knows), joins(late), newServer()];
     syncAll(server, one, two);
-    expect(two.store.getCell('recipes', id, 'deletedAt')).toBeTruthy();
+    expect(two.store.getCell('recipes', 'mole', 'deletedAt')).toBeTruthy();
     // The app opens again, so its relay has nothing when the 30 days end.
     one.relay = createRelay(CREATED);
-    applyStamped(one.store, deleteMarkedRecipes(one.store, [id]));
+    applyStamped(one.store, deleteMarkedRecipes(one.store, ['mole']));
     finishDeletions(one.store);
     syncAll(server, one, two);
-    expect(server.hasRow('recipes', id)).toBe(false);
-    expect(two.store.hasRow('recipes', id)).toBe(false);
+    for (const store of [server, two.store]) {
+      expect(store.getRowIds('recipes')).toEqual(['sopa']);
+      expect(store.getRowIds('recipeSteps').some((id) => id.startsWith('mole'))).toBe(false);
+    }
   });
 });
 
@@ -225,7 +306,7 @@ describe('grocery lists', () => {
     expect(sent(device, CREATED)('groceryItems')).toEqual(['old']);
   });
 
-  it.each(['week-2027-13-45', 'week-', 'otra'])('sends one of a strange week: %s', (menuId) => {
+  it.each(['week-2026-13-45', 'week-', 'otra'])('sends one of a strange week: %s', (menuId) => {
     const device = newDevice();
     tick(device.store, mondayBefore(20), 'old');
     device.store.setCell('groceryItems', 'old', 'menuId', menuId);
