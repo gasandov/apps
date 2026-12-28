@@ -168,8 +168,9 @@ export const es = {
         count === 1
           ? '1 receta se queda como está: aquí es más reciente'
           : `${count} recetas se quedan como están: aquí son más recientes`,
+      // Not that they are equal: only the date and the number of lines were compared.
       same: (count: number) =>
-        count === 1 ? '1 receta ya está igual aquí' : `${count} recetas ya están iguales aquí`,
+        count === 1 ? '1 receta que ya tienes' : `${count} recetas que ya tienes`,
       deletedSample: (count: number) =>
         count === 1
           ? '1 receta de ejemplo que eliminaste no vuelve'

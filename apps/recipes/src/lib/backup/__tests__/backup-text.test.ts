@@ -38,7 +38,7 @@ it('has a line only for what there is, first what changes', () => {
   expect(countLines({ ...NONE, same: 6, new: 1, photos: 2 })).toEqual([
     '1 receta nueva',
     '2 fotos nuevas',
-    '6 recetas ya están iguales aquí',
+    '6 recetas que ya tienes',
   ]);
 });
 
