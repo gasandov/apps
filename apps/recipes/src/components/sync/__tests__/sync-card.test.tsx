@@ -8,10 +8,13 @@ import type * as Membership from '@/lib/sync/membership';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { AppSyncState } from '@/sync/sync-switch';
 
+import { loadQrDrawing } from '../load-qr-drawing';
+
 import { createTestRoot } from './react-root';
 
 const CODE = 'A'.repeat(28);
 const SHOWN = Array.from({ length: 7 }, () => 'AAAA').join('-');
+const QR = `https://app.test/settings#sync=${CODE}`;
 const ENTRY: Entry = { code: CODE, token: 'token' };
 
 const mockClient = {
@@ -32,8 +35,10 @@ type MockButton = Readonly<{ onPress?: () => void; 'aria-disabled'?: boolean }>;
 const mockScreen: {
   texts: string[];
   buttons: Map<string, MockButton>;
-  field?: { error?: string; onChangeText: (text: string) => void };
+  field?: { value: string; error?: string; onChangeText: (text: string) => void };
   close?: () => void;
+  /** The text in the QR. */
+  qr?: string;
   /** What a dialog that is closing still shows. */
   closing: ReactNode[];
   /** The end of a dialog's fade. */
@@ -94,6 +99,7 @@ jest.mock('expo-router', () => ({
     }, [effect]),
 }));
 jest.mock('@/lib/focus-on', () => ({ focusOn: mockFocusOn }));
+jest.mock('@/components/sync/load-qr-drawing', () => ({ loadQrDrawing: jest.fn() }));
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock('@/components/icon', () => ({ Icon: () => null }));
 jest.mock('@/components/chef/turnstile-host', () => ({ TurnstileHost: () => null }));
@@ -158,14 +164,18 @@ jest.mock('@/components/recipes/form-field', () => ({
 const { SyncCard } = jest.requireActual<typeof Card>('@/components/sync/sync-card');
 
 let root: ReturnType<typeof createTestRoot>;
+let link: Card.SyncLink | undefined;
 /** Draws all of it again, so that what is on screen is only what shows now. */
 async function draw() {
   mockScreen.texts = [];
   mockScreen.buttons.clear();
   mockScreen.field = undefined;
+  mockScreen.qr = undefined;
   mockScreen.close = undefined;
   mockScreen.closing = [];
-  await act(async () => root.render(<SyncCard key="card" heading={{ current: null }} />));
+  await act(async () =>
+    root.render(<SyncCard key="card" heading={{ current: null }} link={link} />),
+  );
 }
 async function press(label: string) {
   const button = mockScreen.buttons.get(label);
@@ -174,6 +184,12 @@ async function press(label: string) {
   }
   await act(async () => button.onPress?.());
   await draw();
+}
+const noteQr = (text: string) => void (mockScreen.qr = text);
+/** In the place of the picture. */
+function NoteQr({ text }: Readonly<{ text: string }>) {
+  noteQr(text);
+  return <></>;
 }
 const strings = es.sync;
 const { createDialog, joinDialog, disconnectDialog, errors } = strings;
@@ -217,7 +233,12 @@ async function start({ isMember = false } = {}) {
 }
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  Object.assign(globalThis, {
+    IS_REACT_ACT_ENVIRONMENT: true,
+    window: { location: { origin: 'https://app.test' } },
+  });
+  link = undefined;
+  jest.mocked(loadQrDrawing).mockReset().mockResolvedValue(NoteQr);
   jest.useFakeTimers();
   mockClient.createSpace.mockReset().mockResolvedValue(ENTRY);
   mockClient.joinSpace.mockReset().mockResolvedValue(ENTRY);
@@ -254,6 +275,7 @@ describe('creating a code', () => {
       expect.arrayContaining([SHOWN, strings.keepCode, strings.anyoneWithCode]),
     );
     expect(mockScreen.texts).not.toContain(createDialog.notSaved);
+    expect(mockScreen.qr).toBe(QR);
     await press(strings.copy);
     expect(copyCode).toHaveBeenLastCalledWith(SHOWN);
     expect(mockScreen.texts).toContain(strings.copied);
@@ -336,8 +358,18 @@ describe('in a space', () => {
     expect(mockScreen.texts).not.toContain(SHOWN);
     await press(strings.showCode);
     expect(mockScreen.texts).toContain(SHOWN);
+    expect(mockScreen.qr).toBe(QR);
     await press(strings.hideCode);
     expect(mockScreen.texts).not.toContain(SHOWN);
+    expect(mockScreen.qr).toBeUndefined();
+  });
+
+  it('says it when the QR can not be loaded, and still shows the code', async () => {
+    jest.mocked(loadQrDrawing).mockRejectedValue(new Error('No network'));
+    await start({ isMember: true });
+    expect(loadQrDrawing).not.toHaveBeenCalled(); // Only for who asks to see it.
+    await press(strings.showCode);
+    expect(mockScreen.texts).toEqual(expect.arrayContaining([SHOWN, strings.qr.notLoaded]));
   });
 
   it('tries again when asked', async () => {
@@ -465,6 +497,7 @@ describe('the code that is shown', () => {
     await act(async () => mockAway.blur?.());
     await draw();
     expect(mockScreen.texts).not.toContain(SHOWN);
+    expect(mockScreen.qr).toBeUndefined();
   });
 
   it('hides when the app goes to the background', async () => {
@@ -474,6 +507,7 @@ describe('the code that is shown', () => {
     await act(async () => mockAway.appState?.('background'));
     await draw();
     expect(mockScreen.texts).not.toContain(SHOWN);
+    expect(mockScreen.qr).toBeUndefined();
   });
 });
 
@@ -517,4 +551,82 @@ it.each([
   const closing = JSON.stringify(mockScreen.closing.map(textsIn));
   expect(closing).toContain(text);
   expect(closing).not.toContain(disconnectDialog.unreadable);
+});
+
+describe('a link with a code', () => {
+  const { linkNotUsed } = strings;
+  const OTHER = SHOWN.replaceAll('A', 'B');
+  const { fromLink } = joinDialog;
+  async function openLink(code: string) {
+    link = { code };
+    await draw();
+  }
+
+  it('fills in the code, says whose it should be, and joins only with a press', async () => {
+    await start();
+    await openLink(SHOWN);
+    expect(mockScreen.field?.value).toBe(SHOWN);
+    const inOrder: readonly string[] = [fromLink.title, fromLink.onlyYours, joinDialog.combine];
+    expect(mockScreen.texts.filter((text) => inOrder.includes(text))).toEqual(inOrder);
+    await act(async () => void (await jest.advanceTimersByTimeAsync(60_000)));
+    Object.values(mockClient).forEach((ask) => expect(ask).not.toHaveBeenCalled());
+    await press(joinDialog.confirm);
+    expect(mockClient.joinSpace).toHaveBeenCalledWith(SHOWN);
+    expect(mockScreen.texts).toContain(strings.status.synced.title);
+    expect(mockScreen.texts).not.toContain(linkNotUsed.sameCode);
+  });
+
+  it('opens the dialog once, and leaves nothing for the next time', async () => {
+    await start();
+    await openLink(SHOWN);
+    await act(async () => mockScreen.close?.());
+    await draw();
+    expect(mockScreen.field).toBeUndefined();
+    await press(strings.join);
+    expect(mockScreen.field?.value).toBe('');
+    expect(mockScreen.texts).toContain(joinDialog.title);
+    await openLink(SHOWN); // The same one, opened again by the person.
+    expect(mockScreen.field?.value).toBe(SHOWN);
+  });
+
+  it('forgets why the last one failed', async () => {
+    await start();
+    mockClient.joinSpace.mockResolvedValueOnce({ error: 'invalid_code' });
+    await openLink('nope');
+    await press(joinDialog.confirm);
+    expect(mockScreen.field?.error).toBe(errors.invalid_code);
+    await openLink(SHOWN);
+    expect(mockScreen.field?.error).toBeUndefined();
+  });
+
+  it.each([
+    ['the same code', SHOWN, linkNotUsed.sameCode],
+    ['another code', OTHER, linkNotUsed.otherCode],
+  ])('changes nothing on a device that is in a space: %s', async (_name, code, text) => {
+    await start({ isMember: true });
+    const kept = mockDevice.kept;
+    await openLink(code);
+    expect(mockScreen.texts).toContain(text);
+    expect(mockScreen.field).toBeUndefined();
+    expect(mockDevice.kept).toBe(kept);
+    Object.values(mockClient).forEach((ask) => expect(ask).not.toHaveBeenCalled());
+    await press(strings.disconnect);
+    expect(mockScreen.texts).not.toContain(text);
+  });
+
+  it('does not say that a removed device is connected', async () => {
+    mockSync.state = { status: 'stopped', reason: 'revoked' };
+    await start({ isMember: true });
+    await openLink(SHOWN);
+    expect(mockScreen.texts).not.toContain(linkNotUsed.sameCode);
+    expect(mockScreen.texts).toContain(strings.status.stopped.revoked.title);
+  });
+
+  it('only says why on a device that keeps nothing', async () => {
+    mockStorage.status = 'memoryOnly';
+    await start();
+    await openLink(SHOWN);
+    expect(mockScreen.field).toBeUndefined();
+    expect(mockScreen.texts).toContain(strings.cannotStart.memoryOnly);
+  });
 });

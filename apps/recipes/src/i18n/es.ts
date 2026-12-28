@@ -585,6 +585,12 @@ export const es = {
     anyoneWithCode: 'Quien tenga este código puede ver y cambiar tus recetas.',
     keepCode:
       'Guárdalo en un lugar seguro. Si lo pierdes y no te queda ningún dispositivo conectado, no podrás recuperar tus recetas de la nube.',
+    qr: {
+      /** Read aloud instead of the picture. */
+      label: 'Código QR para unir otro dispositivo con su cámara',
+      hint: 'Escanéalo con la cámara de tu otro dispositivo para abrir la versión web, que tiene sus propias recetas. Si usas la app instalada, pega o escribe el código en ella.',
+      notLoaded: 'No pudimos mostrar el código QR. Copia o escribe el código.',
+    },
     createDialog: {
       title: 'Crear un código',
       intro:
@@ -605,6 +611,12 @@ export const es = {
         'Si antes eliminaste aquí recetas de esos dispositivos, es posible que también se eliminen en ellos.',
       onlyYours:
         'Usa solo un código tuyo o de alguien de confianza: quien lo tenga podrá ver y cambiar tus recetas.',
+      /** When a link filled in the code: someone else may have sent it. */
+      fromLink: {
+        title: '¿Unir este dispositivo?',
+        onlyYours:
+          'Usa este enlace solo si es tuyo o de alguien de confianza: quien tenga el código podrá ver y cambiar tus recetas.',
+      },
       field: 'Código',
       hint: 'Son 28 letras y números. Puedes pegarlo con o sin guiones.',
       confirm: 'Unir este dispositivo',
@@ -630,6 +642,12 @@ export const es = {
       stillUnreadable:
         'Lo intentamos otra vez y no se pudo. Las recetas de este dispositivo no se borraron.',
       forget: 'Empezar de nuevo',
+    },
+    /** For a link opened on a device that is in a space already. */
+    linkNotUsed: {
+      sameCode: 'Este dispositivo ya está conectado con el código de ese enlace.',
+      otherCode:
+        'Este dispositivo ya está conectado, así que no usamos el código del enlace. Si quieres usarlo, primero desconecta este dispositivo y luego abre otra vez el enlace.',
     },
     showCode: 'Mostrar código',
     hideCode: 'Ocultar código',

@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { type RefObject, useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { type RefObject, useCallback, useState, useSyncExternalStore } from 'react';
 import { AppState, type HostInstance, Platform } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
@@ -9,6 +9,7 @@ import { CreateSpaceDialog } from '@/components/sync/create-space-dialog';
 import { DisconnectDialog } from '@/components/sync/disconnect-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
 import { SyncCode } from '@/components/sync/sync-code';
+import { SyncQr } from '@/components/sync/sync-qr';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -74,7 +75,7 @@ function StatusRow({ look, title, detail, extra }: Omit<SyncView, 'canRetry' | '
 }
 
 /** Shows or hides the code, hidden at first: whoever sees it can change the recipes. */
-function CodeSection({ code }: Readonly<{ code: string | undefined }>) {
+function CodeSection({ code }: Readonly<{ code?: string }>) {
   const [isShown, setIsShown] = useState(false);
   const strings = es.sync;
   useFocusEffect(
@@ -104,6 +105,7 @@ function CodeSection({ code }: Readonly<{ code: string | undefined }>) {
       {isShown ? (
         <>
           <SyncCode code={code} />
+          <SyncQr code={code} />
           <Text size="sm">{strings.anyoneWithCode}</Text>
           <Text size="sm">{strings.keepCode}</Text>
         </>
@@ -114,27 +116,36 @@ function CodeSection({ code }: Readonly<{ code: string | undefined }>) {
 
 type OpenDialog = 'create' | 'join' | 'disconnect';
 
+/** A link that was opened: another object each time. */
+export type SyncLink = Readonly<{ code: string }>;
+
 type SyncCardProps = Readonly<{
   /** Its title, which gets the focus when the card is opened or a button of it goes away. */
   heading: RefObject<HostInstance | null>;
+  /** The last link opened. It only fills in the code, as joining takes a press. */
+  link?: SyncLink;
 }>;
 
 /** The Ajustes card that connects this device to the others, says how it goes, and disconnects it. */
-export function SyncCard({ heading }: SyncCardProps) {
+export function SyncCard({ heading, link }: SyncCardProps) {
   const strings = es.sync;
   const membership = useMembership();
   const { state, retry } = useSync();
   const storageStatus = useStorageStatus();
   const { tooLarge } = useSyncNotices();
   const [dialog, setDialog] = useState<OpenDialog>();
-  /** Another number is another dialog, with nothing typed. */
-  const [joinings, setJoinings] = useState(0);
+  /** Another number is another dialog, with only the code of the link that opened it, if any. */
+  const [joining, setJoining] = useState<Readonly<{ number: number; linkedCode?: string }>>({
+    number: 0,
+  });
+  const [seenLink, setSeenLink] = useState<SyncLink>();
+  /** Why the last link did nothing. */
+  const [unusedLink, setUnusedLink] = useState<keyof typeof strings.linkNotUsed>();
   const [hasLeft, setHasLeft] = useState(false);
   const [hasRetriedReading, setHasRetriedReading] = useState(false);
   /** The status whose buttons opened the dialog. */
-  const openedFrom = useRef<typeof membership.status>(undefined);
+  const [openedFrom, setOpenedFrom] = useState<typeof membership.status>();
   const creation = useSpaceRequest();
-  const joining = useSpaceRequest();
 
   const isWeb = Platform.OS === 'web';
   const isMember = membership.status === 'member';
@@ -152,10 +163,16 @@ export function SyncCard({ heading }: SyncCardProps) {
   const { unreadable } = strings;
   const unreadableMessage = hasRetriedReading ? unreadable.stillUnreadable : unreadable.message;
 
+  // A removed device has its own text, which says how to join again.
+  const linkText =
+    unusedLink === undefined || !isMember || isRevoked
+      ? undefined
+      : strings.linkNotUsed[unusedLink];
+
   function textToRead(): string | undefined {
     switch (membership.status) {
       case 'member':
-        return view.announcement;
+        return linkText ?? view.announcement;
       case 'unreadable':
         return isBlocked ? cannotStart : `${unreadable.title}. ${unreadableMessage}`;
       case 'none':
@@ -167,23 +184,30 @@ export function SyncCard({ heading }: SyncCardProps) {
   const { status } = membership;
   /** The dialog gives the focus back to the button that opened it, unless that one is gone. */
   function onDialogClosed() {
-    if (dialog === undefined && openedFrom.current !== status) {
+    if (dialog === undefined && openedFrom !== status) {
       focusOn(heading.current);
     }
   }
 
-  function open(next: OpenDialog) {
-    openedFrom.current = status;
+  function open(next: OpenDialog, linkedCode?: string) {
+    setOpenedFrom(status);
     setHasLeft(false);
-    if (next === 'create') {
-      creation.reset();
-    } else if (next === 'join') {
-      joining.reset();
-      setJoinings((count) => count + 1);
+    setUnusedLink(undefined);
+    if (next === 'join') {
+      setJoining(({ number }) => ({ number: number + 1, linkedCode }));
     }
     setDialog(next);
   }
   const close = () => setDialog(undefined);
+
+  if (link !== seenLink) {
+    setSeenLink(link);
+    if (link !== undefined && membership.status === 'member') {
+      setUnusedLink(link.code === membership.code ? 'sameCode' : 'otherCode');
+    } else if (link !== undefined && status === 'none' && cannotStart === undefined) {
+      open('join', link.code);
+    } // Otherwise the card already says what is wrong.
+  }
 
   return (
     <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
@@ -198,7 +222,14 @@ export function SyncCard({ heading }: SyncCardProps) {
           <Text className="text-muted-foreground">{strings.staysHere}</Text>
           {cannotStart === undefined ? (
             <HStack space="md" className="flex-wrap">
-              <CardButton isMain label={strings.create} onPress={() => open('create')} />
+              <CardButton
+                isMain
+                label={strings.create}
+                onPress={() => {
+                  creation.reset();
+                  open('create');
+                }}
+              />
               <CardButton label={strings.join} onPress={() => open('join')} />
             </HStack>
           ) : (
@@ -228,6 +259,7 @@ export function SyncCard({ heading }: SyncCardProps) {
       ) : null}
       {isMember ? (
         <>
+          {linkText === undefined ? null : <Text bold>{linkText}</Text>}
           <StatusRow look={view.look} title={view.title} detail={view.detail} extra={view.extra} />
           {view.canRetry ? (
             <HStack>
@@ -260,19 +292,10 @@ export function SyncCard({ heading }: SyncCardProps) {
         onClosed={onDialogClosed}
       />
       <JoinSpaceDialog
-        key={joinings}
+        key={joining.number}
+        linkedCode={joining.linkedCode}
         visible={dialog === 'join'}
-        request={joining.request}
-        onJoin={(typedCode) =>
-          void joining.start(
-            (signal) => appMembership.joinSpace(typedCode, signal),
-            (isSaved) => setDialog(isSaved ? undefined : 'join'),
-          )
-        }
-        onClose={() => {
-          joining.cancel();
-          close();
-        }}
+        onClose={close}
         onClosed={onDialogClosed}
       />
       <DisconnectDialog

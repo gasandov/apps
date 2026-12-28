@@ -6,15 +6,16 @@ import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { FormField } from '@/components/recipes/form-field';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { Text } from '@/components/ui/text';
-import type { SpaceRequest } from '@/hooks/use-space-request';
+import { type SpaceRequest, useSpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
+import { appMembership } from '@/lib/sync/app-membership';
 import { textOfSyncError } from '@/lib/sync/sync-view';
 
 type JoinSpaceDialogProps = Readonly<{
   visible: boolean;
-  request: SpaceRequest;
-  onJoin: (typedCode: string) => void;
-  /** Also cancels what is being asked. */
+  /** The code that a link brought, to fill it in at first. */
+  linkedCode?: string;
+  /** The person closed it, which cancels what is being asked, or this device joined. */
   onClose: () => void;
   onClosed: () => void;
 }>;
@@ -26,27 +27,36 @@ function errorOf(request: SpaceRequest): string | undefined {
   return request.status === 'done' && !request.isSaved ? es.sync.joinDialog.notSaved : undefined;
 }
 
-/** Asks for a code, after saying that the recipes of both devices will be combined. */
-export function JoinSpaceDialog({
-  visible,
-  request,
-  onJoin,
-  onClose,
-  onClosed,
-}: JoinSpaceDialogProps) {
+/**
+ * Asks for a code, after saying that the recipes of both devices will be combined, and joins with
+ * it. Give it another `key` each time it opens, to start with nothing typed or asked.
+ */
+export function JoinSpaceDialog({ visible, linkedCode, onClose, onClosed }: JoinSpaceDialogProps) {
   const strings = es.sync;
   const texts = strings.joinDialog;
-  const [typedCode, setTypedCode] = useState('');
+  const [typedCode, setTypedCode] = useState(linkedCode ?? '');
+  const isFromLink = linkedCode !== undefined;
+  const { request, start, cancel } = useSpaceRequest();
   const isPending = request.status === 'pending';
-  const join = () => {
-    if (!isPending) onJoin(typedCode);
-  };
+  function join() {
+    if (!isPending) {
+      void start(
+        (signal) => appMembership.joinSpace(typedCode, signal),
+        (isSaved) => {
+          if (isSaved) onClose();
+        },
+      );
+    }
+  }
   return (
     <AppDialog
       visible={visible}
-      title={texts.title}
+      title={isFromLink ? texts.fromLink.title : texts.title}
       closeLabel={strings.close}
-      onRequestClose={onClose}
+      onRequestClose={() => {
+        cancel();
+        onClose();
+      }}
       onClosed={onClosed}
       overlay={<TurnstileHost topOnPhones />}
       footer={
@@ -57,9 +67,11 @@ export function JoinSpaceDialog({
         />
       }
     >
+      {/* First, so that it is in view next to the button on any screen. */}
+      {isFromLink ? <Text bold>{texts.fromLink.onlyYours}</Text> : null}
       <Text>{texts.combine}</Text>
       <Text>{texts.deletedBefore}</Text>
-      <Text>{texts.onlyYours}</Text>
+      {isFromLink ? null : <Text>{texts.onlyYours}</Text>}
       <FormField
         label={texts.field}
         accessibleLabel={strings.codeLabel}

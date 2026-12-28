@@ -36,6 +36,9 @@
       --placeholder-4: 194 65 12;
       --placeholder-5: 133 77 14;
       --placeholder-6: 15 118 110;
+      /* QR codes: the same dark on light in both themes, or cameras fail. */
+      --qr: 255 255 255;
+      --qr-foreground: 0 0 0;
     }
 
     @variant dark {
@@ -64,6 +67,8 @@
       --placeholder-4: 251 146 60;
       --placeholder-5: 202 138 4;
       --placeholder-6: 45 212 191;
+      --qr: 255 255 255;
+      --qr-foreground: 0 0 0;
     }
   }
 }
@@ -97,6 +102,8 @@
   --color-placeholder-4: rgb(var(--placeholder-4));
   --color-placeholder-5: rgb(var(--placeholder-5));
   --color-placeholder-6: rgb(var(--placeholder-6));
+  --color-qr: rgb(var(--qr));
+  --color-qr-foreground: rgb(var(--qr-foreground));
 }
 
 /* ─── Field heights ──────────────────────────────────────────────
