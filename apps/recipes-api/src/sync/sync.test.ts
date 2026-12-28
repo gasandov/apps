@@ -1,3 +1,4 @@
+import { formatSyncCode, parseSyncCode } from '@apps/shared';
 import type { RoomSocket } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceCounter } from '../guard/device-counter';
@@ -17,7 +18,7 @@ import {
 import type { Database, Statement } from './database';
 import { ipCounterName } from './guard';
 import { createSyncRoutes, type SyncBindings } from './routes';
-import { formatCode, hashSecret, newCode, newToken, parseCode, tokenFromHeader } from './secrets';
+import { hashSecret, newCode, newToken, tokenFromHeader } from './secrets';
 import { createTestDatabase } from './test-database';
 import { DAILY_TICKETS, TICKET_TTL_MS } from './tickets';
 
@@ -153,17 +154,17 @@ describe('codes and tokens', () => {
     const codes = new Set(Array.from({ length: 200 }, newCode));
     expect(codes.size).toBe(200);
     for (const code of codes) {
-      expect(formatCode(code)).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}$/);
-      expect(parseCode(formatCode(code))).toBe(code);
+      expect(formatSyncCode(code)).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){6}[0-9A-HJKMNP-TV-Z]{4}$/);
+      expect(parseSyncCode(formatSyncCode(code))).toBe(code);
     }
   });
 
   it('forgives how a person types a code', () => {
     const code = `01${'A'.repeat(26)}`;
-    expect(parseCode(` oL${'a'.repeat(2)} ${'a'.repeat(4)}-${'a'.repeat(20)}\n`)).toBe(code);
-    expect(parseCode(code.slice(1))).toBeUndefined();
-    expect(parseCode(`${code}A`)).toBeUndefined();
-    expect(parseCode(`U${code.slice(1)}`)).toBeUndefined();
+    expect(parseSyncCode(` oL${'a'.repeat(2)} ${'a'.repeat(4)}-${'a'.repeat(20)}\n`)).toBe(code);
+    expect(parseSyncCode(code.slice(1))).toBeUndefined();
+    expect(parseSyncCode(`${code}A`)).toBeUndefined();
+    expect(parseSyncCode(`U${code.slice(1)}`)).toBeUndefined();
   });
 
   it('reads only well-formed bearer tokens', () => {
@@ -196,7 +197,7 @@ describe('sync spaces', () => {
   it('stores hashes, never the code or the token', async () => {
     const api = setup();
     const { code, token } = await secrets(await api.create());
-    const plainCode = parseCode(code) ?? '';
+    const plainCode = parseSyncCode(code) ?? '';
     const stored = JSON.stringify([
       api.rows('SELECT * FROM sync_spaces'),
       api.rows('SELECT * FROM sync_codes'),
@@ -498,7 +499,7 @@ describe('open connections', () => {
     vi.useRealTimers();
     log.mockRestore();
     expect(joined.token).toMatch(/^[0-9a-f]{64}$/);
-    expect(parseCode(replaced.code)).toBeDefined();
+    expect(parseSyncCode(replaced.code)).toBeDefined();
   });
 
   it('refuses a connection if the database does not answer in time', async () => {

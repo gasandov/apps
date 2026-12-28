@@ -1,4 +1,12 @@
-import { withTimeLimit } from '../time-limit';
+import { isRecord } from '@apps/shared';
+
+import {
+  type ApiAnswer,
+  callApi,
+  DEVICE_ID_HEADER,
+  type GuestDeps,
+  guestHeaders,
+} from '../api-call';
 
 import {
   parseChatReply,
@@ -41,11 +49,10 @@ export class LinkImportError extends Error {
   }
 }
 
-/** Reads the API's `{ error }` code from a failed reply and throws its link error, if it has one. */
-async function throwLinkError(res: Response): Promise<void> {
-  const body: unknown = await res.json().catch(() => null);
-  if (typeof body !== 'object' || body === null || !('error' in body)) return;
-  const kind = typeof body.error === 'string' ? LINK_ERROR_CODES[body.error] : undefined;
+/** Throws the link error that a failed reply's `{ error }` code stands for, if it has one. */
+function throwLinkError(body: unknown): void {
+  const code = isRecord(body) ? body.error : undefined;
+  const kind = typeof code === 'string' ? LINK_ERROR_CODES[code] : undefined;
   if (kind) throw new LinkImportError(kind);
 }
 
@@ -95,17 +102,11 @@ export function uploadLimitMs(bytes: number): number {
   return Math.ceil(bytes / SLOW_UPLOAD_BYTES_PER_MS);
 }
 
-export type ChefClientDeps = Readonly<{
-  baseUrl: string;
-  getDeviceId: () => string;
-  /** A fresh single-use Turnstile token (the bot check); the signal cancels the check. */
-  getTurnstileToken: (signal?: AbortSignal) => Promise<string>;
-  fetcher?: typeof fetch;
-}>;
+export type ChefClientDeps = GuestDeps & Readonly<{ baseUrl: string; fetcher?: typeof fetch }>;
 
 type SendOptions = Readonly<{
   limitMs: number;
-  onFailure?: (res: Response) => Promise<void>;
+  onFailure?: (body: unknown) => void;
 }>;
 
 /**
@@ -171,8 +172,8 @@ export function errorKindForStatus(status: number): ChefErrorKind {
   }
 }
 
-function remainingFrom(res: Response): number | undefined {
-  const header = res.headers.get('X-Remaining');
+function remainingFrom({ headers }: ApiAnswer): number | undefined {
+  const header = headers.get('X-Remaining');
   const value = header === null ? Number.NaN : Number(header);
   return Number.isInteger(value) ? value : undefined;
 }
@@ -181,39 +182,19 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
   const { baseUrl, getDeviceId, getTurnstileToken } = deps;
   const fetcher = deps.fetcher ?? fetch;
 
-  async function request(
-    path: string,
-    init: RequestInit,
-    onFailure: SendOptions['onFailure'],
-  ): Promise<Reply> {
-    let res: Response;
-    try {
-      res = await fetcher(`${baseUrl}${path}`, init);
-    } catch {
-      // fetch only throws when no answer came back at all: no network, or the server is unreachable.
-      throw new ChefApiError('offline');
-    }
-    if (!res.ok) {
-      await onFailure?.(res);
-      throw new ChefApiError(errorKindForStatus(res.status));
-    }
-    return { body: await res.json(), remaining: remainingFrom(res) };
-  }
-
   /** Sends a request and reads its answer; one that takes too long is aborted. */
   async function send(
     path: string,
     init: RequestInit,
     { limitMs, onFailure }: SendOptions,
   ): Promise<Reply> {
-    try {
-      return await withTimeLimit(limitMs, (signal) =>
-        request(path, { ...init, signal }, onFailure),
-      );
-    } catch (error) {
-      if (error instanceof ChefApiError || error instanceof LinkImportError) throw error;
-      throw new ChefApiError('unavailable'); // Out of time, or a body that is not JSON.
+    const answer = await callApi(fetcher, `${baseUrl}${path}`, init, limitMs);
+    if (typeof answer === 'string') throw new ChefApiError(answer);
+    if (!answer.ok) {
+      onFailure?.(answer.body);
+      throw new ChefApiError(errorKindForStatus(answer.status));
     }
+    return { body: answer.body, remaining: remainingFrom(answer) };
   }
 
   /** A POST that counts against the daily limit, so it carries the bot-check token. */
@@ -230,23 +211,15 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     body: string | FormData,
     { headers, signal, ...options }: PostOptions,
   ): Promise<Reply> {
-    let token: string;
-    try {
-      token = await getTurnstileToken(signal);
-    } catch {
-      throw new ChefApiError('bot_check');
-    }
+    const guest = await guestHeaders({ getDeviceId, getTurnstileToken }, signal);
+    if (!guest) throw new ChefApiError('bot_check');
     // Cancelled just as the check passed. No message for this: the user has left.
     if (signal?.aborted) throw new Error('Request cancelled');
     return send(
       path,
       {
         method: 'POST',
-        headers: {
-          ...headers,
-          'X-Device-Id': getDeviceId(),
-          'X-Turnstile-Token': token,
-        },
+        headers: { ...headers, ...guest },
         body,
       },
       options,
@@ -343,7 +316,7 @@ export function createChefClient(deps: ChefClientDeps): ChefClient {
     async usage() {
       const { body } = await send(
         '/chef/usage',
-        { headers: { 'X-Device-Id': getDeviceId() } },
+        { headers: { [DEVICE_ID_HEADER]: getDeviceId() } },
         { limitMs: USAGE_LIMIT_MS },
       );
       const usage = parseUsage(body);

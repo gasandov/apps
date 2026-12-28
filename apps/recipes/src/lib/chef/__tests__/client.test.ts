@@ -1,3 +1,4 @@
+import { ERROR_BODY_MS } from '../../api-call';
 import {
   ChefApiError,
   createChefClient,
@@ -337,6 +338,13 @@ describe('time limits', () => {
     jest.spyOn(response, 'json').mockReturnValue(never());
     const { client } = buildClient(() => response);
     expect(await endAt(MODEL_LIMIT_MS, client.chat(question))).toBe('unavailable');
+  });
+
+  it('says why it was refused although the body of the error never arrives', async () => {
+    const response = new Response('', { status: 429 });
+    jest.spyOn(response, 'json').mockReturnValue(never());
+    const { client } = buildClient(() => response);
+    expect(await endAt(ERROR_BODY_MS, client.chat(question))).toBe('daily_limit');
   });
 
   it('gives a link the time of all its steps, and a video the time to upload it', async () => {

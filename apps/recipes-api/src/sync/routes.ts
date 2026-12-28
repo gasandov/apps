@@ -1,3 +1,4 @@
+import { formatSyncCode, parseSyncCode } from '@apps/shared';
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { GuardBindings } from '../guard/middleware';
@@ -5,7 +6,7 @@ import { isRecord } from '../guard/parse';
 import { closeRevoked, enterRoom, type SpaceRooms } from './connections';
 import type { Database } from './database';
 import { syncGuard, type SyncLimitBindings } from './guard';
-import { formatCode, parseCode, tokenFromHeader } from './secrets';
+import { tokenFromHeader } from './secrets';
 import { createSpace, disconnectDevice, joinSpace, replaceCode } from './spaces';
 import { issueTicket, redeemTicket } from './tickets';
 import { within } from './time-limit';
@@ -39,7 +40,8 @@ async function thenCloseRevoked<T extends { spaceId: string }>(
 /** Reads the code from the body. It runs before the guard, so a typo doesn't use up an attempt. */
 const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, next) => {
   const body: unknown = await c.req.json().catch(() => undefined);
-  const code = isRecord(body) && typeof body.code === 'string' ? parseCode(body.code) : undefined;
+  const code =
+    isRecord(body) && typeof body.code === 'string' ? parseSyncCode(body.code) : undefined;
   if (!code) return c.json({ error: 'invalid_code' }, 400);
   c.set('code', code);
   return next();
@@ -60,7 +62,7 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
 
   routes.post('/spaces', syncGuard('create', fetcher), async (c) => {
     const { code, token } = await createSpace(c.env.DB, c.var.deviceId);
-    return c.json({ code: formatCode(code), token }, 201);
+    return c.json({ code: formatSyncCode(code), token }, 201);
   });
 
   routes.post('/devices', readCode, syncGuard('join', fetcher), async (c) => {
@@ -72,7 +74,7 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
     const token = tokenFromHeader(c.req.header('Authorization'));
     const replaced = token && (await thenCloseRevoked(c, replaceCode(c.env.DB, token)));
     return replaced
-      ? c.json({ code: formatCode(replaced.code) })
+      ? c.json({ code: formatSyncCode(replaced.code) })
       : c.json({ error: 'invalid_token' }, 401);
   });
 

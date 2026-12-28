@@ -1,11 +1,7 @@
-/** Crockford base32: no I, L, O or U, so a code is hard to misread. 32 symbols = 5 bits each. */
-const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-/** 28 symbols × 5 bits = 140 random bits (decision 0024 asks for at least 128). */
-const CODE_LENGTH = 28;
-const GROUP_LENGTH = 4;
+import { SYNC_CODE_ALPHABET, SYNC_CODE_LENGTH } from '@apps/shared';
+
 const TOKEN_BYTES = 32;
 
-const CODE = new RegExp(`^[${ALPHABET}]{${CODE_LENGTH}}$`);
 const TOKEN = new RegExp(`^[0-9a-f]{${TOKEN_BYTES * 2}}$`);
 
 function toHex(bytes: Uint8Array): string {
@@ -14,30 +10,10 @@ function toHex(bytes: Uint8Array): string {
 
 /** A new sync code without separators. 256 is a multiple of 32, so every symbol is equally likely. */
 export function newCode(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH));
-  return Array.from(bytes, (byte) => ALPHABET.charAt(byte % ALPHABET.length)).join('');
-}
-
-/** The code as people see it: "7K2M-9QXR-…". */
-export function formatCode(code: string): string {
-  const groups: string[] = [];
-  for (let start = 0; start < code.length; start += GROUP_LENGTH) {
-    groups.push(code.slice(start, start + GROUP_LENGTH));
-  }
-  return groups.join('-');
-}
-
-/**
- * Reads a code typed by a person: ignores case, spaces and dashes, and accepts the
- * look-alikes O for 0 and I or L for 1. Undefined if it can't be a code.
- */
-export function parseCode(text: string): string | undefined {
-  const code = text
-    .toUpperCase()
-    .replace(/[\s\-–—]/g, '')
-    .replace(/O/g, '0')
-    .replace(/[IL]/g, '1');
-  return CODE.test(code) ? code : undefined;
+  const bytes = crypto.getRandomValues(new Uint8Array(SYNC_CODE_LENGTH));
+  return Array.from(bytes, (byte) =>
+    SYNC_CODE_ALPHABET.charAt(byte % SYNC_CODE_ALPHABET.length),
+  ).join('');
 }
 
 /** A new device token or ticket: 256 random bits as hex. */
