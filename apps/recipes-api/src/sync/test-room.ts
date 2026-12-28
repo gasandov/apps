@@ -2,11 +2,15 @@ import './test-no-network'; // First, before the others can take `fetch`.
 import { isRecord } from '@apps/shared';
 import { Hono } from 'hono';
 import { createApp } from '../app';
+import { fakeGoogle } from '../google/test-google';
 import type { SpaceRoom, SpaceRooms } from './connections';
 import { createSyncRoutes, type SyncBindings } from './routes';
 import { SyncSpace } from './space';
+import { DELETION_KEY } from './space-deletion';
 
 export { DeviceCounter } from '../guard/device-counter';
+
+fakeGoogle(globalThis);
 
 /** The Worker's own clock, for all that is started from now on. */
 const realNow = Date.now;
@@ -37,6 +41,28 @@ export class TestRoom extends SyncSpace {
   hashes(): string {
     return this.persister.getStore().getMergeableContentHashes().join(':');
   }
+
+  /** All that the room stores: its tables with their rows, its keys and its alarm. */
+  async stored(): Promise<string> {
+    const { sql } = this.ctx.storage;
+    const names = sql
+      .exec(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\'",
+      )
+      .toArray()
+      .map(({ name }) => String(name));
+    const tables = names.map((name) => [name, sql.exec(`SELECT * FROM ${name}`).toArray().length]);
+    return JSON.stringify({
+      tables: Object.fromEntries(tables),
+      note: await this.ctx.storage.get(DELETION_KEY),
+      alarm: await this.ctx.storage.getAlarm(),
+    });
+  }
+
+  /** Runs the alarm as if it were due. */
+  ring(): Promise<void> {
+    return this.alarm();
+  }
 }
 
 /** Says that every caller is a person, without asking Cloudflare. */
@@ -47,7 +73,9 @@ interface TestEnv extends SyncBindings {
 }
 
 interface TestRooms extends SpaceRooms {
-  get(id: unknown): SpaceRoom & { hashes(): Promise<string> };
+  get(
+    id: unknown,
+  ): SpaceRoom & { hashes(): Promise<string>; stored(): Promise<string>; ring(): Promise<void> };
 }
 
 export default new Hono<{ Bindings: TestEnv }>()
@@ -57,6 +85,15 @@ export default new Hono<{ Bindings: TestEnv }>()
   .get('/test/hashes/:space', async (c) => {
     const { SYNC_SPACE } = c.env;
     return c.text(await SYNC_SPACE.get(SYNC_SPACE.idFromName(c.req.param('space'))).hashes());
+  })
+  .get('/test/stored/:space', async (c) => {
+    const { SYNC_SPACE } = c.env;
+    return c.text(await SYNC_SPACE.get(SYNC_SPACE.idFromName(c.req.param('space'))).stored());
+  })
+  .post('/test/ring/:space', async (c) => {
+    const { SYNC_SPACE } = c.env;
+    await SYNC_SPACE.get(SYNC_SPACE.idFromName(c.req.param('space'))).ring();
+    return c.text('ok');
   })
   .get('/test/starts', (c) => c.text(String(starts)))
   // Moves this Worker's clock. The runtime's own, which dates automatic replies, stays the same.

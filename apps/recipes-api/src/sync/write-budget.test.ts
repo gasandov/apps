@@ -5,7 +5,7 @@ import { createTestDatabase } from './test-database';
 import { createTestStorage } from './test-storage';
 import {
   CHUNK,
-  countAlarm,
+  countRows,
   createWriteBudget,
   reserveRows,
   SHARED_DAILY_ROWS,
@@ -73,7 +73,7 @@ describe('write budget', () => {
   it('stops every room at the shared limit, alarms included', async () => {
     const { db, open, rows } = setup();
     expect(await reserveRows(db, '2026-12-24', SHARED_DAILY_ROWS - CHUNK)).toBe(true);
-    await countAlarm(db);
+    await countRows(db, 1);
     const budget = open();
     await budget.reserve();
     expect(budget.refusal(1)).toBe('daily_rows');
@@ -122,6 +122,6 @@ describe('write budget', () => {
         throw new Error('Unavailable');
       },
     };
-    await expect(countAlarm(broken)).resolves.toBeUndefined();
+    await expect(countRows(broken, 1)).resolves.toBeUndefined();
   });
 });

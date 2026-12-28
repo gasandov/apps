@@ -1,7 +1,7 @@
 export type AiFeature = 'chef' | 'import';
 
 /** Everything a daily counter can count. */
-export type CountedFeature = AiFeature | 'sync_create' | 'sync_join';
+export type CountedFeature = AiFeature | 'sync_create' | 'sync_join' | 'google_start';
 
 export interface DayCount {
   readonly day: string;

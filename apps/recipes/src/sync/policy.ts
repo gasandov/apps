@@ -36,6 +36,8 @@ const MIDNIGHT_JITTER_MS = 10 * MINUTE;
 
 export type SyncEvent =
   | 'revoked'
+  /** Someone deleted all that the cloud had of the space. */
+  | 'spaceDeleted'
   /** The space, or all of them together, wrote all they may today. */
   | 'dailyChanges'
   | 'spaceFull'
@@ -67,7 +69,13 @@ export type WaitReason =
   | 'wrongClock';
 
 export type StopReason =
-  'revoked' | 'spaceFull' | 'tooManyConnections' | 'partTooLarge' | 'invalid' | 'mockRecipes';
+  | 'revoked'
+  | 'spaceDeleted'
+  | 'spaceFull'
+  | 'tooManyConnections'
+  | 'partTooLarge'
+  | 'invalid'
+  | 'mockRecipes';
 
 /** What the policy remembers between connections, while the app is open. */
 export type PolicyMemory = Readonly<{
@@ -172,6 +180,8 @@ export function eventOfClose(code: number | undefined, isSending: boolean): Sync
     case 1007:
     case 4007:
       return 'invalid';
+    case 4008:
+      return 'spaceDeleted';
     default:
       return 'noConnection';
   }
@@ -227,6 +237,7 @@ export function react(
 
   switch (event) {
     case 'revoked':
+    case 'spaceDeleted':
     case 'spaceFull':
     case 'tooManyConnections':
     case 'mockRecipes':
@@ -329,6 +340,7 @@ export function connectsOnReturn(reason: WaitReason | StopReason, change: OnRetu
     case 'mockRecipes':
       return change.wasAway;
     case 'revoked':
+    case 'spaceDeleted':
     case 'serverBusy':
     case 'adjusting':
     case 'dailyChanges':

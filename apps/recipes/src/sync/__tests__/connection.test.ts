@@ -214,6 +214,15 @@ describe('after the room closes', () => {
     expect(app.connection.getState()).toEqual(SYNCED);
   });
 
+  it('with 4008 it stops for good, and goes on knowing why', async () => {
+    const app = await synced();
+    app.socket().drop(4008);
+    app.connection.retry();
+    await pass(5 * SECOND);
+    expect(app.connection.getState()).toEqual({ status: 'stopped', reason: 'spaceDeleted' });
+    expect(app.tickets).toBe(1);
+  });
+
   it.each([
     [1006, 'noConnection'],
     [4005, 'serverBusy'],

@@ -56,6 +56,7 @@ function startRoom({ storage }: TestStorage, onError = rethrow, rows = DAILY_ROW
   }
   return {
     store,
+    close: records.close,
     receive(changes: MergeableChanges): void {
       accept(changes[0][0], changes[1][0]);
       store.applyMergeableChanges(changes);
@@ -92,6 +93,21 @@ function expectSame(room: MergeableStore, device: MergeableStore) {
 
 /** A later moment, so that the next edit gets a newer time. */
 const later = () => new Promise((resolve) => setTimeout(resolve, 2));
+
+it('saves nothing once it is closed, not even what was waiting', async () => {
+  const test = createTestStorage();
+  const room = startRoom(test);
+  const device = createMergeableStore();
+  device.setCell('recipes', 'r1', 'title', 'Mole');
+  const waiting = room.sync(device);
+  await Promise.resolve(); // The save is planned by now.
+  room.close();
+  await waiting;
+  const quiet = startRoom(test);
+  quiet.close(); // Nothing was waiting in this one.
+  await quiet.sync(device);
+  expect(test.state.written).toBe(0);
+});
 
 describe('room records', () => {
   afterEach(() => vi.useRealTimers());

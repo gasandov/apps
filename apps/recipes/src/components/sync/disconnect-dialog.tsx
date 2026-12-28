@@ -16,7 +16,7 @@ export type Leaving = Readonly<{
    * `member` shows the code, as it may be the only copy. `codeInDoubt` is a member that may have no
    * code that works, so it offers a new one first.
    */
-  reason: 'member' | 'codeInDoubt' | 'revoked' | 'unreadable';
+  reason: 'member' | 'codeInDoubt' | 'revoked' | 'spaceDeleted' | 'unreadable';
   /** The code to save first, if it is known to be good. */
   code?: string;
 }>;

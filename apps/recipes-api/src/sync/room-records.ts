@@ -173,6 +173,7 @@ export function createRoomRecords(
   const unsavedGrowth = new Map<number, number>();
   let unsavedTotal = 0;
   let saving: ReturnType<typeof setTimeout> | undefined;
+  let isClosed = false;
 
   function load(): void {
     const unreadable: number[] = [];
@@ -280,6 +281,7 @@ export function createRoomRecords(
   }
 
   function saveSoon({ records }: Batch): void {
+    if (isClosed) return;
     for (const [key, record] of records) {
       // The first times count: the store may have changed since, and nothing was saved yet.
       if (!unsaved.has(key)) unsaved.set(key, record);
@@ -357,7 +359,13 @@ export function createRoomRecords(
     }
   }
 
-  return { load, accept };
+  /** Saves nothing more, not even what was waiting: the space is being deleted. */
+  function close(): void {
+    isClosed = true;
+    clearTimeout(saving);
+  }
+
+  return { load, accept, close };
 }
 
 export type RoomRecords = ReturnType<typeof createRoomRecords>;
