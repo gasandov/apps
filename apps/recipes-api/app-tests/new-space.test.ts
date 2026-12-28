@@ -1,7 +1,11 @@
 import { weighRecord } from '@apps/shared';
 import { expect, it } from 'vitest';
-import type { AppStore } from '@/store/create-store';
+import { applyRestore } from '@/lib/backup/apply-restore';
+import { readBackup } from '@/lib/backup/read-backup';
+import { writeBackup } from '@/lib/backup/write-backup';
+import { type AppStore, createAppStore } from '@/store/create-store';
 import { deleteMarkedRecipes } from '@/store/deletion-rule';
+import { createDeletionKeeper } from '@/store/keep-deletions';
 import { mergeChanges } from '@/store/mergeable-content';
 import { allCells } from '@/store/mergeable-stamps';
 import { moveToRecentlyDeleted, recoverRecipe } from '@/store/recently-deleted';
@@ -36,6 +40,35 @@ async function deleteForGood(store: AppStore, ids: readonly string[]) {
   await mergeChanges(store, deleteMarkedRecipes(store, ids));
 }
 
+/** Makes a backup file of a device without photos. Returns what restores it on another one. */
+async function backUp(store: AppStore) {
+  const pieces: Uint8Array[] = [];
+  await writeBackup({
+    store,
+    readPhoto: async () => undefined,
+    write: async (piece) => void pieces.push(new Uint8Array(piece)),
+    now: Date.now,
+  });
+  const file = new Uint8Array(Buffer.concat(pieces));
+  const reading = await readBackup({
+    size: file.length,
+    read: async (start, length) => file.slice(start, start + length),
+  });
+  if (!reading.ok) throw new Error(`Not readable: ${reading.problem}`);
+  return (other: AppStore) =>
+    applyRestore({
+      store: other,
+      backup: reading.backup,
+      restorePhoto: async () => undefined,
+      removePhoto: () => undefined,
+      storage: {
+        merge: createDeletionKeeper(other).merge,
+        save: async () => true,
+        whenSaved: (action) => action(),
+      },
+    });
+}
+
 const recipesOf = ({ store }: Pick<Member, 'store'>) =>
   Object.fromEntries(
     store
@@ -55,7 +88,7 @@ const untilSame = (...members: readonly Member[]) =>
     }
   });
 
-/** What a space weighs for its limit, and how much of that is what deletions left. */
+/** What a space weighs for its limit, and in which tables something deleted is left. */
 async function weigh(code: string) {
   const reader = await addDevice({ code });
   await untilEqual(reader);
@@ -65,15 +98,15 @@ async function weigh(code: string) {
   const rows = relay.getMergeableRowHashes(
     Object.fromEntries(Object.keys(relay.getMergeableTableHashes()).map((id) => [id, -1])),
   );
-  let [all, dead] = [0, 0];
+  let all = 0;
+  const dead = new Set<string>();
   for (const [tableId, table] of Object.entries(allCells(relay, rows))) {
     for (const [rowId, cells] of Object.entries(table ?? {})) {
       const stamps = Object.entries(cells ?? {}).map(
         ([id, [value, time = ''] = [undefined]]) => [id, [time, value] as const] as const,
       );
-      const weight = weighRecord(JSON.stringify([tableId, rowId]), Object.fromEntries(stamps));
-      all += weight;
-      dead += stamps.every(([, [, value]]) => value === undefined) ? weight : 0;
+      all += weighRecord(JSON.stringify([tableId, rowId]), Object.fromEntries(stamps));
+      if (stamps.every(([, [, value]]) => value === undefined)) dead.add(tableId);
     }
   }
   return { all, dead };
@@ -110,10 +143,12 @@ it('gets out of a full space with all its data, on every device', async () => {
   expect([...first.closeCodes, ...second.closeCodes, ...first.lost, ...second.lost]).toEqual([]);
 
   const { all, dead } = await weigh(first.code);
-  expect(dead).toBe(0);
+  // Of what was deleted, only the recipes themselves, and not their hundreds of lines.
+  expect([...dead]).toEqual(['recipes']);
   expect(all).toBeLessThan(MAX_ROOM * 0.8);
 
-  // Opening again uploads nothing of what stays on the device, and downloads nothing.
+  // Opening again uploads nothing of what stays on the device. It downloads nothing
+  // either, but only because the space never got any of it (see the next test).
   first.close();
   first.sent.length = 0;
   first.received.length = 0;
@@ -122,7 +157,33 @@ it('gets out of a full space with all its data, on every device', async () => {
   expect([...first.sent, ...first.received].join('').length).toBeLessThan(2_000);
 });
 
-it('deletes again a recipe that comes from a device that was offline', async () => {
+it('downloads again what the space got before it was deleted for good', async () => {
+  const one = await addDevice({ fill: fillWith(40, fullRecipe) });
+  await untilEqual(one);
+  one.close();
+  const marked = one.store.getRowIds('recipes').slice(0, 20);
+  marked.forEach((id) => moveToRecentlyDeleted(one.store, id));
+  await pause(5);
+
+  const first = await addDevice({ fill: dataOf(one) });
+  await until(() => expect(first.state).toEqual(SYNCED));
+  // Their 30 days end after the move, and it has the time of the marks.
+  await mergeChanges(first.store, deleteMarkedRecipes(first.store, marked));
+  await untilEqual(first);
+  for (let time = 0; time < 2; time++) {
+    first.close();
+    [first.sent.length, first.received.length] = [0, 0];
+    await first.open();
+    await until(() => expect(first.state).toEqual(SYNCED));
+    // It doesn't upload those lines, so it finds that the space has them: some 5 KB for each
+    // recipe. What is deleted after the move isn't one of them, so this doesn't grow with time.
+    const received = first.received.join('').length;
+    expect(received).toBeGreaterThan(20 * 3_000);
+    expect(received).toBeLessThan(20 * 10_000);
+  }
+});
+
+it('tells a device that was offline which recipes were deleted, before it uses them', async () => {
   const one = await addDevice({ fill: fillWith(3, make) });
   const late = await addDevice({ code: one.code });
   await untilEqual(one, late);
@@ -137,19 +198,67 @@ it('deletes again a recipe that comes from a device that was offline', async () 
   const first = await addDevice({ fill: dataOf(one) });
   await until(() => expect(first.state).toEqual(SYNCED));
   first.close();
+  // The one that knows of the deletion isn't there any more.
   const second = await addDevice({ code: first.code, fill: dataOf(late) });
   await until(() => expect(second.state).toEqual(SYNCED));
-  // Only the first one knows of the deletion, and it isn't there.
-  expect(second.store.hasRow('recipes', gone)).toBe(true);
+  expect(second.store.hasRow('recipes', gone)).toBe(false);
+  expect(second.lost).toEqual([{ id: gone, title: 'Editada sin conexión' }]);
 
   await first.open();
-  await until(() => expect(second.store.hasRow('recipes', gone)).toBe(false));
-  await untilSame(first, second);
-  expect(first.store.hasRow('recipes', gone)).toBe(false);
-  expect(second.lost).toEqual([{ id: gone, title: 'Editada sin conexión' }]);
   const newest = await addDevice({ code: first.code });
   await untilSame(first, second, newest);
   expect(newest.store.getRowIds('recipes')).toHaveLength(2);
+  expect(second.store.getRowIds('recipeSteps')).toHaveLength(4);
+});
+
+it('keeps a recipe restored from a backup when the one that deleted it opens', async () => {
+  const one = createAppStore();
+  fillWith(2, make)(one);
+  const restore = await backUp(one);
+  await deleteForGood(one, one.getRowIds('recipes').slice(0, 1));
+  await pause(5);
+  // Its first space.
+  const first = await addDevice({ fill: dataOf({ store: one }) });
+  await until(() => expect(first.state).toEqual(SYNCED));
+  first.close();
+  const second = await addDevice({ code: first.code });
+  await until(() => expect(second.state).toEqual(SYNCED));
+  await restore(second.store);
+  expect(titlesOf(second).sort()).toEqual(['Receta 0', 'Receta 1']);
+  await untilEqual(second);
+
+  await first.open();
+  await untilSame(first, second);
+  expect(titlesOf(first).sort()).toEqual(['Receta 0', 'Receta 1']);
+  expect(first.store.getRowIds('recipeSteps')).toHaveLength(4);
+  expect([...first.lost, ...second.lost]).toEqual([]);
+});
+
+it('keeps the steps written where an edit had taken some away', async () => {
+  const withSteps = (...steps: string[]) => recipe({ title: 'Sopa', steps });
+  const one = await addDevice({ fill: (store) => void addRecipe(store, withSteps('a', 'b', 'c')) });
+  const late = await addDevice({ code: one.code });
+  await untilEqual(one, late);
+  late.close();
+  const [soup = ''] = one.store.getRowIds('recipes');
+  updateRecipe(one.store, soup, withSteps('solo uno'));
+  one.close();
+  await pause(5);
+
+  const first = await addDevice({ fill: dataOf(one) });
+  await until(() => expect(first.state).toEqual(SYNCED));
+  first.close();
+  const second = await addDevice({ code: first.code, fill: dataOf(late) });
+  await until(() => expect(second.state).toEqual(SYNCED));
+  expect(getRecipe(second.store, soup)?.steps).toEqual(['solo uno']);
+  updateRecipe(second.store, soup, withSteps('nuevo 1', 'nuevo 2', 'nuevo 3'));
+  await untilEqual(second);
+
+  await first.open();
+  await untilEqual(first, second);
+  for (const { store } of [first, second]) {
+    expect(getRecipe(store, soup)?.steps).toEqual(['nuevo 1', 'nuevo 2', 'nuevo 3']);
+  }
 });
 
 it('loses nothing if the app closes again and again on the way', async () => {
@@ -256,4 +365,21 @@ it.each([1, 2, 3, 4, 5, 6, 7, 8])('gives the same to all in any order (seed %i)'
   // Nothing is lost but what someone deleted for good, and that never stays.
   const expected = [...added].filter((id) => !deleted.has(id)).sort();
   expect(Object.keys(recipesOf(newest))).toEqual(expected);
+
+  // Nor what is written now, whatever one that is away knows of lines that edits took away.
+  const away = pick([first, ...members]);
+  away.close();
+  await pause(5);
+  const steps = ['Nuevo 1.', 'Nuevo 2.', 'Nuevo 3.', 'Nuevo 4.'];
+  for (const id of expected) {
+    updateRecipe(newest.store, id, recipe({ title: `Final ${id}`, steps }));
+  }
+  await until(() => expect(newest.state).toEqual(SYNCED));
+  await away.open();
+  await untilSame(newest, ...members);
+  for (const id of expected.filter(
+    (one) => newest.store.getCell('recipes', one, 'deletedAt') === null,
+  )) {
+    expect(getRecipe(newest.store, id)?.steps).toEqual(steps);
+  }
 });
