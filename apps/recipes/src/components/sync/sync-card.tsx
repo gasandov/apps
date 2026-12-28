@@ -1,4 +1,4 @@
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useIsFocused } from 'expo-router';
 import { type RefObject, useCallback, useState, useSyncExternalStore } from 'react';
 import { AppState, type HostInstance, Platform } from 'react-native';
 
@@ -8,6 +8,7 @@ import { useSyncNotices } from '@/components/sync/app-sync';
 import { CreateSpaceDialog } from '@/components/sync/create-space-dialog';
 import { DisconnectDialog } from '@/components/sync/disconnect-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
+import { ReplaceCodeDialog } from '@/components/sync/replace-code-dialog';
 import { SyncCode } from '@/components/sync/sync-code';
 import { SyncQr } from '@/components/sync/sync-qr';
 import { Button, ButtonText } from '@/components/ui/button';
@@ -74,8 +75,18 @@ function StatusRow({ look, title, detail, extra }: Omit<SyncView, 'canRetry' | '
   );
 }
 
-/** Shows or hides the code, hidden at first: whoever sees it can change the recipes. */
-function CodeSection({ code }: Readonly<{ code?: string }>) {
+type CodeSectionProps = Readonly<{
+  /** Only one that works, as far as this device knows. */
+  code?: string;
+  isReplacing: boolean;
+  onReplace: () => void;
+}>;
+
+/**
+ * Shows or hides the code, hidden at first: whoever sees it can change the recipes. Without one that
+ * surely works, asking for another is the way to get it.
+ */
+function CodeSection({ code, isReplacing, onReplace }: CodeSectionProps) {
   const [isShown, setIsShown] = useState(false);
   const strings = es.sync;
   useFocusEffect(
@@ -90,21 +101,26 @@ function CodeSection({ code }: Readonly<{ code?: string }>) {
       };
     }, []),
   );
-  if (code === undefined) {
-    return <Text className="text-muted-foreground">{strings.codeMayBeOld}</Text>;
-  }
   return (
     <>
-      <HStack>
-        <CardButton
-          label={isShown ? strings.hideCode : strings.showCode}
-          isExpanded={isShown}
-          onPress={() => setIsShown(!isShown)}
-        />
+      {code === undefined ? (
+        <Text bold>{isReplacing ? strings.replaceDialog.pending : strings.codeMayBeOld}</Text>
+      ) : null}
+      <HStack space="md" className="flex-wrap">
+        {code === undefined ? null : (
+          <CardButton
+            label={isShown ? strings.hideCode : strings.showCode}
+            isExpanded={isShown}
+            onPress={() => setIsShown(!isShown)}
+          />
+        )}
+        {/* The same button with and without a code, so that it keeps the focus. */}
+        <CardButton isMain={code === undefined} label={strings.replaceCode} onPress={onReplace} />
       </HStack>
-      {isShown ? (
+      {code !== undefined && isShown ? (
         <>
-          <SyncCode code={code} />
+          {/* Another code starts without «Código copiado». */}
+          <SyncCode key={code} code={code} />
           <SyncQr code={code} />
           <Text size="sm">{strings.anyoneWithCode}</Text>
           <Text size="sm">{strings.keepCode}</Text>
@@ -114,7 +130,7 @@ function CodeSection({ code }: Readonly<{ code?: string }>) {
   );
 }
 
-type OpenDialog = 'create' | 'join' | 'disconnect';
+type OpenDialog = 'create' | 'join' | 'replace' | 'disconnect';
 
 /** A link that was opened: another object each time. */
 export type SyncLink = Readonly<{ code: string }>;
@@ -134,6 +150,15 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const storageStatus = useStorageStatus();
   const { tooLarge } = useSyncNotices();
   const [dialog, setDialog] = useState<OpenDialog>();
+  /** It opens once the one before is off the screen: iOS doesn't show two at once. */
+  const [nextDialog, setNextDialog] = useState<OpenDialog>();
+  /** The last dialog is still fading out. */
+  const [isClosing, setIsClosing] = useState(false);
+  /**
+   * For the dialogs that an answer may open. Not over another screen, which may have a dialog too,
+   * nor while one closes: iOS wouldn't show it. It opens as soon as neither is true.
+   */
+  const mayOpenAlone = useIsFocused() && !isClosing;
   /** Another number is another dialog, with only the code of the link that opened it, if any. */
   const [joining, setJoining] = useState<Readonly<{ number: number; linkedCode?: string }>>({
     number: 0,
@@ -143,14 +168,18 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const [unusedLink, setUnusedLink] = useState<keyof typeof strings.linkNotUsed>();
   const [hasLeft, setHasLeft] = useState(false);
   const [hasRetriedReading, setHasRetriedReading] = useState(false);
-  /** The status whose buttons opened the dialog. */
-  const [openedFrom, setOpenedFrom] = useState<typeof membership.status>();
+  /** The buttons that the card had when one of them opened the dialog. */
+  const [openedFrom, setOpenedFrom] = useState<typeof buttons>();
   const creation = useSpaceRequest();
+  const replacement = useSpaceRequest();
+  const isReplacing = replacement.request.status === 'pending';
 
   const isWeb = Platform.OS === 'web';
   const isMember = membership.status === 'member';
   const isRevoked = isMember && state.status === 'stopped' && state.reason === 'revoked';
-  const goodCode = isMember && !isRevoked && !membership.codeMayBeOld ? membership.code : undefined;
+  const codeMayBeOld = isMember && membership.codeMayBeOld;
+  const goodCode = isMember && !isRevoked && !codeMayBeOld ? membership.code : undefined;
+  const buttons = isRevoked ? 'revoked' : membership.status;
   const view = viewOfSync(state, {
     storageStatus,
     isOnline: useSyncExternalStore(watchIsOnline, isOnline, isOnline),
@@ -184,26 +213,55 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const { status } = membership;
   /** The dialog gives the focus back to the button that opened it, unless that one is gone. */
   function onDialogClosed() {
-    if (dialog === undefined && openedFrom !== status) {
+    setIsClosing(false);
+    if (nextDialog !== undefined) {
+      setNextDialog(undefined);
+      open(nextDialog);
+    } else if (dialog === undefined && openedFrom !== buttons) {
       focusOn(heading.current);
     }
   }
 
   function open(next: OpenDialog, linkedCode?: string) {
-    setOpenedFrom(status);
+    setOpenedFrom(buttons);
+    setIsClosing(false); // A press always opens it.
     setHasLeft(false);
     setUnusedLink(undefined);
     if (next === 'join') {
       setJoining(({ number }) => ({ number: number + 1, linkedCode }));
     }
+    if (next === 'replace') {
+      replacement.reset(); // Unless it is still being asked.
+    }
     setDialog(next);
   }
-  const close = () => setDialog(undefined);
+  async function replaceCode() {
+    await replacement.start(
+      async () => {
+        // Without a network nothing is asked, or a code that works would be in doubt.
+        const answer = isOnline()
+          ? await appMembership.replaceCode()
+          : ({ error: 'offline' } as const);
+        if ('error' in answer && answer.error === 'revoked') {
+          retry(); // The connection may not know it yet, and then the card says it.
+        }
+        return answer;
+      },
+      () => undefined,
+    );
+    // Also if it was closed meanwhile: the person must know which code works.
+    setDialog('replace');
+  }
+  function close() {
+    setDialog(undefined);
+    setIsClosing(true);
+  }
 
   if (link !== seenLink) {
     setSeenLink(link);
     if (link !== undefined && membership.status === 'member') {
-      setUnusedLink(link.code === membership.code ? 'sameCode' : 'otherCode');
+      const sameCode = codeMayBeOld ? 'mayBeOld' : 'sameCode';
+      setUnusedLink(link.code === membership.code ? sameCode : 'otherCode');
     } else if (link !== undefined && status === 'none' && cannotStart === undefined) {
       open('join', link.code);
     } // Otherwise the card already says what is wrong.
@@ -274,18 +332,25 @@ export function SyncCard({ heading, link }: SyncCardProps) {
               />
             </HStack>
           ) : null}
-          {isRevoked ? null : <CodeSection code={goodCode} />}
+          {isRevoked ? null : (
+            <CodeSection
+              code={goodCode}
+              isReplacing={isReplacing}
+              onReplace={() => open('replace')}
+            />
+          )}
           <Text className="text-muted-foreground">{strings.staysHere}</Text>
           <HStack>
             <CardButton
               label={isRevoked ? strings.leaveToJoin : strings.disconnect}
-              onPress={() => open('disconnect')}
+              // It can't leave until the new code comes, or the code could be lost.
+              onPress={() => open(isReplacing ? 'replace' : 'disconnect')}
             />
           </HStack>
         </>
       ) : null}
       <CreateSpaceDialog
-        visible={dialog === 'create'}
+        visible={dialog === 'create' && mayOpenAlone}
         request={creation.request}
         onCreate={() => void creation.start(appMembership.createSpace, () => setDialog('create'))}
         onClose={close}
@@ -298,6 +363,16 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         onClose={close}
         onClosed={onDialogClosed}
       />
+      <ReplaceCodeDialog
+        visible={dialog === 'replace' && mayOpenAlone}
+        request={replacement.request}
+        goodCode={goodCode}
+        codeMayBeOld={codeMayBeOld}
+        isRevoked={isRevoked}
+        onReplace={() => void replaceCode()}
+        onClose={close}
+        onClosed={onDialogClosed}
+      />
       <DisconnectDialog
         visible={dialog === 'disconnect'}
         leaving={{
@@ -305,9 +380,12 @@ export function SyncCard({ heading, link }: SyncCardProps) {
             ? 'revoked'
             : membership.status === 'unreadable'
               ? 'unreadable'
-              : 'member',
+              : codeMayBeOld
+                ? 'codeInDoubt'
+                : 'member',
           code: goodCode,
         }}
+        onReplaceCode={() => setNextDialog('replace')}
         onLeft={() => {
           setHasLeft(true);
           setHasRetriedReading(false);

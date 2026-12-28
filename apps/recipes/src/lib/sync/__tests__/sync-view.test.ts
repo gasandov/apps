@@ -1,10 +1,11 @@
+import { es } from '@/i18n/es';
 import type { StorageStatus } from '@/store/device-storage';
 import type { SyncState } from '@/sync/connection';
 import type { StopReason, WaitReason } from '@/sync/policy';
 import type { AppSyncState } from '@/sync/sync-switch';
 
 import { addLostRecipes, lostRecipesText, parseLostRecipes } from '../lost-recipes-text';
-import { textOfSyncError, viewOfSync, whyCannotStart } from '../sync-view';
+import { textOfReplaceError, textOfSyncError, viewOfSync, whyCannotStart } from '../sync-view';
 
 type Synced = Extract<SyncState, { status: 'synced' }>;
 const synced = (change: Partial<Synced> = {}): Synced => ({
@@ -26,6 +27,19 @@ const see = (
     now = AT,
   }: Partial<Parameters<typeof viewOfSync>[1]> = {},
 ) => viewOfSync(state, { storageStatus, isOnline, isWeb, tooLarge, now });
+
+it('says after a failed new code whether the one before is still good', () => {
+  const { inDoubt, unchanged } = es.sync.replaceDialog;
+  const say = (error: Parameters<typeof textOfReplaceError>[0], codeMayBeOld: boolean) =>
+    textOfReplaceError(error, { codeMayBeOld, isWeb: false });
+  expect(say('offline', true)).toContain(inDoubt);
+  expect(say('offline', true)).not.toContain(unchanged);
+  expect(say('busy', false)).toContain(unchanged);
+  expect(say('storage', false)).toContain(es.sync.errors.storage.phone);
+  // These two know no more of the code.
+  expect(say('code_in_doubt', true)).toBe(es.sync.errors.code_in_doubt);
+  expect(say('revoked', true)).toBe(es.sync.status.stopped.revoked.detail);
+});
 
 const WAIT_REASONS: Record<WaitReason | 'notLoaded', true> = {
   noConnection: true,

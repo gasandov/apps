@@ -478,7 +478,7 @@ describe('two tabs', () => {
       });
       await membership.createSpace();
       const last = membership.replaceCode();
-      expect(await other.replaceCode()).toEqual({ code: shown('C') });
+      expect(await other.replaceCode()).toEqual({ error: 'code_in_doubt' });
       answerLast();
       expect(await last).toEqual(result);
       expect(membership.getState()).toEqual(member(letter, true));
@@ -488,6 +488,68 @@ describe('two tabs', () => {
       expect(device.open().membership.getState()).toEqual(member('C'));
     },
   );
+
+  describe('when one is closed before its answer comes', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const never = () => new Promise<never>(() => undefined);
+
+    it.each(['before', 'after'])('and asked %s the other one', async (order) => {
+      const device = createDevice();
+      const closed = device.open({ replaceCode: never }).membership;
+      await closed.createSpace();
+      const { membership } = device.open({
+        replaceCode: async () => {
+          if (order === 'after') void closed.replaceCode();
+          return { code: codeOf('C') };
+        },
+      });
+      if (order === 'before') void closed.replaceCode();
+      expect(await membership.replaceCode()).toEqual({ error: 'code_in_doubt' });
+      expect(device.open().membership.getState()).toEqual(member('C', true));
+      // The closed one can't change it any more, and then a new code is a good one.
+      jest.advanceTimersByTime(60_000);
+      expect(await device.open().membership.replaceCode()).toEqual({ code: shown('C') });
+      expect(device.open().membership.getState()).toEqual(member('C'));
+    });
+
+    it('and the server refuses the other one', async () => {
+      const device = createDevice();
+      const closed = device.open({ replaceCode: never }).membership;
+      await closed.createSpace();
+      const { membership } = device.open({
+        replaceCode: async () => {
+          void closed.replaceCode();
+          return { error: 'daily_limit' };
+        },
+      });
+      expect(await membership.replaceCode()).toEqual({ error: 'daily_limit' });
+      expect(membership.getState()).toEqual(member('A', true));
+    });
+
+    it('and this device can not keep the code of the other one', async () => {
+      const device = createDevice();
+      const closed = device.open({ replaceCode: never }).membership;
+      await closed.createSpace();
+      void closed.replaceCode();
+      const { membership } = device.open({
+        replaceCode: async () => {
+          device.canWrite = false;
+          return { code: codeOf('C') };
+        },
+      });
+      expect(await membership.replaceCode()).toEqual({ error: 'code_in_doubt' });
+    });
+  });
+
+  it('settle a doubt that an earlier version of the app kept', async () => {
+    const device = createDevice();
+    device.kept = JSON.stringify({ ...A, id: 'old', codeMayBeOld: true });
+    const { membership } = device.open();
+    expect(membership.getState()).toEqual(member('A', true));
+    expect(await membership.replaceCode()).toEqual({ code: shown('C') });
+    expect(membership.getState()).toEqual(member('C'));
+  });
 
   it('keep the space of the one that finished first', async () => {
     const device = createDevice();
