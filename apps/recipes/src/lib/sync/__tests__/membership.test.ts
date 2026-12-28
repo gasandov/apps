@@ -511,7 +511,7 @@ describe('deleting the data in the cloud', () => {
     expect(deleteSpace).toHaveBeenCalledWith(A.token);
     expect(client.disconnect).not.toHaveBeenCalled(); // There is nothing left to leave.
     expect(device.kept).toBeNull();
-    expect(membership.getState()).toEqual({ status: 'none' });
+    expect(membership.getState()).toEqual({ status: 'none', wasDeleted: true });
     expect(await membership.createSpace()).toEqual({ code: shown('A') });
   });
 
@@ -599,6 +599,19 @@ describe('two tabs', () => {
     expect(two.getState()).toEqual({ status: 'none' });
     stop();
     expect(device.tabs.size).toBe(0);
+  });
+
+  it('know whether another one deleted the space or only left it', async () => {
+    const device = createDevice();
+    const [one, two] = [device.open().membership, device.open().membership];
+    two.watch(() => undefined);
+    await one.createSpace();
+    accessOf(one).markFirstSyncDone();
+    await one.deleteCloudData();
+    expect(two.getState()).toEqual({ status: 'none', wasDeleted: true });
+    await one.createSpace();
+    await one.disconnect();
+    expect(two.getState()).toEqual({ status: 'none' });
   });
 
   it('do not trust a first sync that another one did after they loaded their recipes', async () => {

@@ -4,7 +4,7 @@ import { act, type PropsWithChildren, type ReactNode } from 'react';
 import type * as Card from '@/components/sync/sync-card';
 import { es } from '@/i18n/es';
 import type { Entry } from '@/lib/sync/client';
-import type * as Membership from '@/lib/sync/membership';
+import * as Membership from '@/lib/sync/membership';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { AppSyncState } from '@/sync/sync-switch';
 
@@ -57,6 +57,7 @@ const mockScreen: {
 const mockStorage = { status: 'ok' };
 const mockFocusOn = jest.fn();
 /** Another screen, or the app in the background. */
+const mockMarks = new Map<string, string>();
 const mockAway: {
   isFocused: boolean;
   blur?: () => void;
@@ -71,7 +72,10 @@ jest.mock('@/lib/sync/app-membership', () => {
     appMembership: createMembershipStore({
       client: mockClient,
       newId: () => `id-${++ids}`,
-      marks: { getItem: () => null, setItem: () => undefined },
+      marks: {
+        getItem: (key) => mockMarks.get(key) ?? null,
+        setItem: (key, value) => void mockMarks.set(key, value),
+      },
       storage: {
         getItem: () => mockDevice.kept,
         setItem(key: string, value: string) {
@@ -283,6 +287,7 @@ beforeEach(() => {
   link = undefined;
   jest.mocked(loadQrDrawing).mockReset().mockResolvedValue(NoteQr);
   jest.useFakeTimers();
+  mockMarks.clear();
   mockClient.createSpace.mockReset().mockResolvedValue(ENTRY);
   mockClient.joinSpace.mockReset().mockResolvedValue(ENTRY);
   mockClient.replaceCode.mockReset().mockResolvedValue({ code: NEW_CODE });
@@ -668,12 +673,9 @@ describe('deleting the data in the cloud', () => {
 
   it('does not ask again in an open dialog once another tab deleted everything', async () => {
     await ask();
-    mockSync.state = DELETED;
-    await draw();
-    expect(mockScreen.texts).toContain(spaceDeleted.detail);
-    mockSync.state = SYNCED; // Without a space there is no state of it.
-    await leaveInAnotherTab();
-    expect(mockScreen.texts).toContain(strings.notices.spaceDeleted);
+    mockMarks.set(Membership.DELETED_SPACE_KEY, 'id');
+    await leaveInAnotherTab(); // This one was hidden, so the room never told it.
+    expect(mockScreen.texts).toContain(strings.deleted);
     expect(mockScreen.texts).not.toContain(deleteDialog.cloud);
     expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
   });
@@ -682,7 +684,7 @@ describe('deleting the data in the cloud', () => {
     await ask();
     await leaveInAnotherTab();
     expect(mockScreen.texts).toContain(errors.not_member);
-    expect(mockScreen.texts).not.toContain(strings.notices.spaceDeleted);
+    expect(mockScreen.texts).not.toContain(strings.deleted);
     expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
   });
 

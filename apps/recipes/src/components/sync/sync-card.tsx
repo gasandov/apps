@@ -161,8 +161,6 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   /** How this device left its space, if it was just now. */
   const [leftBy, setLeftBy] = useState<'left' | 'deleted'>();
   const [deletion, setDeletion] = useState<DeletionRequest>({ status: 'idle' });
-  /** Since a dialog was last opened, the room said that the space is deleted. */
-  const [hasSeenDeletion, setHasSeenDeletion] = useState(false);
   const [hasRetriedReading, setHasRetriedReading] = useState(false);
   /** The buttons that the card had when one of them opened the dialog. */
   const [openedFrom, setOpenedFrom] = useState<typeof buttons>();
@@ -177,10 +175,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   /** Removed, or its space was deleted. */
   const isRemoved = isMember && isOut(state);
   const isSpaceDeleted = isRemoved && state.status === 'stopped' && state.reason === 'spaceDeleted';
-  // Kept for the open dialog: another tab forgets the space once the answer comes.
-  if (isSpaceDeleted && !hasSeenDeletion) {
-    setHasSeenDeletion(true);
-  }
+  /** For a dialog that was open: another tab may have deleted everything. */
+  const wasDeleted = membership.status === 'none' && membership.wasDeleted === true;
   const isUnfinished = deletion.status === 'failed' && deletion.isUnfinished;
   /** The space may be still there, so the person can ask again although the room closed. */
   const canDeleteAgain = isSpaceDeleted && (isUnfinished || deletion.status === 'pending');
@@ -244,7 +240,6 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     setOpenedFrom(buttons);
     setIsClosing(false); // A press always opens it.
     setLeftBy(undefined);
-    setHasSeenDeletion(false);
     setUnusedLink(undefined);
     if (next === 'join') {
       setJoining(({ number }) => ({ number: number + 1, linkedCode }));
@@ -429,7 +424,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       <DeleteDataDialog
         visible={dialog === 'delete' && mayOpenAlone}
         request={deletion}
-        isSpaceDeleted={isMember ? isSpaceDeleted && !isUnfinished : hasSeenDeletion}
+        isSpaceDeleted={isMember ? isSpaceDeleted && !isUnfinished : wasDeleted}
         isMember={isMember}
         isBehind={view.look !== 'good' && !isSpaceDeleted}
         blockedBy={storageStatus !== 'ok' ? 'notKept' : isFirstSyncDone ? undefined : 'firstSync'}

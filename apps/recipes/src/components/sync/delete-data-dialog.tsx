@@ -29,7 +29,7 @@ export function failedDeletion(error: DeletionError, before: DeletionRequest): D
 type DeleteDataDialogProps = Readonly<{
   visible: boolean;
   request: DeletionRequest;
-  /** The room said that it is done, or will be, and this device has nothing left to ask. */
+  /** The room said that it is done, or will be, or another tab did it. There is nothing left to ask. */
   isSpaceDeleted: boolean;
   /** False once another tab has left the space. */
   isMember: boolean;
@@ -111,7 +111,7 @@ export function DeleteDataDialog({
       {/* First, so that it is in view on any screen. Read aloud by the announcer. */}
       {failure === '' ? null : <Text className="text-destructive">{failure}</Text>}
       {/* The detail says to disconnect, which another tab may have done. */}
-      {isDone ? <Text>{isMember ? spaceDeleted.detail : strings.notices.spaceDeleted}</Text> : null}
+      {isDone ? <Text>{isMember ? spaceDeleted.detail : strings.deleted}</Text> : null}
       {isBlocked ? <Text bold>{texts[blockedBy]}</Text> : null}
       {canAsk ? (
         <>

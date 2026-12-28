@@ -23,6 +23,11 @@ export const MEMBERSHIP_KEY = 'recipes.syncMembership';
 export const SYNC_DEVICE_ID_KEY = 'recipes.syncDeviceId';
 /** Where to try whether a membership would fit. Empty otherwise. */
 const TRIAL_KEY = 'recipes.syncTrial';
+/**
+ * The ID of the last membership that ended because its space was deleted from this device, so that
+ * another tab, which may have been hidden and offline, knows that it didn't just leave.
+ */
+export const DELETED_SPACE_KEY = 'recipes.syncDeletedSpace';
 /** More than a membership takes. */
 const TRIAL_TEXT = ' '.repeat(300);
 
@@ -51,7 +56,11 @@ type Membership = Entry &
   }>;
 
 export type MembershipState =
-  | Readonly<{ status: 'none' }>
+  | Readonly<{
+      status: 'none';
+      /** This device was in a space until now, and it was deleted from here, maybe in another tab. */
+      wasDeleted?: boolean;
+    }>
   /** Something is kept but can't be read, now or ever. Try `refresh`; `disconnect` throws it away. */
   | Readonly<{ status: 'unreadable' }>
   | Readonly<{
@@ -146,7 +155,7 @@ export type MembershipStore = Readonly<{
 export type MembershipDeps = Readonly<{
   client: SyncClient;
   storage: MembershipStorage;
-  /** Where the first sync's mark is kept: with the recipes, see `createFirstSyncMark`. */
+  /** Where the first sync's mark is kept, with the recipes (see `createFirstSyncMark`), and `DELETED_SPACE_KEY`. */
   marks: KeyValueStorage;
   newId: () => string;
 }>;
@@ -252,14 +261,28 @@ export function createMembershipStore({
     }
   }
 
+  function wasDeleted(id: string): boolean {
+    try {
+      return marks.getItem(DELETED_SPACE_KEY) === id;
+    } catch {
+      return false;
+    }
+  }
+
+  function toOutside(): MembershipState {
+    return membership !== undefined && wasDeleted(membership.id)
+      ? { status: 'none', wasDeleted: true }
+      : { status: 'none' };
+  }
+
   function take(text: string | null): MembershipState {
     if (state !== undefined && text === knownText) {
       return state;
     }
     const isFirst = state === undefined;
     const next = text === null ? undefined : parseMembership(text);
-    const current: MembershipState =
-      next === undefined ? { status: text === null ? 'none' : 'unreadable' } : toState(next);
+    const outside = () => (text === null ? toOutside() : ({ status: 'unreadable' } as const));
+    const current = next === undefined ? outside() : toState(next);
     state = current;
     knownText = text;
     membership = next;
@@ -533,6 +556,11 @@ export function createMembershipStore({
         refresh();
         // Another tab may have left meanwhile, and be in another space.
         if (membership?.id === before.id) {
+          try {
+            marks.setItem(DELETED_SPACE_KEY, before.id); // First: the other tabs follow the next line.
+          } catch {
+            // They only say that this device isn't in a space.
+          }
           try {
             await storage.removeItem(MEMBERSHIP_KEY);
             take(null);
