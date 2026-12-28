@@ -18,7 +18,7 @@ const postItem = {
 };
 
 function fakeFetch(body: unknown, status = 200) {
-  const calls: { url: string; init: RequestInit | undefined }[] = [];
+  const calls: { url: string; init?: RequestInit }[] = [];
   const fetcher: typeof fetch = async (input, init) => {
     calls.push({ url: String(input), init });
     return Response.json(body, { status });

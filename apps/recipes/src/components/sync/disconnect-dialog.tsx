@@ -14,7 +14,7 @@ export type Leaving = Readonly<{
   /** `member` shows the code, as it may be the only copy. */
   reason: 'member' | 'revoked' | 'unreadable';
   /** The code to save first, if it is known to be good. */
-  code: string | undefined;
+  code?: string;
 }>;
 
 type DisconnectDialogProps = Readonly<{

@@ -32,7 +32,7 @@ interface HeaderReader {
 }
 
 type CallerCheck =
-  | { readonly deviceId: string; readonly ip: string | undefined }
+  | { readonly deviceId: string; readonly ip?: string }
   | { readonly error: 'invalid_device_id'; readonly status: 400 }
   | { readonly error: 'bot_check_failed'; readonly status: 403 };
 

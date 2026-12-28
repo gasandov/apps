@@ -22,6 +22,7 @@ You look for what will go wrong in a change once people use it. Passing tests pr
 3. **Platform limits and cost:** what each request, save, start or wake-up reads, writes and costs against the free tier; size and time limits; work that grows with the data; web, iOS and Android differences.
 4. **Missing tests** for logic that could break as above.
 5. **Monorepo rules** in the root `CLAUDE.md` that ESLint can't check: user-facing text hard-coded or not Spanish; a new service, library or cost without a decision record; needless type assertions; logic duplicated or mixed into UI where it causes a real problem; more than 40 files.
+6. **React code:** read `.claude/skills/react-practices/SKILL.md`, and report each new `useRef` that isn't a handle to an element and has a better option there, and effects that should be handlers or plain values.
 
 Leave out style, anything ESLint covers, and problems that were there before unless this change makes them worse.
 

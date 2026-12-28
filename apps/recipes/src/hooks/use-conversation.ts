@@ -20,7 +20,7 @@ type Status = Readonly<{
   /** Why the last question got no answer; cleared by the next try. */
   error: ChefErrorKind | null;
   /** Consultas left today, as the API last reported it. */
-  remaining: number | undefined;
+  remaining?: number;
 }>;
 
 export type ConversationState = Status &

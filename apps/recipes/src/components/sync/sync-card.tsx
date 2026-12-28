@@ -73,7 +73,7 @@ function StatusRow({ look, title, detail, extra }: Omit<SyncView, 'canRetry' | '
 }
 
 /** Shows or hides the code, hidden at first: whoever sees it can change the recipes. */
-function CodeSection({ code }: Readonly<{ code: string | undefined }>) {
+function CodeSection({ code }: Readonly<{ code?: string }>) {
   const [isShown, setIsShown] = useState(false);
   const strings = es.sync;
   useFocusEffect(
