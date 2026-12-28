@@ -21,7 +21,7 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - **Code:** at least 128 random bits made by the server, shown as grouped text and a QR. The server stores only its SHA-256 hash. A fast hash is enough because the code is random, not chosen by a person.
 - **Devices:** joining gives each device its own token, which can be revoked and is stored hashed on the server. Phones keep the code and token in secure storage. Browsers have no equivalent, so a script running in the page could read them.
 - **Showing and replacing the code:** a connected device that holds the code can show it. "Generar código nuevo" cancels the old code and disconnects the other devices.
-- **Using both:** connecting Google on a synced device links its space to that account. If the account already has a space, the app asks first and then merges the two. Codes and devices of the old space move to the Google one, and the old space is deleted only after the merge is confirmed.
+- **Using both:** connecting Google on a synced device links its space to that account. If the account already has another space, the app asks first and then merges the two, as the amendment below says.
 - **Disconnecting** a device keeps its local data.
 - **Deleting against editing** (owner, 2026-12-24): if one device deletes a recipe and another edits it before they sync, the deletion wins, whichever came last. The other options were that the latest action wins, or that an edit always brings the recipe back. This one is the easiest to understand, and the case should be rare. Open tabs follow the same rule.
 - **Clearing groceries** (owner, 2026-12-24): if one device clears the ticked groceries while another ticks a line before they sync, the new tick stays. The other option was that clearing wins, like deleting a recipe.
@@ -43,6 +43,14 @@ The owner chose **sync code + Google** on 2026-12-24. This amends 0005 and repla
 - About 900 full recipes per space, so that it fits in a room's memory with room to spare. Raise it only after measuring on Cloudflare.
 - 10 open connections and 200 connection tickets a day per device.
 - 60,000 written rows a day for all spaces together, out of the 100,000 that the free plan shares with CHEF and imports. It protects those, not sync itself: thirty spaces that write all they may use it up, and then no space can save until 00:00 UTC.
+
+## Amendment: joining two spaces, and phones (2026-12-28)
+The first plan was that the server moved every device to the Google space and then deleted the old one. In a test, that deleted an edited sample recipe without a notice. The owner chose instead:
+
+- **Each device moves by itself**, with the recipes and photos that it has. The other devices of the old space are told, and move when their person agrees.
+- **The old space is never deleted automatically.** It stays as a copy until someone deletes it with «Eliminar mis datos de la nube».
+- **Phones open Google with `expo-web-browser`**, Expo's free library for it. The other option was the phone's own browser, with a clumsier way back. It needs a new phone build. How the answer gets back safely is still open (S7.3).
+- **Better Auth stays** ([0005](0005-sign-in.md)), behind one file of ours. If its first request after a pause goes over the free plan's 10 ms of CPU on Cloudflare, we replace that file with our own code.
 
 ## Consequences
 - Sync no longer requires an account, and the sync code can ship before any Google setup.
