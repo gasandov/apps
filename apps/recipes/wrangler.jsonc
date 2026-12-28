@@ -2,8 +2,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "recipes",
   "compatibility_date": "2026-12-20",
+  // Only for missing files, so visits cost no requests of the free plan. See the file.
+  "main": "./site/worker.ts",
   "assets": {
     "directory": "./dist",
+    "binding": "ASSETS",
     // Deep links such as /recipes/<id> have no HTML file of their own: serve the app shell and let the router handle the URL.
     "not_found_handling": "single-page-application",
   },
