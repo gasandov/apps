@@ -392,6 +392,7 @@ describe('a problem that needs the person', () => {
       await dismiss();
       await act(async () => root.unmount());
       root = createTestRoot();
+      mockFetch.mockRejectedValue(new Error('No answer'));
       await open();
       await keepDoubt(60_000);
       await wait(6_000);
