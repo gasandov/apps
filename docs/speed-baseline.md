@@ -56,6 +56,23 @@ Milliseconds since the visit began, first visit / repeat visit, unless it says o
 
 **With sync on** (read in the code, not measured in Chrome): after the list shows, it loads 19 KB, asks for a ticket and opens a socket. For each connection it copies the store into a second one, in one go. In Node that takes 1.8 times what loading the saved recipes takes, so about 1 s blocked on this phone with 1,000 recipes.
 
+## After the smaller downloads (step 3 of D5)
+
+Same phone and connection, 100 recipes, medians of 5 runs, first visit / repeat visit. "Before" is the table above.
+
+| What                                   | Before         | After step 3   |
+| -------------------------------------- | -------------- | -------------- |
+| First paint with content (the spinner) | 6,028 / 1,924  | 5,152 / 788    |
+| **The list shows recipes**             | 8,401 / 2,610  | 5,467 / 984    |
+| Longest task                           | 147 / 134      | 165 / 156      |
+| Received, without the HTML             | 1,141 / 4.5 KB | 701 / 0 KB     |
+| Scripts of the first screen, sent      | 805 KB         | 579 KB         |
+| Fonts, sent                            | 285 KB         | 71 KB          |
+
+- **Cache:** files with a hash in their name are kept for a year (`public/_headers`), and `site/worker.ts` answers 404 for one that is missing. Tried with the local Workers runtime and two versions of the app: a deploy and a rollback with the page open, and a page whose files haven't arrived.
+- **Fonts:** DM Sans whole, as WOFF2, and only the 33 icons of Font Awesome. The page itself asks for them, so they arrive long before the scripts end.
+- **Gestures:** no gesture-handler nor reanimated on web.
+
 ## Conclusions
 
 Gains are for this connection, tried on edited copies of the export with 100 recipes unless it says otherwise.

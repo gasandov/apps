@@ -55,19 +55,21 @@ jest.mock('@/lib/photo-storage', () => ({ removePhoto: jest.fn() }));
 // All that draws. What is left is the order in which things start, and who gets what.
 const mockInside = ({ children }: PropsWithChildren) => children;
 jest.mock('@/global.css', () => ({}), { virtual: true });
-jest.mock('@expo-google-fonts/dm-sans', () => ({ useFonts: () => [true, null] }));
+jest.mock('expo-font', () => ({ useFonts: () => [true, null] }));
 jest.mock('expo-splash-screen', () => ({
   preventAutoHideAsync: async () => true,
   hideAsync: async () => undefined,
 }));
-jest.mock('react-native-gesture-handler', () => ({ GestureHandlerRootView: mockInside }));
+jest.mock('@/components/gesture-root', () => ({ GestureRoot: mockInside }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaListener: mockInside }));
 jest.mock('uniwind', () => ({ useUniwind: () => ({ theme: 'light' }), Uniwind: {} }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('expo-router', () => ({}));
-jest.mock('@/components/icon', () => ({ ICON_FONTS: {} }));
+jest.mock('@/components/icon-font', () => ({ ICON_FONTS: {} }));
+jest.mock('@/components/text-font', () => ({ TEXT_FONTS: {} }));
 jest.mock('@/components/chef/turnstile-host', () => ({ TurnstileHost: () => null }));
 jest.mock('@/components/loading-screen', () => ({ LoadingScreen: () => null }));
+jest.mock('@/components/load-error', () => ({}));
 jest.mock('@/components/navigation/screen-header', () => ({}));
 jest.mock('@/components/navigation/tab-bar', () => ({}));
 jest.mock('@/components/notice-bar', () => ({}));

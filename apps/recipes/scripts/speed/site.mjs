@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { extname, join, relative } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 
-/** What Cloudflare compresses, of what the export has. PNG files aren't in its list. */
+/** What Cloudflare compresses, of what the export has. */
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -13,6 +13,7 @@ const TYPES = {
   '.ttf': 'font/ttf',
   '.ico': 'image/x-icon',
 };
+const OTHER_TYPES = { '.woff2': 'font/woff2', '.png': 'image/png' };
 
 export function brotli(body, quality) {
   return brotliCompressSync(body, {
@@ -51,6 +52,7 @@ export function readSite(folder) {
         headers: headersOf(address),
         body,
         type,
+        otherType: OTHER_TYPES[extname(path)],
         // Level 4 is what Cloudflare uses for what it compresses as it serves it.
         sent: type === undefined ? body : brotli(body, 4),
         etag: `"${createHash('sha256').update(body).digest('hex').slice(0, 32)}"`,
@@ -80,6 +82,11 @@ export async function serveSite(files, seeds) {
       return;
     }
     const address = decodeURIComponent(pathname);
+    if (/^\/(_expo\/static|assets)\//.test(address) && !files.has(address)) {
+      // As `site/worker.ts` does.
+      response.writeHead(404, { 'Cache-Control': 'no-store' }).end();
+      return;
+    }
     const file =
       files.get(address === '/' ? '/index.html' : address) ??
       files.get(`${address}.html`) ??
@@ -92,7 +99,7 @@ export async function serveSite(files, seeds) {
       response.writeHead(304).end();
       return;
     }
-    response.setHeader('Content-Type', file.type ?? 'image/png');
+    response.setHeader('Content-Type', file.type ?? file.otherType ?? 'application/octet-stream');
     if (file.type !== undefined) {
       response.setHeader('Content-Encoding', 'br');
     }

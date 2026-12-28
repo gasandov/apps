@@ -1,26 +1,23 @@
 import '@/global.css';
 
-import {
-  DMSans_400Regular,
-  DMSans_500Medium,
-  DMSans_700Bold,
-  useFonts,
-} from '@expo-google-fonts/dm-sans';
+import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, type Theme } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { type ColorValue, View } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { type ColorValue, Platform, View } from 'react-native';
 import { SafeAreaListener } from 'react-native-safe-area-context';
 import { Uniwind, useCSSVariable, useUniwind } from 'uniwind';
 
-import { ICON_FONTS } from '@/components/icon';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
+import { GestureRoot } from '@/components/gesture-root';
+import { ICON_FONTS } from '@/components/icon-font';
+import { AppError, ScreenError } from '@/components/load-error';
 import { LoadingScreen } from '@/components/loading-screen';
 import { ScreenHeader } from '@/components/navigation/screen-header';
 import { NoticeBar } from '@/components/notice-bar';
 import { TabBar } from '@/components/navigation/tab-bar';
+import { TEXT_FONTS } from '@/components/text-font';
 import { AddRecipeProvider } from '@/components/recipes/add/add-recipe-provider';
 import { AppSync } from '@/components/sync/app-sync';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
@@ -32,6 +29,17 @@ import { useValue } from '@/store/hooks';
 import { StoreProvider } from '@/store/store-provider';
 
 void SplashScreen.preventAutoHideAsync();
+
+const isWeb = Platform.OS === 'web';
+
+/**
+ * On web, a screen loads when it is first opened, which fails with no network or if the page has
+ * been open since before a deploy. Without these, the whole page would go blank. Only that screen
+ * fails, so the rest of the app, with what isn't saved yet, stays.
+ */
+export const unstable_settings = { screenErrorBoundary: isWeb ? ScreenError : undefined };
+/** For what fails outside the screens. */
+export const ErrorBoundary = isWeb ? AppError : undefined;
 
 /** Longest the splash stays up while the app loads. */
 const SPLASH_TIMEOUT_MS = 8000;
@@ -127,13 +135,8 @@ function ThemedApp() {
 }
 
 export default function RootLayout() {
-  const [fontsLoaded, fontError] = useFonts({
-    DMSans_400Regular,
-    DMSans_500Medium,
-    DMSans_700Bold,
-    // Loaded with the text font, so icons never pop in after the first paint.
-    ...ICON_FONTS,
-  });
+  // Together, so icons never pop in after the first paint. On web, the page itself asks for them.
+  const [fontsLoaded, fontError] = useFonts({ ...TEXT_FONTS, ...ICON_FONTS });
   // A font that fails to load must not block the app: it falls back to the system font.
   const fontsReady = fontsLoaded || fontError !== null;
   const [storeReady, setStoreReady] = useState(false);
@@ -153,14 +156,14 @@ export default function RootLayout() {
 
   return (
     <SafeAreaListener onChange={({ insets }) => Uniwind.updateInsets(insets)}>
-      <GestureHandlerRootView style={{ flex: 1 }}>
+      <GestureRoot style={{ flex: 1 }}>
         {/* One loading screen for both waits, so the spinner doesn't restart. */}
         {fontsReady ? null : <LoadingScreen />}
         <StoreProvider fallback={fontsReady ? <LoadingScreen /> : null} onReady={markStoreReady}>
           {/* Named here, and not only inside, so that it exists before the recipes load. */}
           <AppSync membership={appMembership}>{fontsReady ? <ThemedApp /> : null}</AppSync>
         </StoreProvider>
-      </GestureHandlerRootView>
+      </GestureRoot>
     </SafeAreaListener>
   );
 }

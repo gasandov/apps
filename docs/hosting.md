@@ -17,6 +17,13 @@ The web app is a static export served by a Cloudflare Worker (free plan). Cloudf
 - The home page loads and sample recipes appear.
 - Open a recipe, then reload the page on `/recipes/<id>`: the app must open, not a 404.
 - Light and dark mode, and a phone-width window.
+- A file that doesn't exist, such as `/_expo/static/js/web/x.js`, answers 404 with `Cache-Control: no-store`, and a real one from that folder says `immutable`.
+
+## What browsers keep
+
+Pages are checked again on every visit. Files with a hash in their name (`/_expo/static/`, `/assets/`) are kept for a year: the rule is in `apps/recipes/public/_headers`. If such a file is missing, as when a page is older or newer than the deploy, `apps/recipes/site/worker.ts` answers 404. Without it, Cloudflare would send the page in its place and browsers would keep that for a year under the name of the file. `Vary: Sec-Fetch-Mode`, in the same rule, is for a person who types the address of a missing file: they do get the page, and the browser doesn't give it to the app later as the file.
+
+The Worker runs only for addresses with no file of their own that aren't opened as a page. So visits from current browsers use no requests of the free plan, which the API shares. Browsers that don't send `Sec-Fetch-*` headers and link previews do use one for each deep link, such as `/recipes/<id>`, and get an error page (429) once the daily limit is used up. Accepted: they are few, and the home page always opens.
 
 ## Rollback
 
