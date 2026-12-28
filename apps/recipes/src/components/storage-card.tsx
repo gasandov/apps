@@ -5,6 +5,7 @@ import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { useMembership } from '@/hooks/use-membership';
 import { useSpaceUse } from '@/hooks/use-space-use';
 import { es } from '@/i18n/es';
 import { isSpaceLow, roundSpace } from '@/lib/space-use';
@@ -15,11 +16,13 @@ export function StorageCard() {
   const strings = es.deviceStorage;
   const status = useStorageStatus();
   const spaceUse = useSpaceUse();
+  const isSyncing = useMembership().status === 'member';
   // Nothing is being stored then, and the banner on every screen says so.
   if (status === 'refused' || status === 'memoryOnly') {
     return null;
   }
-  const place = Platform.OS === 'web' ? strings.browser : strings.phone;
+  const texts = isSyncing ? strings.synced : strings;
+  const place = Platform.OS === 'web' ? texts.browser : texts.phone;
   return (
     <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
       <Heading size="lg">{strings.section}</Heading>

@@ -4,6 +4,7 @@ import { useChefUsage } from '@/hooks/use-chef-usage';
 import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { StorageCard } from '@/components/storage-card';
+import { SyncCard } from '@/components/sync/sync-card';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -123,6 +124,7 @@ export default function SettingsScreen() {
           {/* After the choices, so it explains an option the user has just seen. */}
           <Text className="text-muted-foreground">{strings.appearanceHint}</Text>
         </VStack>
+        <SyncCard />
         <StorageCard />
       </ScrollView>
     </SafeAreaView>

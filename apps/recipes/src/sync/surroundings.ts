@@ -4,6 +4,7 @@ import { API_URL } from '@/lib/chef/config';
 import type { KeyValueStorage } from '@/lib/chef/device-id';
 import { deviceStorage } from '@/lib/chef/device-storage';
 
+import { isOnline } from './online';
 import { type SetTimer, setRealTimer } from './waits';
 
 /** Everything outside the sync code that the connection needs, so that tests can fake it. */
@@ -43,8 +44,7 @@ export const appSurroundings: Surroundings = {
     const subscription = AppState.addEventListener('change', onChange);
     return () => subscription.remove();
   },
-  // Only browsers say it. Phones would need one more library, and find out by trying.
-  isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+  isOnline,
   watchOnline(onOnline) {
     if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') {
       return () => undefined;

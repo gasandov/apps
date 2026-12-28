@@ -317,11 +317,32 @@ export function createSyncConnection({
     surroundings.watchVisibility(onVisibilityChange),
     surroundings.watchOnline(onOnline),
   ];
-  if (isVisible()) {
-    connect();
-  } else {
-    onHide();
-    waitHidden();
+  function stop() {
+    if (isStopped) {
+      return;
+    }
+    isStopped = true;
+    disconnect();
+    nextTry = undefined;
+    planRetry();
+    hidden?.cancel();
+    stopWatching.forEach((stopOne) => stopOne());
+    relay = undefined;
+    setState({ status: 'off' });
+    watchers.clear();
+  }
+
+  try {
+    if (isVisible()) {
+      connect();
+    } else {
+      onHide();
+      waitHidden();
+    }
+  } catch (error) {
+    // Nobody gets this connection, so nobody else could stop what is left of it.
+    stop();
+    throw error;
   }
 
   return {
@@ -337,19 +358,6 @@ export function createSyncConnection({
       memory = NO_TROUBLE;
       connect(true);
     },
-    stop() {
-      if (isStopped) {
-        return;
-      }
-      isStopped = true;
-      disconnect();
-      nextTry = undefined;
-      planRetry();
-      hidden?.cancel();
-      stopWatching.forEach((stop) => stop());
-      relay = undefined;
-      setState({ status: 'off' });
-      watchers.clear();
-    },
+    stop,
   };
 }

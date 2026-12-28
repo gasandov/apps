@@ -1,12 +1,13 @@
 import { SYNC_PING } from '@apps/shared';
 
-import type { AppStore } from '@/store/create-store';
+import { type AppStore, createAppStore } from '@/store/create-store';
 import { addRecipe, deleteRecipe, listRecipeIds, updateRecipe } from '@/store/recipes';
 import { addSampleRecipes } from '@/store/sample-recipes';
 import { pastaInput, SAMPLE_IDS } from '@/store/__tests__/helpers';
 
-import { HIDDEN_LIMIT_MS, type SyncState } from '../connection';
+import { createSyncConnection, HIDDEN_LIMIT_MS, type SyncState } from '../connection';
 import { ATTEMPTS_KEY, DAILY_ATTEMPTS } from '../daily-attempts';
+import { appSurroundings } from '../surroundings';
 import {
   createFakeApp,
   createFakeRoom,
@@ -16,6 +17,7 @@ import {
   SECRET,
 } from './fake-room';
 
+jest.mock('@/lib/chef/device-storage', () => ({ deviceStorage: {} }));
 jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
 
 const SECOND = 1_000;
@@ -1001,4 +1003,27 @@ it('waits if the socket never opens', async () => {
   await pass(21 * SECOND);
   expect(app.socket().closedWith).toBe(3000);
   expect(app.connection.getState()).toMatchObject({ status: 'waiting', reason: 'noConnection' });
+});
+
+it('leaves nothing behind if it can not start, as nobody could stop it', () => {
+  const stops = [jest.fn(), jest.fn()] as const;
+  const start = () =>
+    createSyncConnection({
+      store: createAppStore(),
+      storage: { merge: jest.fn(), save: jest.fn() },
+      access: { getTicket: jest.fn(), firstSyncDone: () => true, markFirstSyncDone: jest.fn() },
+      onRecipesLost: jest.fn(),
+      surroundings: {
+        ...appSurroundings,
+        isVisible: () => true,
+        isOnline() {
+          throw new Error('Our mistake');
+        },
+        watchVisibility: () => stops[0],
+        watchOnline: () => stops[1],
+      },
+    });
+  expect(start).toThrow('Our mistake');
+  stops.forEach((stop) => expect(stop).toHaveBeenCalledTimes(1));
+  expect(jest.getTimerCount()).toBe(0);
 });

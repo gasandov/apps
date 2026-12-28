@@ -1,6 +1,13 @@
-import { createContext, type ReactNode, use, useEffect, useRef, useState } from 'react';
 import {
-  AccessibilityInfo,
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
+import {
   type HostInstance,
   KeyboardAvoidingView,
   Modal,
@@ -17,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { VStack } from '@/components/ui/vstack';
+import { focusOn } from '@/lib/focus-on';
 
 type Placement = 'center' | 'bottom';
 
@@ -30,6 +38,8 @@ type AppDialogProps = Readonly<{
   onRequestClose: () => void;
   /** The dialog is on screen. */
   onShow?: () => void;
+  /** It is off the screen: its fade ended, except on Android, which doesn't say when. */
+  onClosed?: () => void;
   /** A tap outside the card. Leave it out to ignore those taps. */
   onBackdropPress?: () => void;
   /** `bottom` is at the bottom on phones and centered from `md` up. */
@@ -84,6 +94,7 @@ export function AppDialog({
   title,
   onRequestClose,
   onShow,
+  onClosed,
   onBackdropPress,
   placement = 'center',
   role = 'dialog',
@@ -107,10 +118,17 @@ export function AppDialog({
 
   useEffect(() => {
     body.current?.scrollTo({ y: 0, animated: false });
-    if (!heading.current) return;
-    if (Platform.OS === 'web') heading.current.focus();
-    else AccessibilityInfo.sendAccessibilityEvent(heading.current, 'focus');
+    focusOn(heading.current);
   }, [openings, step]);
+
+  const wasVisible = useRef(visible);
+  const tellClosed = useEffectEvent(() => onClosed?.());
+  useEffect(() => {
+    if (Platform.OS === 'android' && wasVisible.current && !visible) {
+      tellClosed(); // Its Modal has no `onDismiss`.
+    }
+    wasVisible.current = visible;
+  }, [visible]);
 
   const { height, fontScale } = useWindowDimensions();
   const fixedFooter = height / fontScale >= MIN_HEIGHT_FOR_FIXED_FOOTER;
@@ -129,6 +147,7 @@ export function AppDialog({
         setOpenings((count) => count + 1);
         onShow?.();
       }}
+      onDismiss={onClosed}
       onRequestClose={requestClose}
     >
       <OverlayContext value={topOverlay}>

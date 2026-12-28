@@ -11,9 +11,8 @@ import {
 import { useAppStore, useDeviceStorage } from '@/store/store-provider';
 
 import type { SyncAccess } from './access';
-import type { SyncState } from './connection';
 import type { LostRecipe } from './lost-recipes';
-import { createSyncSwitch, type SyncSwitch } from './sync-switch';
+import { type AppSyncState, createSyncSwitch, type SyncSwitch } from './sync-switch';
 
 const SyncContext = createContext<SyncSwitch | null>(null);
 
@@ -49,7 +48,7 @@ export function SyncProvider({ children, access, onRecipesLost }: SyncProviderPr
 }
 
 /** How sync is going, and a way to try now (see `SyncConnection`). Use inside SyncProvider. */
-export function useSync(): Readonly<{ state: SyncState; retry: () => void }> {
+export function useSync(): Readonly<{ state: AppSyncState; retry: () => void }> {
   const sync = useContext(SyncContext);
   if (sync === null) {
     throw new Error('useSync must be used inside SyncProvider');

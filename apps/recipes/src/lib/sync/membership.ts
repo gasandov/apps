@@ -70,6 +70,8 @@ export type MembershipAnswer =
   | Readonly<{ code: string }>
   /** Done, but this device couldn't keep it. The code is nowhere else, so show it. */
   | Readonly<{ error: 'not_saved'; code: string }>
+  /** Nobody waited for the answer any more, so the device isn't in the space. */
+  | Readonly<{ error: 'cancelled' }>
   | Readonly<{ error: MembershipErrorKind }>;
 
 export type MembershipStore = Readonly<{
@@ -80,7 +82,11 @@ export type MembershipStore = Readonly<{
   /** Reads it again, after `unreadable`. */
   refresh: () => void;
   createSpace: () => Promise<MembershipAnswer>;
-  joinSpace: (typedCode: string) => Promise<MembershipAnswer>;
+  /**
+   * If the signal is aborted before the answer comes, the device leaves instead of staying. What
+   * was asked goes on until then, or the server could keep a token that nobody knows.
+   */
+  joinSpace: (typedCode: string, signal?: AbortSignal) => Promise<MembershipAnswer>;
   /** Also disconnects the other devices. */
   replaceCode: () => Promise<MembershipAnswer>;
   /**
@@ -224,6 +230,7 @@ export function createMembershipStore({
 
   async function enter(
     ask: () => ReturnType<SyncClient['createSpace']>,
+    signal?: AbortSignal,
   ): Promise<MembershipAnswer> {
     const { status } = refresh();
     if (status !== 'none') {
@@ -233,6 +240,12 @@ export function createMembershipStore({
       return { error: 'storage' };
     }
     const entry = await ask();
+    if (signal?.aborted) {
+      if ('token' in entry) {
+        void client.disconnect(entry.token); // If it fails, the server keeps a place nobody uses.
+      }
+      return { error: 'cancelled' };
+    }
     if ('error' in entry) {
       return entry;
     }
@@ -266,7 +279,7 @@ export function createMembershipStore({
     },
     refresh: () => void refresh(),
     createSpace: () => alone(() => enter(client.createSpace)),
-    joinSpace: (typedCode) => alone(() => enter(() => client.joinSpace(typedCode))),
+    joinSpace: (typedCode, signal) => alone(() => enter(() => client.joinSpace(typedCode), signal)),
     replaceCode: () =>
       alone(async () => {
         const { status } = refresh();

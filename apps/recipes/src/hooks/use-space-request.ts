@@ -1,0 +1,53 @@
+import { useRef, useState } from 'react';
+
+import type { MembershipAnswer, MembershipErrorKind } from '@/lib/sync/membership';
+
+export type SpaceRequest =
+  | Readonly<{ status: 'idle' | 'pending' }>
+  | Readonly<{ status: 'failed'; error: MembershipErrorKind }>
+  /** Without `isSaved` this device isn't in the space, and the code is nowhere else. */
+  | Readonly<{ status: 'done'; code: string; isSaved: boolean }>;
+
+export function requestAfter(answer: MembershipAnswer): SpaceRequest {
+  if ('code' in answer) {
+    return { status: 'done', code: answer.code, isSaved: !('error' in answer) };
+  }
+  return answer.error === 'cancelled'
+    ? { status: 'idle' }
+    : { status: 'failed', error: answer.error };
+}
+
+/** Creating or joining a space, for a dialog that may be closed before the answer comes. */
+export function useSpaceRequest() {
+  const [request, setRequest] = useState<SpaceRequest>({ status: 'idle' });
+  const running = useRef<AbortController>(undefined);
+  return {
+    request,
+    /** `onDone` is called also if the dialog is closed by then, unless it was cancelled. */
+    async start(
+      ask: (signal: AbortSignal) => Promise<MembershipAnswer>,
+      onDone: (isSaved: boolean) => void,
+    ) {
+      const controller = new AbortController();
+      running.current = controller;
+      setRequest({ status: 'pending' });
+      const next = requestAfter(await ask(controller.signal));
+      if (controller.signal.aborted) {
+        return;
+      }
+      setRequest(next);
+      if (next.status === 'done') {
+        onDone(next.isSaved);
+      }
+    },
+    /** Nobody waits for the answer any more. */
+    cancel: () => running.current?.abort(),
+    /** Forgets the last answer, or what was cancelled. What is still being asked goes on. */
+    reset() {
+      const isCancelled = running.current?.signal.aborted === true;
+      setRequest((current) =>
+        current.status === 'pending' && !isCancelled ? current : { status: 'idle' },
+      );
+    },
+  };
+}
