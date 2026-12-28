@@ -241,6 +241,20 @@ describe('replacing the code', () => {
     expect(await device.open().membership.replaceCode()).toEqual({ code: shown('C') });
   });
 
+  it('waits a minute from when the answer was given up, as the device may have slept', async () => {
+    const device = createDevice();
+    const { membership } = device.open({
+      replaceCode: async () => {
+        jest.advanceTimersByTime(10 * 60_000);
+        return { error: 'offline' };
+      },
+    });
+    await membership.createSpace();
+    await membership.replaceCode();
+    jest.advanceTimersByTime(59_000);
+    expect(await device.open().membership.replaceCode()).toEqual({ error: 'code_in_doubt' });
+  });
+
   it('stays in doubt after a refusal, if it was before', async () => {
     const device = createDevice();
     device.kept = JSON.stringify({ ...A, id: 'old', codeMayBeOld: true });

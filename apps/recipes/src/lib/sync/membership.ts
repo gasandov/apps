@@ -390,8 +390,10 @@ export function createMembershipStore({
         const asking = now?.asking.filter(({ id }) => id !== own.id) ?? [];
         if ('error' in answer) {
           if (now !== undefined && CODE_IN_DOUBT.has(answer.error)) {
-            // It stays noted: the server may still do it, even after a later request.
-            save({ ...now, asking: [...asking, own], codeMayBeOld: true });
+            // It stays noted: the server may still do it, even after a later request. Counted from
+            // now, as a device that slept may have sent it long after it was first noted.
+            const lost = { ...own, at: Date.now() };
+            save({ ...now, asking: [...asking, lost], codeMayBeOld: true });
           } else if (now !== undefined) {
             save({ ...now, asking, codeMayBeOld: !isSure || before.codeMayBeOld });
           }
