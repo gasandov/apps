@@ -186,9 +186,9 @@ it('names the recipe with the text that is too long, and says what to do', () =>
     expect(see(state, { tooLarge: { kind: 'other' } }).detail).toContain('Siempre tengo');
     expect(see(state).title).not.toContain('Sopa');
   }
-  expect(see({ status: 'stopped', reason: 'spaceFull' }).title).toBe(
-    'Tu espacio en la nube está lleno',
-  );
+  const full = see({ status: 'stopped', reason: 'spaceFull' });
+  expect(full.title).toBe('Tu espacio en la nube está lleno');
+  expect(full.detail).toContain('También se eliminarán en tus otros dispositivos.');
 });
 
 describe('recipes with changes that were lost', () => {

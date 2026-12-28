@@ -47,7 +47,7 @@ export function FormField({
 }
 
 /** A Spanish error message under a field, read out by screen readers when it appears. */
-export function FieldError({ message }: Readonly<{ message: string | undefined }>) {
+export function FieldError({ message }: Readonly<{ message?: string }>) {
   if (message === undefined) {
     return null;
   }

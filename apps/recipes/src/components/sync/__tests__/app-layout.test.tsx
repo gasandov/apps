@@ -151,20 +151,40 @@ it('connects a device that is in a space, and keeps the recipes lost until seen'
   await lose('Flan');
   expect(titles()).toEqual(['Sopa', 'Flan']);
   // As another tab, or the app when it opens again, would find it.
-  expect(JSON.parse(mockTexts.get(LOST_RECIPES_KEY) ?? '')).toHaveLength(2);
+  expect(JSON.parse(mockTexts.get(LOST_RECIPES_KEY) ?? '')).toMatchObject({
+    id: 'one',
+    value: [{ title: 'Sopa' }, { title: 'Flan' }],
+  });
   await act(async () => seen.at(-1)?.lost.dismiss());
   expect(titles()).toEqual([]);
   expect(mockTexts.get(LOST_RECIPES_KEY)).toBe('');
   expect(connect).toHaveBeenCalledTimes(1);
 });
 
-it('forgets the notices when the device leaves the space', async () => {
+/** What another tab, or this one before, left on the device. */
+const keep = (key: string, id: string, value: unknown) =>
+  mockTexts.set(key, JSON.stringify({ id, value }));
+const FLAN = [{ id: 'b', title: 'Flan' }];
+
+it('does not erase what another tab kept, when it wakes up and finds that the device joined', async () => {
+  await open();
+  await leave(); // This tab saw it out of any space.
+  keep(LOST_RECIPES_KEY, 'one', FLAN);
+  keep(DISMISSED_KEY, 'one', ['spaceFull']);
+  const before = [...mockTexts];
+  await openMember();
+  expect(titles()).toEqual(['Flan']);
+  expect([...mockTexts]).toEqual(before);
+});
+
+it('shows nothing of a space that the device left', async () => {
+  keep(LOST_RECIPES_KEY, 'an earlier one', FLAN);
   const { lose } = await openMember();
+  expect(titles()).toEqual([]);
   await lose('Sopa');
-  mockTexts.set(DISMISSED_KEY, '["wrongClock"]');
+  expect(titles()).toEqual(['Sopa']);
   await leave();
   expect(titles()).toEqual([]);
-  expect([...mockTexts.values()]).toEqual(['', '']);
 });
 
 describe('a problem that needs the person', () => {
@@ -210,6 +230,45 @@ describe('a problem that needs the person', () => {
     await again.become(WRONG_CLOCK);
     await wait(6_000);
     expect(problem()).toBe('wrongClock');
+  });
+
+  it('goes away once it is solved', async () => {
+    const { become } = await openMember(WRONG_CLOCK);
+    await wait(6_000);
+    expect(problem()).toBe('wrongClock');
+    await become({ status: 'connecting' });
+    expect(problem()).toBe('wrongClock');
+    await become(SYNCED);
+    expect(problem()).toBeUndefined();
+  });
+
+  it('stays dismissed in this tab, although another one syncs, if it is only of this tab', async () => {
+    const TOO_MANY = { status: 'stopped', reason: 'tooManyConnections' } as const;
+    const { become } = await openMember(TOO_MANY);
+    await wait(6_000);
+    expect(problem()).toBe('tooManyConnections');
+    await act(async () => seen.at(-1)?.dismissProblem());
+    expect(problem()).toBeUndefined();
+    expect(mockTexts.get(DISMISSED_KEY)).toBeUndefined(); // The other tabs don't know.
+    mockTexts.set(DISMISSED_KEY, ''); // What a tab that syncs leaves.
+    await act(async () => mockOnChange.get(DISMISSED_KEY)?.());
+    await become({ status: 'connecting' });
+    await become(TOO_MANY);
+    await wait(60_000);
+    expect(problem()).toBeUndefined();
+    await become(SYNCED);
+    await become(TOO_MANY);
+    await wait(6_000);
+    expect(problem()).toBe('tooManyConnections');
+  });
+
+  it('is not taken to another space', async () => {
+    const { become } = await openMember({ status: 'stopped', reason: 'revoked' });
+    await wait(6_000);
+    await become({ status: 'connecting' });
+    mockKept.set(MEMBERSHIP_KEY, JSON.stringify({ id: 'two', code: 'B', token: 'other' }));
+    await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
+    expect(problem()).toBeUndefined();
   });
 
   it('ends with the space', async () => {

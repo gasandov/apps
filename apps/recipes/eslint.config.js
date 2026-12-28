@@ -40,6 +40,12 @@ module.exports = defineConfig([
           selector: 'TemplateElement[value.raw=/^(?:rgba?|hsla?)\\(/i]',
           message: 'Use a theme color class (e.g. bg-primary, accent-favorite), not rgb()/hsl().',
         },
+        // Optional fields (root CLAUDE.md, rule 14).
+        {
+          selector:
+            'TSPropertySignature[optional=false] > TSTypeAnnotation > TSUnionType > TSUndefinedKeyword',
+          message: 'Write `name?: Type`, not `name: Type | undefined` (react-practices skill).',
+        },
       ],
     },
   },

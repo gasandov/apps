@@ -20,8 +20,12 @@ import { useAppStore, useDeviceStorage, useStorageStatus } from '@/store/store-p
 /** Shortest time «Guardando…» shows: a save can take a millisecond, too quick to see. */
 const MIN_RETRY_MS = 500;
 
-/** The most of the screen's height that a notice takes. */
-const MAX_SCREEN_SHARE = 0.4;
+/** The most of the screen's height that a notice takes, unless its buttons alone need more. */
+const MAX_SCREEN_SHARE = 0.5;
+/** What is always left for its text, which scrolls. */
+const MIN_TEXT_SHARE = 0.15;
+/** The space around the text and the buttons. */
+const FRAME_SPACE = 40;
 
 const FRAME_CLASS = `w-full self-center gap-3 py-3 md:flex-row md:items-center ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`;
 
@@ -48,26 +52,44 @@ export function useStorageNotice(): BannerContentProps | undefined {
   return notice && { notice, onDismissLowSpace: () => setLowSpaceDismissed(true) };
 }
 
+type BannerFrameProps = Readonly<{
+  /** The text, which scrolls if it is large and the phone is small. */
+  children: ReactNode;
+  /** The buttons, which are always in view. */
+  actions?: ReactNode;
+}>;
+
 /**
- * The strip above the tab bar where a notice and its button go. It takes its
+ * The strip above the tab bar where a notice and its buttons go. It takes its
  * own space, so it never covers a button, and the tab bar below it keeps clear
- * of the screen's bottom edge. With large text on a small phone it scrolls,
- * and leaves the rest of the screen to the app.
+ * of the screen's bottom edge.
  */
-export function BannerFrame({ children }: Readonly<{ children: ReactNode }>) {
+export function BannerFrame({ children, actions }: BannerFrameProps) {
   const keyboardShown = useKeyboardShown();
   const { height } = useWindowDimensions();
+  const [actionsHeight, setActionsHeight] = useState(0);
+  const textHeight = height * MAX_SCREEN_SHARE - actionsHeight - FRAME_SPACE;
   // While typing, the space goes to the form, as in the tab bar. Hidden and not
   // removed, so closing the keyboard doesn't announce the same notice again.
   return (
     <View className={keyboardShown ? 'hidden' : 'border-t border-highlight bg-card'}>
-      <ScrollView
-        style={{ maxHeight: height * MAX_SCREEN_SHARE }}
-        contentContainerClassName={FRAME_CLASS}
-        alwaysBounceVertical={false}
-      >
-        {children}
-      </ScrollView>
+      <View className={FRAME_CLASS}>
+        <ScrollView
+          className="md:flex-1"
+          style={{ maxHeight: Math.max(textHeight, height * MIN_TEXT_SHARE) }}
+          alwaysBounceVertical={false}
+        >
+          {children}
+        </ScrollView>
+        {actions === undefined ? null : (
+          <View
+            className="self-end md:self-auto"
+            onLayout={({ nativeEvent }) => setActionsHeight(nativeEvent.layout.height)}
+          >
+            {actions}
+          </View>
+        )}
+      </View>
     </View>
   );
 }
@@ -80,15 +102,18 @@ export function StorageNoticeContent({ notice, onDismissLowSpace }: BannerConten
       return <SaveFailedNotice />;
     case 'lowSpace':
       return (
-        <>
+        <BannerFrame actions={<DismissButton onPress={onDismissLowSpace} />}>
           <Notice {...es.deviceStorage.lowSpace} role="status" />
-          <DismissButton onPress={onDismissLowSpace} />
-        </>
+        </BannerFrame>
       );
     case 'firstRecipes':
       return <FirstRecipesNotice />;
     default:
-      return <Notice {...es.storage[notice]} />;
+      return (
+        <BannerFrame>
+          <Notice {...es.storage[notice]} />
+        </BannerFrame>
+      );
   }
 }
 
@@ -105,20 +130,19 @@ function FirstRecipesNotice() {
   }
 
   return (
-    <>
+    <BannerFrame actions={<DismissButton onPress={dismiss} />}>
       <Notice
         {...(Platform.OS === 'web' ? texts.browser : texts.phone)}
         icon="circle-info"
         role="status"
       />
-      <DismissButton onPress={dismiss} />
-    </>
+    </BannerFrame>
   );
 }
 
 export function DismissButton({ onPress }: Readonly<{ onPress: () => void }>) {
   return (
-    <Button variant="outline" className="min-h-12 self-end md:self-auto" onPress={onPress}>
+    <Button variant="outline" className="min-h-12" onPress={onPress}>
       <ButtonText>{es.deviceStorage.dismiss}</ButtonText>
     </Button>
   );
@@ -144,22 +168,25 @@ function SaveFailedNotice() {
   }
 
   return (
-    <>
+    <BannerFrame
+      actions={
+        <Button
+          variant="outline"
+          className="min-h-12"
+          isDisabled={retrying}
+          onPress={() => void retry()}
+        >
+          <ButtonText>{retrying ? texts.retrying : texts.retry}</ButtonText>
+        </Button>
+      }
+    >
       <Notice
         // A new one for each failed retry, so the same text is read aloud again.
         key={failedRetries}
         title={texts.title}
         message={failedRetries > 0 ? texts.retryFailed : texts.message}
       />
-      <Button
-        variant="outline"
-        className="min-h-12 self-end md:self-auto"
-        isDisabled={retrying}
-        onPress={() => void retry()}
-      >
-        <ButtonText>{retrying ? texts.retrying : texts.retry}</ButtonText>
-      </Button>
-    </>
+    </BannerFrame>
   );
 }
 
@@ -189,7 +216,7 @@ export function Notice({
     }
   }, [title, message, isQuiet]);
   return (
-    <HStack space="md" className="items-center md:flex-1" role={isQuiet ? undefined : role}>
+    <HStack space="md" className="items-center" role={isQuiet ? undefined : role}>
       <Icon name={icon} size={20} colorClassName="accent-highlight" />
       <View className="flex-1">
         <Text bold>{title}</Text>

@@ -7,7 +7,7 @@ const INTERACTIVE_TIMEOUT_MS = 90_000;
 
 type TurnstileRequest = Readonly<{
   /** The check to run now, if any. A new object means a new widget. */
-  request: TokenRequest | undefined;
+  request?: TokenRequest;
   /** True once Cloudflare asks for a tap, so the widget must be seen. */
   interactive: boolean;
   showInteractive: () => void;

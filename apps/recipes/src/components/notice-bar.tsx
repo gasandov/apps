@@ -1,5 +1,5 @@
-import { usePathname, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useIsFocused, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Platform } from 'react-native';
 
 import {
@@ -33,21 +33,15 @@ export function NoticeBar() {
   });
   switch (first) {
     case 'storage':
-      return storage === undefined ? null : (
-        <BannerFrame>
-          <StorageNoticeContent {...storage} />
-        </BannerFrame>
-      );
+      return storage === undefined ? null : <StorageNoticeContent {...storage} />;
     case 'syncProblem':
       return problem === undefined ? null : (
-        <BannerFrame>
-          <SyncProblemNotice
-            key={problem.key}
-            problem={problem}
-            wasRead={problem === readProblem}
-            onRead={setReadProblem}
-          />
-        </BannerFrame>
+        <SyncProblemNotice
+          key={problem.key}
+          problem={problem}
+          wasRead={problem === readProblem}
+          onRead={setReadProblem}
+        />
       );
     case 'lostRecipes':
       return <LostRecipesNotice />;
@@ -70,22 +64,44 @@ function SyncProblemNotice({ problem, wasRead, onRead }: SyncProblemNoticeProps)
   const [isQuiet] = useState(wasRead);
   useEffect(() => onRead(problem), [problem, onRead]);
 
-  function openSettings() {
-    // They have read it, and the card says the rest. It would be a nuisance on the way back.
-    dismissProblem();
+  // It stays until Ajustes is open (see `useSyncSection`): a form with changes may stop it.
+  const openSettings = () =>
     router.dismissTo({ pathname: '/settings', params: { section: SYNC_SECTION } });
-  }
 
   return (
-    <>
+    <BannerFrame
+      actions={
+        // Wraps, so that large text doesn't leave the screen.
+        <HStack space="sm" className="flex-wrap justify-end">
+          <Button variant="outline" className="min-h-12" onPress={openSettings}>
+            <ButtonText className="shrink text-center">{es.sync.notices.open}</ButtonText>
+          </Button>
+          <DismissButton onPress={dismissProblem} />
+        </HStack>
+      }
+    >
       <Notice {...textOfProblem(problem, Platform.OS === 'web')} role="status" isQuiet={isQuiet} />
-      {/* Wraps, so that large text doesn't leave the screen. */}
-      <HStack space="sm" className="flex-wrap justify-end">
-        <Button variant="outline" className="min-h-12" onPress={openSettings}>
-          <ButtonText className="shrink text-center">{es.sync.notices.open}</ButtonText>
-        </Button>
-        <DismissButton onPress={dismissProblem} />
-      </HStack>
-    </>
+    </BannerFrame>
   );
+}
+
+/**
+ * For Ajustes: calls `goToCard` once each time that a notice opened it, when the sync card is drawn.
+ * The person has read the notice then, and it would be a nuisance on the way back.
+ */
+export function useSyncSection(isDrawn: boolean, goToCard: () => void) {
+  const { section } = useLocalSearchParams<{ section?: string }>();
+  const router = useRouter();
+  const { dismissProblem } = useSyncNotices();
+  const isAsked = useIsFocused() && isDrawn && section === SYNC_SECTION;
+  const arrive = useEffectEvent(() => {
+    goToCard();
+    dismissProblem();
+    router.setParams({ section: undefined });
+  });
+  useEffect(() => {
+    if (isAsked) {
+      arrive();
+    }
+  }, [isAsked]);
 }

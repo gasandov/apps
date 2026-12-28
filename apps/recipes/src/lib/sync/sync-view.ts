@@ -15,7 +15,7 @@ export type SyncView = Readonly<{
   extra?: string;
   canRetry: boolean;
   /** For screen readers. Undefined if it is only a passing moment, which would repeat all day. */
-  announcement: string | undefined;
+  announcement?: string;
 }>;
 
 type Surroundings = Readonly<{

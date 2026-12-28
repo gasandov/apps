@@ -13,7 +13,7 @@ type IngredientRowProps = Readonly<{
   row: IngredientDraft;
   /** 1-based, as the user counts rows. */
   position: number;
-  error: string | undefined;
+  error?: string;
   open: boolean;
   onToggle: () => void;
   onChange: (row: IngredientDraft) => void;

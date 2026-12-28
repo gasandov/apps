@@ -10,9 +10,8 @@ export function LostRecipesNotice() {
     return null;
   }
   return (
-    <BannerFrame>
+    <BannerFrame actions={<DismissButton onPress={dismiss} />}>
       <Notice {...text} icon="circle-info" role="status" />
-      <DismissButton onPress={dismiss} />
     </BannerFrame>
   );
 }

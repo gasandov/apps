@@ -22,7 +22,7 @@ type SyncProviderProps = Readonly<
     | { access?: undefined; onRecipesLost?: undefined }
     | {
         /** Another object is another connection, so keep the same one while the space is the same. */
-        access: SyncAccess | undefined;
+        access?: SyncAccess;
         /** Gets the recipes with changes made here that another device deleted, once each. */
         onRecipesLost: (recipes: readonly LostRecipe[]) => void;
       }

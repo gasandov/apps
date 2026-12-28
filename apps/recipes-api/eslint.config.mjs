@@ -14,6 +14,15 @@ export default defineConfig([
       'object-shorthand': ['error', 'always'],
       // No two switch cases with the same test.
       'no-duplicate-case': 'error',
+      // Optional fields (root CLAUDE.md, rule 14).
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'TSPropertySignature[optional=false] > TSTypeAnnotation > TSUnionType > TSUndefinedKeyword',
+          message: 'Write `name?: Type`, not `name: Type | undefined` (react-practices skill).',
+        },
+      ],
     },
   },
 ]);

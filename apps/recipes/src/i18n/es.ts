@@ -736,7 +736,7 @@ export const es = {
         spaceFull: {
           title: 'Tu espacio en la nube está lleno',
           detail:
-            'Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Puedes eliminar las que no uses y tocar «Reintentar», aunque eso libera poco espacio.',
+            'Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Puedes eliminar las que no uses y tocar «Reintentar», aunque eso libera poco espacio. También se eliminarán en tus otros dispositivos.',
         },
         tooManyConnections: {
           title: 'Hay demasiadas conexiones abiertas',

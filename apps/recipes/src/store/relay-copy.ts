@@ -42,7 +42,7 @@ export type CopyResult = Readonly<{
    * that a clock is wrong: copy again from this moment on (ms) and the first of
    * it goes through. It stays where it is until then.
    */
-  heldUntil: number | undefined;
+  heldUntil?: number;
 }>;
 
 /** Tells which times one copy takes, and remembers what it leaves for later. */

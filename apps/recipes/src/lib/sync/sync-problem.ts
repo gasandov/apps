@@ -7,17 +7,19 @@ import type { TooLarge } from './too-large';
 /**
  * Why sync needs the person, for the notice outside Ajustes. Nothing that passes by itself is here,
  * nor the mock recipes of development: the card in Ajustes says those.
+ *
+ * Each is about what the space refused after it let the device in (`content`), about the whole
+ * device, or only about one tab, while another one may sync well.
  */
 const KINDS = {
-  /** What the space refused, after it let the device in. */
   spaceFull: 'content',
   partTooLarge: 'content',
   longText: 'content',
-  invalid: 'connection',
-  revoked: 'connection',
-  tooManyConnections: 'connection',
-  wrongClock: 'connection',
-  notLoaded: 'connection',
+  invalid: 'device',
+  revoked: 'device',
+  wrongClock: 'device',
+  tooManyConnections: 'tab',
+  notLoaded: 'tab',
 } as const;
 
 export type SyncProblem = Readonly<{
@@ -67,6 +69,9 @@ export function nextProblem(
   return now?.key === before?.key ? before : now;
 }
 
+/** Its dismissal is only for this tab, while it is open, and the others neither see it nor end it. */
+export const isOfOneTab = ({ kind }: SyncProblem) => KINDS[kind] === 'tab';
+
 /** More than there can be at once, unless recipes with long texts keep coming. */
 const MAX_DISMISSED = 20;
 
@@ -100,9 +105,39 @@ export function stillDismissed(before: Dismissed, state: AppSyncState): Dismisse
     return before;
   }
   const isConnection = (key: string) =>
-    Object.entries(KINDS).some(([kind, about]) => kind === key && about === 'connection');
+    Object.entries(KINDS).some(([kind, about]) => kind === key && about !== 'content');
   const left = before.filter((key) => !isConnection(key));
   return left.length === before.length ? before : left.length === 0 ? NONE_DISMISSED : left;
+}
+
+/** What this tab knows of the problems, from one state of the connection to the next. */
+export type SeenSync = Readonly<{
+  state: AppSyncState;
+  problem?: SyncProblem;
+  /** The text that made sync stop, if that was it. */
+  tooLarge?: TooLarge;
+  /** The dismissed problems that are only of this tab. */
+  dismissedHere: Dismissed;
+}>;
+
+const NOTHING_SEEN: SeenSync = { state: { status: 'off' }, dismissedHere: NONE_DISMISSED };
+
+/** `find` goes through all the recipes, so it is only called when the space refused something. */
+export function seeSync(
+  state: AppSyncState,
+  find: () => TooLarge | undefined,
+  before = NOTHING_SEEN,
+): SeenSync {
+  const isRefused =
+    state.status === 'stopped' && (state.reason === 'spaceFull' || state.reason === 'partTooLarge');
+  const tooLarge = isRefused ? find() : undefined;
+  return {
+    state,
+    tooLarge,
+    problem: nextProblem(before.problem, state, tooLarge),
+    dismissedHere:
+      state.status === 'off' ? NONE_DISMISSED : stillDismissed(before.dismissedHere, state),
+  };
 }
 
 /** The text that is too long, by the name of its recipe. */
