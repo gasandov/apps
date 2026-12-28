@@ -594,6 +594,19 @@ describe('a new code', () => {
     expectNoOldCode();
   });
 
+  it('is saved although the card is gone when it comes', async () => {
+    await start({ isMember: true });
+    const answer = later(mockClient.replaceCode);
+    await ask();
+    await act(async () => root.unmount());
+    root = createTestRoot();
+    await answer({ code: NEW_CODE });
+    expect(mockScreen.texts).not.toContain(strings.codeMayBeOld);
+    await press(strings.showCode);
+    expect(mockScreen.texts).toContain(NEW_SHOWN);
+    expect(mockScreen.qr).toBe(NEW_QR);
+  });
+
   it('is not offered to a removed device', async () => {
     mockSync.state = { status: 'stopped', reason: 'revoked' };
     await start({ isMember: true, codeMayBeOld: true });

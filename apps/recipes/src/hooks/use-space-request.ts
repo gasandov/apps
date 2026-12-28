@@ -17,7 +17,10 @@ export function requestAfter(answer: MembershipAnswer): SpaceRequest {
     : { status: 'failed', error: answer.error };
 }
 
-/** Creating or joining a space, for a dialog that may be closed before the answer comes. */
+/**
+ * Creating or joining a space, or replacing its code, for a dialog that may be closed before the
+ * answer comes. A new code can't be cancelled: it is kept, and the card shows it later.
+ */
 export function useSpaceRequest() {
   const [request, setRequest] = useState<SpaceRequest>({ status: 'idle' });
   // Not state: `cancel` and the cleanup need the one that is running now, and it is never shown.

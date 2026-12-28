@@ -7,7 +7,6 @@ import { FieldError } from '@/components/recipes/form-field';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { SyncCode } from '@/components/sync/sync-code';
 import { Text } from '@/components/ui/text';
-import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
 import { appMembership } from '@/lib/sync/app-membership';
 import { textOfSyncError } from '@/lib/sync/sync-view';
@@ -86,28 +85,28 @@ export function DisconnectDialog({
       onBackdropPress={close}
       onClosed={onClosed}
       footer={
-        <VStack space="md">
-          {reason === 'codeInDoubt' ? (
-            <DialogButton
-              label={strings.replaceCode}
-              onPress={() => {
-                close();
-                onReplaceCode();
-              }}
-            />
-          ) : null}
-          <ConfirmActions
-            confirmLabel={texts.confirm}
-            cancelLabel={strings.cancel}
-            destructive
-            onConfirm={() => void disconnect()}
-            onCancel={close}
-          />
-        </VStack>
+        <ConfirmActions
+          confirmLabel={texts.confirm}
+          cancelLabel={strings.cancel}
+          destructive
+          onConfirm={() => void disconnect()}
+          onCancel={close}
+        />
       }
     >
       {/* First, so that it is in view on any screen. */}
-      {reason === 'codeInDoubt' ? <Text bold>{texts.codeInDoubt}</Text> : null}
+      {reason === 'codeInDoubt' ? (
+        <>
+          <Text bold>{texts.codeInDoubt}</Text>
+          <DialogButton
+            label={strings.replaceCode}
+            onPress={() => {
+              close();
+              onReplaceCode();
+            }}
+          />
+        </>
+      ) : null}
       <Text>{isConnected ? texts.message : texts[reason]}</Text>
       {reason === 'member' ? <Text bold>{texts.saveCode}</Text> : null}
       {code === undefined ? null : <SyncCode code={code} />}
