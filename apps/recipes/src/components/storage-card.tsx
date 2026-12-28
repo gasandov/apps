@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 
+import { BackupSection } from '@/components/backup/backup-section';
 import { Icon } from '@/components/icon';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
@@ -11,15 +12,23 @@ import { es } from '@/i18n/es';
 import { isSpaceLow, roundSpace } from '@/lib/space-use';
 import { useStorageStatus } from '@/store/store-provider';
 
-/** The Ajustes card that says where recipes are stored, what deletes them and the space they use. */
+/**
+ * The Ajustes card that says where recipes are stored, what deletes them and the space they
+ * use, and makes and restores backups.
+ */
 export function StorageCard() {
   const strings = es.deviceStorage;
   const status = useStorageStatus();
   const spaceUse = useSpaceUse();
   const isSyncing = useMembership().status === 'member';
-  // Nothing is being stored then, and the banner on every screen says so.
+  // Nothing is being stored then: the banner on every screen says so, and only a copy can help.
   if (status === 'refused' || status === 'memoryOnly') {
-    return null;
+    return (
+      <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
+        <Heading size="lg">{strings.section}</Heading>
+        <BackupSection status={status} />
+      </VStack>
+    );
   }
   const texts = isSyncing ? strings.synced : strings;
   const place = Platform.OS === 'web' ? texts.browser : texts.phone;
@@ -38,6 +47,7 @@ export function StorageCard() {
           </VStack>
         </HStack>
       ) : null}
+      <BackupSection status={status} />
     </VStack>
   );
 }
