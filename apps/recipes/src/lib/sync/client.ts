@@ -40,14 +40,10 @@ export type SyncClient = Readonly<{
   /** Removes this device from the space. `revoked` if it was no longer there. */
   disconnect: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
   /**
-   * See `SyncAccess`. Waits until the signal is aborted, or for that long (ms). `code` is the one
-   * that this device keeps, to learn whether it is still its space's.
+   * See `SyncAccess`. `code` is the one that this device keeps, to learn whether it is still its
+   * space's.
    */
-  getTicket: (
-    token: string,
-    until: number | AbortSignal,
-    code?: string,
-  ) => Promise<CodeTicketAnswer>;
+  getTicket: (token: string, signal: AbortSignal, code?: string) => Promise<CodeTicketAnswer>;
 }>;
 
 /** The server's own steps are short, and it waits 2 s at most for connections to close. */
@@ -153,13 +149,13 @@ export function createSyncClient({
       const reply = await send('device', { ...asDevice(token), method: 'DELETE' });
       return 'error' in reply ? reply : { done: true };
     },
-    async getTicket(token, until, code) {
+    async getTicket(token, signal, code) {
       const { headers } = asDevice(token);
       const init =
         code === undefined
           ? { headers }
           : { headers: { ...headers, ...JSON_BODY }, body: JSON.stringify({ code }) };
-      const reply = await send('ticket', init, until);
+      const reply = await send('ticket', init, signal);
       if ('error' in reply) {
         const { error } = reply;
         if (error === 'revoked' || error === 'daily_limit') {

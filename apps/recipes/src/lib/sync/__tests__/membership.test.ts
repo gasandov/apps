@@ -733,6 +733,17 @@ describe('what the server says of the kept code with each ticket', () => {
     expect(client.getTicket).toHaveBeenLastCalledWith(A.token, signal, undefined);
   });
 
+  it('is ignored if the device joined again meanwhile, also with the same code', async () => {
+    const device = createKept({ codeMayBeOld: true });
+    const { membership } = device.open(
+      saying(true, async () => {
+        device.kept = JSON.stringify({ ...A, id: 'two', codeMayBeOld: true });
+      }),
+    );
+    await accessOf(membership).getTicket(signal);
+    expect(membership.getState()).toEqual({ ...member('A', true), id: 'two' });
+  });
+
   it.each(['canRead', 'canWrite'] as const)('never stops the connection: no %s', async (can) => {
     const device = createKept();
     const { kept } = device;
@@ -787,6 +798,43 @@ describe('what the server says of the kept code with each ticket', () => {
       stop();
       await jest.advanceTimersByTimeAsync(60 * 60_000);
       expect(getTicket).toHaveBeenCalledTimes(3);
+    });
+
+    /** A server that never answers, but notes who still waits. */
+    function createSilent() {
+      const signals: AbortSignal[] = [];
+      const getTicket = jest.fn(
+        (_token: string, signal: AbortSignal) =>
+          new Promise<never>((_resolve, reject) => {
+            signals.push(signal);
+            signal.addEventListener('abort', () => reject(new Error('Aborted')));
+          }),
+      );
+      const { membership } = createKept({ codeMayBeOld: true }).open({ getTicket });
+      membership.getState();
+      return { membership, getTicket, signals };
+    }
+
+    it('gives up a check when it is stopped, and does not plan another', async () => {
+      const { membership, getTicket, signals } = createSilent();
+      const stop = membership.settleDoubt();
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(signals.map(({ aborted }) => aborted)).toEqual([false]);
+      stop();
+      expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
+      await jest.advanceTimersByTimeAsync(60 * 60_000);
+      expect(getTicket).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits 30 seconds for the answer, and tries again a minute later', async () => {
+      const { membership, signals } = createSilent();
+      membership.settleDoubt();
+      await jest.advanceTimersByTimeAsync(29_000);
+      expect(signals.map(({ aborted }) => aborted)).toEqual([false]);
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
     });
 
     it('is not asked again if there are no more tickets today', async () => {

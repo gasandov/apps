@@ -277,12 +277,12 @@ export function createMembershipStore({
   /** Gets a ticket and, with it, learns whether the code is still good. That never stops it. */
   async function getTicket(
     { id, token }: Pick<Membership, 'id' | 'token'>,
-    until: number | AbortSignal,
+    signal: AbortSignal,
   ): Promise<TicketAnswer> {
     refresh();
     const asked = membership?.id === id ? membership : undefined;
     const wasSettled = asked?.asking.some(isRunning) === false;
-    const answer = await client.getTicket(token, until, asked?.code);
+    const answer = await client.getTicket(token, signal, asked?.code);
     if (asked !== undefined && !('error' in answer)) {
       learn(asked, wasSettled, answer.codeIsCurrent);
     }
@@ -411,7 +411,9 @@ export function createMembershipStore({
       }),
     settleDoubt() {
       let isStopped = false;
+      /** One at a time: until the next check, and then the limit of that one. */
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let waiting: AbortController | undefined;
       function plan(ms: number, againMs: number) {
         timer = setTimeout(() => void check(againMs), ms);
       }
@@ -426,7 +428,11 @@ export function createMembershipStore({
           return;
         }
         // Nobody uses the ticket. If it is refused, the next connection says what is wrong.
-        const answer = await getTicket(asked, SYNC_LIMIT_MS).catch(() => undefined);
+        const controller = new AbortController();
+        waiting = controller;
+        timer = setTimeout(() => controller.abort(), SYNC_LIMIT_MS);
+        const answer = await getTicket(asked, controller.signal).catch(() => undefined);
+        clearTimeout(timer);
         if (!isStopped && (answer === undefined || !('error' in answer))) {
           plan(againMs, 2 * againMs); // Then it does nothing if this settled it.
         }
@@ -435,6 +441,7 @@ export function createMembershipStore({
       return () => {
         isStopped = true;
         clearTimeout(timer);
+        waiting?.abort();
       };
     },
     disconnect: () =>

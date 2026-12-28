@@ -72,9 +72,9 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
       joinSpace: async (code) => note(await client.joinSpace(code)),
       replaceCode: async (token) => note(await client.replaceCode(token)),
       disconnect: client.disconnect,
-      getTicket: async (token, until, code) => {
+      getTicket: async (token, signal, code) => {
         secrets.push(token, ...(code === undefined ? [] : [code]));
-        return note(await client.getTicket(token, until, code));
+        return note(await client.getTicket(token, signal, code));
       },
     };
   }
