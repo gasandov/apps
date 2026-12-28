@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { VStack } from '@/components/ui/vstack';
+import { useFontScale } from '@/hooks/use-font-scale';
 import { focusOn } from '@/lib/focus-on';
 
 type Placement = 'center' | 'bottom';
@@ -130,7 +131,8 @@ export function AppDialog({
     wasVisible.current = visible;
   }, [visible]);
 
-  const { height, fontScale } = useWindowDimensions();
+  const { height } = useWindowDimensions();
+  const fontScale = useFontScale();
   const fixedFooter = height / fontScale >= MIN_HEIGHT_FOR_FIXED_FOOTER;
   const styles = PLACEMENTS[placement];
   // The dialog is still drawn while it fades out, and nothing in it may answer by then.

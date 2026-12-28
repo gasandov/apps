@@ -1,25 +1,27 @@
 import type { CellOrUndefined } from 'tinybase';
 
-import { timeJustAfter, timeOf } from '@/store/change-times';
+import { MAX_AHEAD_MS, timeJustAfter, timeOf } from '@/store/change-times';
 import type { AppStore } from '@/store/create-store';
-import { allCells, type Cells, type Changes, mapIds } from '@/store/mergeable-stamps';
+import { allCells, type Cells, type Changes } from '@/store/mergeable-stamps';
 import { mealOutRowId, menuIdForWeek } from '@/store/menus';
 
 import type { BackupData, BackupRecipe, BackupWeek } from './backup-json';
 import {
+  createLineFinder,
   createRowHistory,
-  idToRestore,
+  idInRecipe,
+  type LineTable,
   type PlannedRecipe,
   type RestorePlan,
   type RowHistory,
 } from './restore-plan';
 
 /**
- * The time of what tells that a row is there (the `marker` of `deletion-rule.ts`).
- * With the oldest one, a deletion made elsewhere always wins whole. Any other could
- * be between that deletion and an edit, and leave half a recipe.
+ * Loses to anything else. What tells that a row is there (the `marker` of
+ * `deletion-rule.ts`) always gets it, so that a deletion made elsewhere wins whole. Any
+ * other time could be between that deletion and an edit, and leave half a recipe.
  */
-const MARKER_TIME = timeOf(1);
+const OLDEST_TIME = timeOf(1);
 
 type Row = Readonly<Record<string, CellOrUndefined>>;
 
@@ -43,7 +45,7 @@ function createWriter(store: AppStore): Writer {
   return {
     changes,
     addRow: (tableId, rowId, marker, cells, time) =>
-      write(tableId, rowId, { ...stamp(cells, time), ...stamp(marker, MARKER_TIME) }),
+      write(tableId, rowId, { ...stamp(cells, time), ...stamp(marker, OLDEST_TIME) }),
     updateRow(tableId, rowId, cells, time) {
       const here = allCells(store, { [tableId]: { [rowId]: true } })[tableId]?.[rowId] ?? {};
       const changed = Object.entries(cells).flatMap(
@@ -60,7 +62,7 @@ function createWriter(store: AppStore): Writer {
 }
 
 /** The rows of each recipe that the store has, by recipe. */
-function rowIdsByRecipe(store: AppStore, tableId: 'recipeIngredients' | 'recipeSteps') {
+function rowIdsByRecipe(store: AppStore, tableId: LineTable) {
   const ids = new Map<string, string[]>();
   for (const [rowId, { recipeId }] of Object.entries(store.getTable(tableId))) {
     const ofRecipe = ids.get(recipeId) ?? [];
@@ -71,43 +73,37 @@ function rowIdsByRecipe(store: AppStore, tableId: 'recipeIngredients' | 'recipeS
 }
 
 /**
- * Writes the lines or steps of recipes. Those that a recipe has here and not in the
- * file go, as with any edit: only recipes that are updated have any.
+ * Writes the lines or steps of a planned recipe. Those that it has here and not in the
+ * file go, as with any edit, but only if the file has a later one.
  */
-function createChildWriter(
+function createLineWriter(
   store: AppStore,
   history: RowHistory,
   writer: Writer,
-  tableId: 'recipeIngredients' | 'recipeSteps',
+  tableId: LineTable,
 ) {
+  const find = createLineFinder(store, history, tableId);
   const idsHere = rowIdsByRecipe(store, tableId);
-  const used = new Set<string>();
-  return (recipeId: string, rows: readonly (Row & Readonly<{ id: string }>)[], time: string) => {
-    const left = new Set(idsHere.get(recipeId));
+  return (
+    { recipe, id: recipeId, action }: PlannedRecipe,
+    rows: readonly (Row & Readonly<{ id: string }>)[],
+    time: string,
+  ) => {
+    const isRepair = action === 'repaired';
+    const left = new Set(isRepair ? [] : idsHere.get(recipeId));
     rows.forEach(({ id, ...cells }, position) => {
-      const rowId = idToRestore(
-        id,
-        (candidate) =>
-          used.has(candidate) || (history.wasEverHere(tableId, candidate) && !left.has(candidate)),
-      );
-      used.add(rowId);
-      if (left.delete(rowId)) {
-        writer.updateRow(tableId, rowId, { ...cells, position }, time);
-      } else {
+      const { rowId, isHere } = find(id, { from: recipe.id, to: recipeId });
+      left.delete(rowId);
+      if (!isHere) {
         writer.addRow(tableId, rowId, { recipeId }, { ...cells, position }, time);
+      } else if (!isRepair) {
+        writer.updateRow(tableId, rowId, { ...cells, position }, time);
       }
     });
     for (const rowId of left) {
-      const deleted = mapIds(
-        allCells(store, { [tableId]: { [rowId]: true } })[tableId]?.[rowId] ?? {},
-        () => true,
-      );
-      writer.updateRow(
-        tableId,
-        rowId,
-        Object.fromEntries(Object.keys(deleted).map((cellId) => [cellId, undefined])),
-        time,
-      );
+      const cells = allCells(store, { [tableId]: { [rowId]: true } })[tableId]?.[rowId] ?? {};
+      const deleted = Object.keys(cells).map((cellId) => [cellId, undefined]);
+      writer.updateRow(tableId, rowId, Object.fromEntries(deleted), time);
     }
   };
 }
@@ -136,13 +132,18 @@ function addWeek(
 ) {
   const menuId = menuIdForWeek(weekStart);
   if (!store.hasRow('menus', menuId)) {
-    writer.addRow('menus', menuId, { weekStart }, { generatedBy: 'user' }, MARKER_TIME);
+    writer.addRow('menus', menuId, { weekStart }, { generatedBy: 'user' }, OLDEST_TIME);
   }
   for (const { id, recipeId, ...placement } of dishes) {
-    const plannedRecipe = recipeIds.get(recipeId);
+    const to = recipeIds.get(recipeId);
+    if (to === undefined) {
+      continue;
+    }
+    const wasEverHere = (dishId: string) => history.wasEverHere('menuItems', dishId);
+    const dishId = idInRecipe(id, { from: recipeId, to }, wasEverHere);
     // What was taken off the menu or the list here stays off.
-    if (plannedRecipe !== undefined && !history.wasEverHere('menuItems', id)) {
-      writer.addRow('menuItems', id, { menuId }, { ...placement, recipeId: plannedRecipe }, time);
+    if (!wasEverHere(id) && !wasEverHere(dishId)) {
+      writer.addRow('menuItems', dishId, { menuId }, { ...placement, recipeId: to }, time);
     }
   }
   for (const { day, meal } of mealsOut) {
@@ -179,12 +180,15 @@ export function changesToRestore(
 ): Changes {
   const history = createRowHistory(store);
   const writer = createWriter(store);
-  const writeLines = createChildWriter(store, history, writer, 'recipeIngredients');
-  const writeSteps = createChildWriter(store, history, writer, 'recipeSteps');
-  // Never from the future, which would not sync until then.
-  const timeAt = (ms: number) => timeOf(Math.min(Math.max(1, ms), now));
+  const writeLines = createLineWriter(store, history, writer, 'recipeIngredients');
+  const writeSteps = createLineWriter(store, history, writer, 'recipeSteps');
+  // A date from the future is of a wrong clock and says nothing, so it wins over no other
+  // edit. It would not sync until then either.
+  const timeAt = (ms: number) =>
+    ms > now + MAX_AHEAD_MS ? OLDEST_TIME : timeOf(Math.min(Math.max(1, ms), now));
 
-  function restoreRecipe({ recipe, id, action }: PlannedRecipe) {
+  function restoreRecipe(planned: PlannedRecipe) {
+    const { recipe, id, action } = planned;
     const time = timeAt(recipe.updatedAt);
     const photoUri = photoUris.get(id);
     const photo = photoUri === undefined ? {} : { photoUri };
@@ -201,8 +205,8 @@ export function changesToRestore(
       );
     }
     if (action !== 'same' && action !== 'newerHere') {
-      writeLines(id, recipe.ingredients, time);
-      writeSteps(id, recipe.steps, time);
+      writeLines(planned, recipe.ingredients, time);
+      writeSteps(planned, recipe.steps, time);
     }
     if (recipe.favoriteAt !== undefined) {
       const markedAt = timeAt(recipe.favoriteAt);

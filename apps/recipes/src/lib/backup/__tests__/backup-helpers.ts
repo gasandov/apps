@@ -111,3 +111,51 @@ export async function openDevice(disk: { text?: string; isFull?: boolean } = {})
   await storage.start(() => undefined);
   return { store, storage, disk, ...files };
 }
+
+/**
+ * The same small backup, of a recipe with a photo, packed by other programs:
+ * - `ditto`: `ditto -c -k --keepParent` of a Mac, inside a folder. Has other extra data
+ *   in the header of each file than in the list of files, and the sizes after each file.
+ * - `comments`: Python's `zipfile`, with a comment in each file.
+ * - `zip64`: the same with `ZIP64_LIMIT` lowered, so that the numbers are in ZIP64. In the
+ *   usual end they were replaced with ones, as programs do when they don't fit.
+ */
+export const PACKED_BY_OTHERS = {
+  ditto: Buffer.from(
+    'UEsDBAoAAAAAABe5m10AAAAAAAAAAAAAAAAIABAAcmVjZXRhcy9VWAwA3e4xa93uMWv1AQAAUEsDBAoAAAAAABe5m1' +
+      '0AAAAAAAAAAAAAAAAOABAAcmVjZXRhcy9mb3Rvcy9VWAwA3e4xa93uMWv1AQAAUEsDBBQACAAIABe5m10AAAAAAAAA' +
+      'AAAAAAATABAAcmVjZXRhcy9mb3Rvcy9hLmpwZ1VYDADd7jFr3e4xa/UBAAD7f+P/AwYWVtb/BxgEOVg2sDmwEg8AUE' +
+      'sHCOsSFVkWAAAAPAAAAFBLAwQUAAgACAAXuZtdAAAAAAAAAAAAAAAAFAAQAHJlY2V0YXMvcmVjZXRhcy5qc29uVVgM' +
+      'AN3uMWvd7jFr9QEAADWNvQ6DMAyE38VzQk1UdcjWZ6BTK4ZADE1/SJQYFsS711StdJLv5O90Kwwxvx2DhUx9SFR05/' +
+      'rnnEDBQrmEOIGt1f8J9rZC8EIHr2thOPCLJDYxOYmdK9RQXsI0CntUMCfvmPx5HzBoThprjeaCaL+qEPEqPeEz+UAT' +
+      '7xOtgsKUfjbdI0epD3LKwVWPNMLWbh9QSwcIoxxP45EAAAC6AAAAUEsBAhUDCgAAAAAAF7mbXQAAAAAAAAAAAAAAAA' +
+      'gADAAAAAAAAAAAQO1BAAAAAHJlY2V0YXMvVVgIAN3uMWvd7jFrUEsBAhUDCgAAAAAAF7mbXQAAAAAAAAAAAAAAAA4A' +
+      'DAAAAAAAAAAAQO1BNgAAAHJlY2V0YXMvZm90b3MvVVgIAN3uMWvd7jFrUEsBAhUDFAAIAAgAF7mbXesSFVkWAAAAPA' +
+      'AAABMADAAAAAAAAAAAQKSBcgAAAHJlY2V0YXMvZm90b3MvYS5qcGdVWAgA3e4xa93uMWtQSwECFQMUAAgACAAXuZtd' +
+      'oxxP45EAAAC6AAAAFAAMAAAAAAAAAABApIHZAAAAcmVjZXRhcy9yZWNldGFzLmpzb25VWAgA3e4xa93uMWtQSwUGAA' +
+      'AAAAQABAAlAQAAvAEAAAAA',
+    'base64',
+  ),
+  comments: Buffer.from(
+    'UEsDBBQAAAAIAABQm12jHE/jkQAAALoAAAAMAAAAcmVjZXRhcy5qc29uNY29DoMwDITfxXNCTVR1yNZnoFMrhkAMTX' +
+      '9IlBgWxLvXVK10ku/k73QrDDG/HYOFTH1IVHTn+uecQMFCuYQ4ga3V/wn2tkLwQgeva2E48IskNjE5iZ0r1FBewjQK' +
+      'e1QwJ++Y/HkfMGhOGmuN5oJov6oQ8So94TP5QBPvE62CwpR+Nt0jR6kPcsrBVY80wtZuH1BLAwQUAAAACAAAUJtd6x' +
+      'IVWRYAAAA8AAAACwAAAGZvdG9zL2EuanBn+3/j/wMGFlbW/wcYBDlYNrA5sBIPAFBLAQIUAxQAAAAIAABQm12jHE/j' +
+      'kQAAALoAAAAMAAAAFQAAAAAAAACAAQAAAAByZWNldGFzLmpzb25ub3RhIGRlIG90cm8gcHJvZ3JhbWFQSwECFAMUAA' +
+      'AACAAAUJtd6xIVWRYAAAA8AAAACwAAABUAAAAAAAAAgAG7AAAAZm90b3MvYS5qcGdub3RhIGRlIG90cm8gcHJvZ3Jh' +
+      'bWFQSwUGAAAAAAIAAgCdAAAA+gAAAAAA',
+    'base64',
+  ),
+  zip64: Buffer.from(
+    'UEsDBC0AAAAIAABQm12jHE/j//////////8MABQAcmVjZXRhcy5qc29uAQAQALoAAAAAAAAAkQAAAAAAAAA1jb0Ogz' +
+      'AMhN/Fc0JNVHXI1megUyuGQAxNf0iUGBbEu9dUrXSS7+TvdCsMMb8dg4VMfUhUdOf655xAwUK5hDiBrdX/Cfa2QvBC' +
+      'B69rYTjwiyQ2MTmJnSvUUF7CNAp7VDAn75j8eR8waE4aa43mgmi/qhDxKj3hM/lAE+8TrYLClH423SNHqQ9yysFVjz' +
+      'TC1m4fUEsDBC0AAAAIAABQm13rEhVZ//////////8LABQAZm90b3MvYS5qcGcBABAAPAAAAAAAAAAWAAAAAAAAAPt/' +
+      '4/8DBhZW1v8HGAQ5WDawObASDwBQSwECLQMtAAAACAAAUJtdoxxP4///////////DAAUABUAAAAAAAAAgAEAAAAAcm' +
+      'VjZXRhcy5qc29uAQAQALoAAAAAAAAAkQAAAAAAAABub3RhIGRlIG90cm8gcHJvZ3JhbWFQSwECLQMtAAAACAAAUJtd' +
+      '6xIVWf//////////CwAcABUAAAAAAAAAgAH/////Zm90b3MvYS5qcGcBABgAPAAAAAAAAAAWAAAAAAAAAM8AAAAAAA' +
+      'AAbm90YSBkZSBvdHJvIHByb2dyYW1hUEsGBiwAAAAAAAAALQAtAAAAAAAAAAAAAgAAAAAAAAACAAAAAAAAAM0AAAAA' +
+      'AAAAIgEAAAAAAABQSwYHAAAAAO8BAAAAAAAAAQAAAFBLBQYAAAAA////////////////AAA=',
+    'base64',
+  ),
+};

@@ -14,9 +14,18 @@ import {
   WEEK,
 } from '@/store/__tests__/sync-helpers';
 
+import { BACKUP_LIMITS, type BackupLimits } from '../limits';
 import { readBackup } from '../read-backup';
 import { writeBackup } from '../write-backup';
-import { backupOf, fakePhoto, memoryFile, openBackup, sourceOf, zipOf } from './backup-helpers';
+import {
+  backupOf,
+  fakePhoto,
+  memoryFile,
+  openBackup,
+  PACKED_BY_OTHERS,
+  sourceOf,
+  zipOf,
+} from './backup-helpers';
 
 jest.mock('@/lib/uuid', () => ({}));
 
@@ -218,6 +227,88 @@ describe('a file that is not a good backup', () => {
       backup: { problems: [], data: { recipes: [{ photo: 'fotos/a.jpg' }] } },
     });
   });
+});
+
+describe('a backup packed by another program', () => {
+  it.each(['ditto', 'comments', 'zip64'] as const)('is read whole: %s', async (name) => {
+    const { data, problems, isCut, loadPhoto } = await openBackup(
+      new Uint8Array(PACKED_BY_OTHERS[name]),
+    );
+    expect(isCut).toBe(false);
+    expect(problems).toEqual([]);
+    expect(data.recipes).toMatchObject([{ title: 'Sopa', photo: 'fotos/a.jpg' }]);
+    expect(await loadPhoto('fotos/a.jpg')).toHaveLength(60);
+  });
+
+  it.each(['', 'recetas\\'])('may separate folders as Windows does: "%s"', async (folder) => {
+    const reading = await readFiles({
+      [`${folder}recetas.json`]: jsonOf({ recipes: [recipe('id-1', { photo: 'fotos/a.jpg' })] }),
+      [`${folder}fotos\\a.jpg`]: fakePhoto(),
+    });
+    expect(reading).toMatchObject({
+      ok: true,
+      backup: { problems: [], data: { recipes: [{ photo: 'fotos/a.jpg' }] } },
+    });
+  });
+
+  it('may already be unpacked: then only its photos are missing', async () => {
+    const json = jsonOf({ recipes: [recipe('id-1', { photo: 'fotos/a.jpg' }), recipe('id-2')] });
+    const { data, problems } = await openBackup(new Uint8Array(Buffer.from(json)));
+    expect(data.recipes.map(({ id, photo }) => [id, photo])).toEqual([
+      ['id-1', undefined],
+      ['id-2', undefined],
+    ]);
+    expect(problems).toEqual([{ kind: 'photo', name: 'Receta id-1' }]);
+  });
+});
+
+describe('the limits', () => {
+  /** Two recipes with a photo of 5,000 bytes each. */
+  function twoRecipes() {
+    const store = createAppStore(undefined, now);
+    for (const title of ['Una', 'Dos']) {
+      addRecipe(store, pastaInput({ title, photoUri: `photo:${title}` }), deps);
+    }
+    return store;
+  }
+  async function writeWith(limits: Partial<BackupLimits>) {
+    const file = memoryFile();
+    const result = await writeBackup({
+      store: twoRecipes(),
+      readPhoto: async () => fakePhoto(1, { bytes: 5000 }),
+      write: file.write,
+      limits: { ...BACKUP_LIMITS, ...limits },
+    });
+    return { ...result, bytes: file.bytes() };
+  }
+
+  it.each(['textBytes', 'textLists', 'rows'] as const)(
+    'refuses to make a backup that could not be read: %s',
+    async (limit) => {
+      await expect(writeWith({ [limit]: 3 })).rejects.toThrow('more recipes');
+    },
+  );
+
+  it.each([{ totalBytes: 12_000 }, { entries: 2 }])(
+    'leaves out the photos that do not fit: %p',
+    async (limits) => {
+      const { recipes, photos, problems } = await writeWith(limits);
+      expect({ recipes, photos, problems }).toEqual({
+        recipes: 2,
+        photos: 1,
+        problems: [{ kind: 'photo', name: 'Dos' }],
+      });
+    },
+  );
+
+  it.each([{ totalBytes: 9000 }, { textBytes: 100 }, { textLists: 3 }])(
+    'refuses to read more than %p',
+    async (limits) => {
+      const { bytes } = await writeWith({});
+      const reading = await readBackup(sourceOf(bytes), { ...BACKUP_LIMITS, ...limits });
+      expect(reading).toEqual({ ok: false, problem: 'tooBig' });
+    },
+  );
 });
 
 describe('what is wrong inside a backup', () => {

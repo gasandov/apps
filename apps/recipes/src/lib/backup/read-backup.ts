@@ -1,3 +1,4 @@
+import { countNested } from '@apps/shared';
 import { strFromU8 } from 'fflate';
 
 import {
@@ -8,7 +9,7 @@ import {
   RECIPES_PATH,
 } from './backup-json';
 import { isBackupPhoto } from './jpeg';
-import { BACKUP_LIMITS } from './limits';
+import { BACKUP_LIMITS, type BackupLimits } from './limits';
 import {
   type ByteSource,
   openZip,
@@ -51,22 +52,40 @@ function findRecipes({ entries }: Zip): ZipEntry | undefined {
     .sort((a, b) => a.path.length - b.path.length)[0];
 }
 
-async function readChecked(source: ByteSource): Promise<BackupReading> {
-  const zip = await openZip(source);
+/**
+ * A `recetas.json` by itself: Safari on a Mac may unpack what it downloads, and then
+ * that is the file people find. It has every recipe, and its photos count as missing.
+ */
+async function readBareText(source: ByteSource, limits: BackupLimits): Promise<BackupReading> {
+  // Only a backup starts like this, so another file, maybe a huge one, isn't read whole.
+  const start = strFromU8(await source.read(0, 1));
+  if (start !== '{' || source.size > limits.textBytes) {
+    return { ok: false, problem: 'notBackup' };
+  }
+  const text = strFromU8(await source.read(0, source.size));
+  return checkBackup(text, source.size, async () => undefined, limits);
+}
+
+async function readChecked(source: ByteSource, limits: BackupLimits): Promise<BackupReading> {
+  const zip = await openZip(source).catch((error: unknown) => {
+    if (error instanceof ZipError && error.problem === 'notZip') {
+      return undefined;
+    }
+    throw error;
+  });
+  if (zip === undefined) {
+    return readBareText(source, limits);
+  }
+  const { entries, isCut } = zip;
   const recipesEntry = findRecipes(zip);
   if (recipesEntry === undefined) {
-    return { ok: false, problem: zip.isCut ? 'damaged' : 'notBackup' };
+    return { ok: false, problem: isCut ? 'damaged' : 'notBackup' };
   }
-  const text = strFromU8(await readEntry(source, recipesEntry, BACKUP_LIMITS.textBytes));
-  const parsed = parseBackupJson(text);
-  if (!parsed.ok) {
-    return parsed;
-  }
-
+  const text = strFromU8(await readEntry(source, recipesEntry, limits.textBytes));
   const folder = recipesEntry.path.slice(0, -RECIPES_PATH.length);
   async function loadPhoto(path: string) {
     // Only looks up names in the ZIP: a path never reaches the device's own files.
-    const entry = zip.entries.get(`${folder}${path}`);
+    const entry = entries.get(`${folder}${path}`);
     try {
       const photo = entry && (await readEntry(source, entry, BACKUP_LIMITS.photoBytes));
       return photo !== undefined && isBackupPhoto(photo) ? photo : undefined;
@@ -75,14 +94,32 @@ async function readChecked(source: ByteSource): Promise<BackupReading> {
     }
   }
 
+  return checkBackup(text, recipesEntry.size, loadPhoto, limits, isCut);
+}
+
+/** Checks the text of a backup, which took `textBytes`, and each of its photos. */
+async function checkBackup(
+  text: string,
+  textBytes: number,
+  loadPhoto: OpenBackup['loadPhoto'],
+  limits: BackupLimits,
+  isCut = false,
+): Promise<BackupReading> {
+  if (countNested(text) > limits.textLists) {
+    return { ok: false, problem: 'tooBig' };
+  }
+  const parsed = parseBackupJson(text);
+  if (!parsed.ok) {
+    return parsed;
+  }
   const problems = [...parsed.problems];
   const recipes: BackupRecipe[] = [];
-  let unpacked = recipesEntry.size;
+  let unpacked = textBytes;
   for (const recipe of parsed.data.recipes) {
     const { photo: path, ...withoutPhoto } = recipe;
     const photo = path === undefined ? undefined : await loadPhoto(path);
     unpacked += photo?.length ?? 0;
-    if (unpacked > BACKUP_LIMITS.totalBytes) {
+    if (unpacked > limits.totalBytes) {
       return { ok: false, problem: 'tooBig' };
     }
     if (path !== undefined && photo === undefined) {
@@ -91,18 +128,21 @@ async function readChecked(source: ByteSource): Promise<BackupReading> {
     recipes.push(photo === undefined ? withoutPhoto : recipe);
   }
   const data = { ...parsed.data, recipes };
-  return { ok: true, backup: { data, problems, isCut: zip.isCut, loadPhoto } };
+  return { ok: true, backup: { data, problems, isCut, loadPhoto } };
 }
 
 const FILE_PROBLEMS = { notZip: 'notBackup', damaged: 'damaged', tooBig: 'tooBig' } as const;
 
 /**
  * Checks a whole file and says what can be restored from it. Writes nothing. Never
- * rejects: whatever can't be read counts as damaged.
+ * rejects: whatever can't be read counts as damaged. Only tests change the limits.
  */
-export async function readBackup(source: ByteSource): Promise<BackupReading> {
+export async function readBackup(
+  source: ByteSource,
+  limits: BackupLimits = BACKUP_LIMITS,
+): Promise<BackupReading> {
   try {
-    return await readChecked(source);
+    return await readChecked(source, limits);
   } catch (error) {
     return {
       ok: false,

@@ -4,7 +4,7 @@ import type { SyncAccess } from '@/sync/access';
 
 import type { KeyValueStorage } from '../chef/device-id';
 
-import type { Entry, SyncClient, SyncErrorKind } from './client';
+import { type Entry, SYNC_LIMIT_MS, type SyncClient, type SyncErrorKind } from './client';
 import { createFirstSyncMark, createSyncAccess } from './sync-access';
 
 /** Where the device keeps its secrets for sync, and its ID there. Any call may throw. */
@@ -26,6 +26,17 @@ const TRIAL_KEY = 'recipes.syncTrial';
 /** More than a membership takes. */
 const TRIAL_TEXT = ' '.repeat(300);
 
+/** A request for a new code that hasn't ended, or whose tab was closed. */
+type Asking = Readonly<{
+  id: string;
+  at: number;
+  /** Another one was running too, so its answer may not have the last code. */
+  isMixed: boolean;
+}>;
+
+/** After this a request has surely ended, also at the server, although its tab never said so. */
+const ASKING_LIMIT_MS = 2 * SYNC_LIMIT_MS;
+
 /** What is kept on the device. */
 type Membership = Entry &
   Readonly<{
@@ -33,6 +44,8 @@ type Membership = Entry &
     id: string;
     /** See `MembershipState`. */
     codeMayBeOld: boolean;
+    /** The requests for a new code of all the tabs. */
+    asking: readonly Asking[];
   }>;
 
 export type MembershipState =
@@ -111,6 +124,19 @@ export type MembershipDeps = Readonly<{
 /** After these, the server may have replaced the code, or another device did. */
 const CODE_IN_DOUBT: ReadonlySet<SyncErrorKind> = new Set(['offline', 'unavailable', 'revoked']);
 
+const isRunning = ({ at }: Asking) => Math.abs(Date.now() - at) < ASKING_LIMIT_MS;
+
+/** None in what an earlier version of the app kept. */
+function parseAsking(saved: unknown): readonly Asking[] {
+  return Array.isArray(saved)
+    ? saved.flatMap((one: unknown) =>
+        isRecord(one) && typeof one.id === 'string' && typeof one.at === 'number'
+          ? [{ id: one.id, at: one.at, isMixed: one.isMixed === true }]
+          : [],
+      )
+    : [];
+}
+
 function parseMembership(text: string): Membership | undefined {
   let saved: unknown;
   try {
@@ -127,7 +153,13 @@ function parseMembership(text: string): Membership | undefined {
     return undefined;
   }
   const { id, code, token } = saved;
-  return { id, code, token, codeMayBeOld: saved.codeMayBeOld === true };
+  return {
+    id,
+    code,
+    token,
+    codeMayBeOld: saved.codeMayBeOld === true,
+    asking: parseAsking(saved.asking),
+  };
 }
 
 /**
@@ -258,7 +290,7 @@ export function createMembershipStore({
       return { error: 'already_member' };
     }
     const code = formatSyncCode(entry.code);
-    return save({ ...entry, id: newId(), codeMayBeOld: false })
+    return save({ ...entry, id: newId(), codeMayBeOld: false, asking: [] })
       ? { code }
       : { error: 'not_saved', code };
   }
@@ -291,27 +323,35 @@ export function createMembershipStore({
         }
         // Noted first: if the answer is lost, or the app closes, the old code may be shown but
         // not as a good one. It also shows that this device can keep the new one.
-        if (!save({ ...before, codeMayBeOld: true })) {
+        const others = before.asking.filter(isRunning).map((one) => ({ ...one, isMixed: true }));
+        const own = { id: newId(), at: Date.now(), isMixed: others.length > 0 };
+        if (!save({ ...before, codeMayBeOld: true, asking: [...others, own] })) {
           return { error: 'storage' };
         }
         const answer = await client.replaceCode(before.token);
         refresh();
         // Another tab may have left the space meanwhile, or replaced the code.
         const now = membership?.id === before.id ? membership : undefined;
-        const isReplaced = now !== undefined && now.code !== before.code;
+        // With two requests at once, only the server knows which one was the last. One of them may
+        // have no tab any more, so whoever is left can't take its own code for a good one.
+        const isSure = now?.asking.some(({ id, isMixed }) => id === own.id && !isMixed) === true;
+        const asking = now?.asking.filter(({ id }) => id !== own.id) ?? [];
         if ('error' in answer) {
-          if (now !== undefined && CODE_IN_DOUBT.has(answer.error)) {
-            save({ ...now, codeMayBeOld: true });
-          } else if (now !== undefined && !isReplaced) {
-            save({ ...now, codeMayBeOld: before.codeMayBeOld });
+          if (now !== undefined) {
+            const isInDoubt = !isSure || before.codeMayBeOld || CODE_IN_DOUBT.has(answer.error);
+            save({ ...now, asking, codeMayBeOld: isInDoubt });
           }
           return answer;
         }
         const code = formatSyncCode(answer.code);
-        if (now === undefined || !save({ ...now, code: answer.code, codeMayBeOld: isReplaced })) {
+        if (now === undefined) {
           return { error: 'not_saved', code };
         }
-        return isReplaced ? { error: 'code_in_doubt' } : { code };
+        const isSaved = save({ ...now, asking, code: answer.code, codeMayBeOld: !isSure });
+        if (!isSure) {
+          return { error: 'code_in_doubt' };
+        }
+        return isSaved ? { code } : { error: 'not_saved', code };
       }),
     disconnect: () =>
       alone(async () => {
