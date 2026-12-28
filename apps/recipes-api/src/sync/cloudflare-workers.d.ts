@@ -25,6 +25,10 @@ declare module 'cloudflare:workers' {
     transactionSync<T>(action: () => T): T;
     getAlarm(): Promise<number | null>;
     setAlarm(time: number): Promise<void>;
+    get<T>(key: string): Promise<T | undefined>;
+    put(key: string, value: string): Promise<void>;
+    /** Deletes tables, keys and the alarm (since the compatibility date 2026-02-24), all or nothing. */
+    deleteAll(): Promise<void>;
   }
 
   export interface RoomContext {

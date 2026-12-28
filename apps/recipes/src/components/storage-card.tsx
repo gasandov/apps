@@ -10,7 +10,9 @@ import { useMembership } from '@/hooks/use-membership';
 import { useSpaceUse } from '@/hooks/use-space-use';
 import { es } from '@/i18n/es';
 import { isSpaceLow, roundSpace } from '@/lib/space-use';
+import { isOut } from '@/lib/sync/sync-problem';
 import { useStorageStatus } from '@/store/store-provider';
+import { useSync } from '@/sync/sync-provider';
 
 /**
  * The Ajustes card that says where recipes are stored, what deletes them and the space they
@@ -20,7 +22,9 @@ export function StorageCard() {
   const strings = es.deviceStorage;
   const status = useStorageStatus();
   const spaceUse = useSpaceUse();
-  const isSyncing = useMembership().status === 'member';
+  const { state } = useSync();
+  // Of a space that this device is out of, the cloud may have nothing any more.
+  const isSyncing = useMembership().status === 'member' && !isOut(state);
   // Nothing is being stored then: the banner on every screen says so, and only a copy can help.
   if (status === 'refused' || status === 'memoryOnly') {
     return (

@@ -63,6 +63,7 @@ function createDevice() {
       joinSpace: jest.fn(async () => B),
       replaceCode: jest.fn(async () => ({ code: codeOf('C') })),
       disconnect: jest.fn(async () => ({ done: true }) as const),
+      deleteSpace: jest.fn(async () => ({ done: true }) as const),
       getTicket: jest.fn(async () => ({ ticket: 'ticket', serverTime: 1 })),
       ...answers,
     } satisfies SyncClient;
@@ -91,6 +92,13 @@ function accessOf(membership: MembershipStore) {
   }
   return state.access;
 }
+
+const idOf = (membership: MembershipStore) => {
+  const state = membership.getState();
+  return state.status === 'member' ? state.id : 'none';
+};
+/** As when the person was asked just now. */
+const deleteNow = (membership: MembershipStore) => membership.deleteCloudData(idOf(membership));
 
 const member = (letter: string, codeMayBeOld = false, codeIsOld = false): MembershipState =>
   expect.objectContaining({
@@ -496,6 +504,107 @@ describe('disconnecting', () => {
   });
 });
 
+describe('deleting the data in the cloud', () => {
+  it('asks nothing if the device is in another space than the one asked about', async () => {
+    const device = createDevice();
+    const { membership, client } = device.open();
+    const other = device.open().membership;
+    await membership.createSpace();
+    const asked = idOf(membership);
+    await other.disconnect();
+    await other.joinSpace('b');
+    membership.refresh();
+    accessOf(membership).markFirstSyncDone();
+    expect(await membership.deleteCloudData(asked)).toEqual({ error: 'not_member' });
+    expect(client.deleteSpace).not.toHaveBeenCalled();
+    expect(membership.getState()).toEqual(member('B'));
+  });
+
+  it('forgets the space only once the server has done it', async () => {
+    const device = createDevice();
+    const deleteSpace = jest.fn(async () => {
+      expect(membership.getState()).toEqual(member('A'));
+      return { done: true } as const;
+    });
+    const { membership, client } = device.open({ deleteSpace });
+    await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
+    expect(await deleteNow(membership)).toEqual({ deleted: true });
+    expect(deleteSpace).toHaveBeenCalledWith(A.token);
+    expect(client.disconnect).not.toHaveBeenCalled(); // There is nothing left to leave.
+    expect(device.kept).toBeNull();
+    expect(membership.getState()).toEqual({ status: 'none', wasDeleted: true });
+    expect(await membership.createSpace()).toEqual({ code: shown('A') });
+  });
+
+  it('asks nothing until the first sync is done, as the cloud may have the only copy', async () => {
+    const { membership, client } = createDevice().open();
+    await membership.joinSpace('b');
+    expect(await deleteNow(membership)).toEqual({ error: 'first_sync' });
+    expect(client.deleteSpace).not.toHaveBeenCalled();
+    expect(membership.getState()).toEqual(member('B'));
+    accessOf(membership).markFirstSyncDone();
+    expect(await deleteNow(membership)).toEqual({ deleted: true });
+    // The mark is of that space only.
+    await membership.joinSpace('b');
+    expect(await deleteNow(membership)).toEqual({ error: 'first_sync' });
+  });
+
+  it.each(['offline', 'unavailable', 'revoked'] as const)(
+    'keeps the token to ask again when the answer is %s',
+    async (error) => {
+      const deleteSpace = jest
+        .fn<ReturnType<SyncClient['deleteSpace']>, [string]>()
+        .mockResolvedValueOnce({ error })
+        .mockResolvedValueOnce({ done: true });
+      const { membership } = createDevice().open({ deleteSpace });
+      await membership.createSpace();
+      accessOf(membership).markFirstSyncDone();
+      expect(await deleteNow(membership)).toEqual({ error });
+      expect(membership.getState()).toEqual(member('A'));
+      expect(await deleteNow(membership)).toEqual({ deleted: true });
+      expect(deleteSpace.mock.calls).toEqual([[A.token], [A.token]]);
+    },
+  );
+
+  it('asks once for two presses, and nothing outside a space', async () => {
+    const { membership, client } = createDevice().open();
+    expect(await deleteNow(membership)).toEqual({ error: 'not_member' });
+    expect(client.deleteSpace).not.toHaveBeenCalled();
+    await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
+    const both = [deleteNow(membership), deleteNow(membership)];
+    expect(await Promise.all(both)).toEqual([{ deleted: true }, { error: 'busy' }]);
+    expect(client.deleteSpace).toHaveBeenCalledTimes(1);
+  });
+
+  it('says that it is done also if this device can not forget it', async () => {
+    const device = createDevice();
+    const { membership } = device.open();
+    await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
+    device.canWrite = false;
+    expect(await deleteNow(membership)).toEqual({ deleted: true });
+    expect(membership.getState()).toEqual(member('A'));
+  });
+
+  it('leaves alone the space that another tab has joined meanwhile', async () => {
+    const device = createDevice();
+    const other = device.open().membership;
+    const { membership } = device.open({
+      async deleteSpace() {
+        await other.disconnect();
+        await other.joinSpace('b');
+        return { done: true };
+      },
+    });
+    await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
+    expect(await deleteNow(membership)).toEqual({ deleted: true });
+    expect(membership.getState()).toEqual(member('B'));
+  });
+});
+
 describe('two tabs', () => {
   it('follow each other while someone watches', async () => {
     const device = createDevice();
@@ -512,6 +621,19 @@ describe('two tabs', () => {
     expect(two.getState()).toEqual({ status: 'none' });
     stop();
     expect(device.tabs.size).toBe(0);
+  });
+
+  it('know whether another one deleted the space or only left it', async () => {
+    const device = createDevice();
+    const [one, two] = [device.open().membership, device.open().membership];
+    two.watch(() => undefined);
+    await one.createSpace();
+    accessOf(one).markFirstSyncDone();
+    await deleteNow(one);
+    expect(two.getState()).toEqual({ status: 'none', wasDeleted: true });
+    await one.createSpace();
+    await one.disconnect();
+    expect(two.getState()).toEqual({ status: 'none' });
   });
 
   it('do not trust a first sync that another one did after they loaded their recipes', async () => {

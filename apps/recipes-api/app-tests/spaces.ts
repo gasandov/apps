@@ -72,6 +72,7 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
       joinSpace: async (code) => note(await client.joinSpace(code)),
       replaceCode: async (token) => note(await client.replaceCode(token)),
       disconnect: client.disconnect,
+      deleteSpace: client.deleteSpace,
       getTicket: async (token, signal, code) => {
         secrets.push(token, ...(code === undefined ? [] : [code]));
         return note(await client.getTicket(token, signal, code));
@@ -115,6 +116,8 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
       /** Its row in `sync_devices`. */
       entryId: String(entry.id),
       replaceCode: () => client.replaceCode(token),
+      deleteSpace: () => client.deleteSpace(token),
+      askTicket: () => client.getTicket(token, new AbortController().signal),
     });
   }
   type Member = Awaited<ReturnType<typeof addDevice>>;

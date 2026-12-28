@@ -2,7 +2,7 @@ import { isRecord } from '../guard/parse';
 import type { Database, QueryResult } from './database';
 import { hashSecret, newCode, newToken } from './secrets';
 
-/** The space in a statement's `RETURNING space_id`, or undefined if it changed nothing. */
+/** The space in the first row of a statement that gives `space_id`, or undefined without rows. */
 function returnedSpace(result: QueryResult | undefined): string | undefined {
   const row = result?.results[0];
   return isRecord(row) && typeof row.space_id === 'string' ? row.space_id : undefined;
@@ -89,6 +89,15 @@ export async function replaceCode(
   ]);
   const spaceId = returnedSpace(results[2]);
   return spaceId ? { code, spaceId } : undefined;
+}
+
+/** The space of the token's device, or undefined if the token is not (or no longer) valid. */
+export async function spaceOf(db: Database, token: string): Promise<string | undefined> {
+  const found = await db
+    .prepare('SELECT space_id FROM sync_devices WHERE token_hash = ?')
+    .bind(await hashSecret(token))
+    .all();
+  return returnedSpace(found);
 }
 
 /** Revokes the device's token. The space stays, so its code still works. Undefined if unknown. */

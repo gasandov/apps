@@ -19,6 +19,7 @@ const KINDS = {
   longText: 'content',
   invalid: 'device',
   revoked: 'device',
+  spaceDeleted: 'device',
   wrongClock: 'device',
   tooManyConnections: 'tab',
   notLoaded: 'tab',
@@ -57,6 +58,10 @@ export function delayOf({ kind }: SyncProblem, askedAt?: number): number {
       return DELAY_MS;
   }
 }
+
+/** Whether the server said that this device has no place in the space any more. It can only leave. */
+export const isOut = (state: AppSyncState): boolean =>
+  state.status === 'stopped' && (state.reason === 'revoked' || state.reason === 'spaceDeleted');
 
 const problem = (kind: SyncProblem['kind']): SyncProblem => ({ kind, key: kind });
 
@@ -217,6 +222,7 @@ export function textOfProblem(
     case 'codeOld':
       return notices[kind];
     case 'revoked':
+    case 'spaceDeleted':
     case 'spaceFull':
     case 'partTooLarge':
     case 'tooManyConnections':

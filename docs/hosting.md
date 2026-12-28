@@ -109,6 +109,16 @@ In a full space, deleting and small edits still work (large deletions in parts t
 
 **Unreadable data:** if a stored bucket can't be read, the room logs it, keeps it under a negative ID in its `buckets` table and goes on. Devices send those records again.
 
+**Deleting a space:** `DELETE /sync/space`, with the token of any of its devices, deletes everything that the cloud has of it (`space-deletion.ts`). The room does it, in this order, and each step can be repeated:
+
+1. It notes the deletion in its own storage, with an alarm for a minute later. Until then nothing has changed.
+2. It closes every connection with 4008 `space_deleted`, which means that the space is deleted or surely will be, saves nothing more and lets nobody in, not even with a ticket that was still good.
+3. It deletes the space in D1, and with it its codes, devices and tickets. The Google user goes here (S6).
+4. The photos in R2 go here (S8), when nobody can upload another one.
+5. It deletes its whole storage at once, the note and the alarm included.
+
+If it stops after the first step, the alarm goes on by itself, then every 30 minutes if D1 keeps failing (one written row each time), and any device that still has its token can ask again. If the alarm were ever lost, the next device that tries to connect plans it again. A late request can wake a deleted room, which then makes its empty tables again (about 12 KB, with no data) and keeps them: making them only at the first write would change the path that every room uses to load and save, for very little. The reply is 204 once all is done, or 503 `not_finished`. It costs at most 25 written rows of Durable Objects, once per space, which count in the shared limit but are never refused, and in D1 about one per space, code, device and ticket. It has no limit of its own, as each space is deleted once and creating them is limited. A device that wasn't connected gets 401 `invalid_token` for its next ticket, like a removed one: nothing is kept that could tell it more. Restoring D1 to an earlier time also brings back the deleted spaces' rows, but not their recipes: delete those rows again.
+
 ## Tokens and secrets
 
 Two separate things, never mixed:

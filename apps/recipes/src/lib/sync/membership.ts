@@ -23,6 +23,11 @@ export const MEMBERSHIP_KEY = 'recipes.syncMembership';
 export const SYNC_DEVICE_ID_KEY = 'recipes.syncDeviceId';
 /** Where to try whether a membership would fit. Empty otherwise. */
 const TRIAL_KEY = 'recipes.syncTrial';
+/**
+ * The ID of the last membership that ended because its space was deleted from this device, so that
+ * another tab, which may have been hidden and offline, knows that it didn't just leave.
+ */
+export const DELETED_SPACE_KEY = 'recipes.syncDeletedSpace';
 /** More than a membership takes. */
 const TRIAL_TEXT = ' '.repeat(300);
 
@@ -51,7 +56,11 @@ type Membership = Entry &
   }>;
 
 export type MembershipState =
-  | Readonly<{ status: 'none' }>
+  | Readonly<{
+      status: 'none';
+      /** This device was in a space until now, and it was deleted from here, maybe in another tab. */
+      wasDeleted?: boolean;
+    }>
   /** Something is kept but can't be read, now or ever. Try `refresh`; `disconnect` throws it away. */
   | Readonly<{ status: 'unreadable' }>
   | Readonly<{
@@ -98,6 +107,12 @@ export type MembershipAnswer =
   | Readonly<{ error: 'cancelled' }>
   | Readonly<{ error: MembershipErrorKind }>;
 
+/** Why the data in the cloud wasn't deleted, or may not be. */
+export type CloudDeletionErrorKind =
+  | MembershipErrorKind
+  /** Nothing was asked: this device doesn't have yet all that the cloud has, which may be the only copy. */
+  | 'first_sync';
+
 export type MembershipStore = Readonly<{
   /** The same object until something changes. */
   getState: () => MembershipState;
@@ -126,12 +141,22 @@ export type MembershipStore = Readonly<{
   disconnect: () => Promise<
     Readonly<{ toldServer: boolean }> | Readonly<{ error: 'storage' | 'busy' }>
   >;
+  /**
+   * Deletes all that the cloud has of the space, for all its devices, and then leaves it. The recipes
+   * stay here. After `offline` or `unavailable` it may have been done, and asking again finds out:
+   * `revoked` means that this device has no place there any more, for that or another reason. Refused
+   * until this device's first sync with the space is done, and with `not_member` if `id` isn't the
+   * membership that the device has now: the person was asked about another space.
+   */
+  deleteCloudData: (
+    id: string,
+  ) => Promise<Readonly<{ deleted: true }> | Readonly<{ error: CloudDeletionErrorKind }>>;
 }>;
 
 export type MembershipDeps = Readonly<{
   client: SyncClient;
   storage: MembershipStorage;
-  /** Where the first sync's mark is kept: with the recipes, see `createFirstSyncMark`. */
+  /** Where the first sync's mark is kept, with the recipes (see `createFirstSyncMark`), and `DELETED_SPACE_KEY`. */
   marks: KeyValueStorage;
   newId: () => string;
 }>;
@@ -237,14 +262,28 @@ export function createMembershipStore({
     }
   }
 
+  function wasDeleted(id: string): boolean {
+    try {
+      return marks.getItem(DELETED_SPACE_KEY) === id;
+    } catch {
+      return false;
+    }
+  }
+
+  function toOutside(): MembershipState {
+    return membership !== undefined && wasDeleted(membership.id)
+      ? { status: 'none', wasDeleted: true }
+      : { status: 'none' };
+  }
+
   function take(text: string | null): MembershipState {
     if (state !== undefined && text === knownText) {
       return state;
     }
     const isFirst = state === undefined;
     const next = text === null ? undefined : parseMembership(text);
-    const current: MembershipState =
-      next === undefined ? { status: text === null ? 'none' : 'unreadable' } : toState(next);
+    const outside = () => (text === null ? toOutside() : ({ status: 'unreadable' } as const));
+    const current = next === undefined ? outside() : toState(next);
     state = current;
     knownText = text;
     membership = next;
@@ -499,6 +538,41 @@ export function createMembershipStore({
         }
         const answer = await client.disconnect(token);
         return { toldServer: !('error' in answer) || answer.error === 'revoked' };
+      }),
+    deleteCloudData: (id) =>
+      alone(async () => {
+        const { status } = refresh();
+        const before = membership;
+        if (before === undefined) {
+          return { error: status === 'unreadable' ? 'storage' : 'not_member' };
+        }
+        if (before.id !== id) {
+          return { error: 'not_member' };
+        }
+        if (!firstSync.isDone(before.id)) {
+          return { error: 'first_sync' };
+        }
+        // Forgotten only once it is surely done: until then the token is the only way to ask again.
+        const answer = await client.deleteSpace(before.token);
+        if ('error' in answer) {
+          return answer;
+        }
+        refresh();
+        // Another tab may have left meanwhile, and be in another space.
+        if (membership?.id === before.id) {
+          try {
+            marks.setItem(DELETED_SPACE_KEY, before.id); // First: the other tabs follow the next line.
+          } catch {
+            // They only say that this device isn't in a space.
+          }
+          try {
+            await storage.removeItem(MEMBERSHIP_KEY);
+            take(null);
+          } catch {
+            // It stays with a token that is good for nothing: the card says so, and offers to leave.
+          }
+        }
+        return { deleted: true };
       }),
   };
 }

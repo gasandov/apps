@@ -4,7 +4,7 @@ import { act, type PropsWithChildren, type ReactNode } from 'react';
 import type * as Card from '@/components/sync/sync-card';
 import { es } from '@/i18n/es';
 import type { Entry } from '@/lib/sync/client';
-import type * as Membership from '@/lib/sync/membership';
+import * as Membership from '@/lib/sync/membership';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { AppSyncState } from '@/sync/sync-switch';
 
@@ -25,6 +25,7 @@ const mockClient = {
   joinSpace: jest.fn(),
   replaceCode: jest.fn(),
   disconnect: jest.fn(),
+  deleteSpace: jest.fn(),
   getTicket: jest.fn(),
 };
 const mockDevice: { kept: string | null; canWrite: boolean; isOnline: boolean } = {
@@ -56,6 +57,7 @@ const mockScreen: {
 const mockStorage = { status: 'ok' };
 const mockFocusOn = jest.fn();
 /** Another screen, or the app in the background. */
+const mockMarks = new Map<string, string>();
 const mockAway: {
   isFocused: boolean;
   blur?: () => void;
@@ -70,7 +72,10 @@ jest.mock('@/lib/sync/app-membership', () => {
     appMembership: createMembershipStore({
       client: mockClient,
       newId: () => `id-${++ids}`,
-      marks: { getItem: () => null, setItem: () => undefined },
+      marks: {
+        getItem: (key) => mockMarks.get(key) ?? null,
+        setItem: (key, value) => void mockMarks.set(key, value),
+      },
       storage: {
         getItem: () => mockDevice.kept,
         setItem(key: string, value: string) {
@@ -94,7 +99,12 @@ jest.mock('@/sync/sync-provider', () => ({ useSync: () => mockSync }));
 jest.mock('@/components/sync/app-sync', () => ({
   useSyncNotices: () => ({ tooLarge: mockSync.tooLarge }),
 }));
-jest.mock('@/store/store-provider', () => ({ useStorageStatus: () => mockStorage.status }));
+const mockMakeBackup = jest.fn();
+jest.mock('@/lib/backup/app-backup', () => ({ appBackup: { make: mockMakeBackup } }));
+jest.mock('@/store/store-provider', () => ({
+  useStorageStatus: () => mockStorage.status,
+  useAppStore: () => 'the store',
+}));
 
 const mockInside = ({ children }: PropsWithChildren) => children;
 jest.mock('react-native', () => ({
@@ -254,12 +264,18 @@ function later<Answer>(ask: jest.Mock) {
   };
 }
 
+function endFirstSync() {
+  const state = appMembership.getState();
+  if (state.status === 'member') state.access.markFirstSyncDone();
+}
+
 /** Opens the app again on a device that is in the space, or not. */
 async function start({ isMember = false, codeMayBeOld = false, code = CODE } = {}) {
   mockDevice.canWrite = true;
   mockDevice.isOnline = true;
   mockDevice.kept = isMember ? JSON.stringify({ ...ENTRY, code, id: 'id', codeMayBeOld }) : null;
   await act(async () => appMembership.refresh());
+  endFirstSync();
   await draw();
 }
 
@@ -271,11 +287,14 @@ beforeEach(() => {
   link = undefined;
   jest.mocked(loadQrDrawing).mockReset().mockResolvedValue(NoteQr);
   jest.useFakeTimers();
+  mockMarks.clear();
   mockClient.createSpace.mockReset().mockResolvedValue(ENTRY);
   mockClient.joinSpace.mockReset().mockResolvedValue(ENTRY);
   mockClient.replaceCode.mockReset().mockResolvedValue({ code: NEW_CODE });
   mockClient.disconnect.mockReset().mockResolvedValue({ done: true });
+  mockClient.deleteSpace.mockReset().mockResolvedValue({ done: true });
   mockClient.getTicket.mockReset();
+  mockMakeBackup.mockReset();
   mockSync.state = SYNCED;
   mockSync.retry.mockReset();
   mockStorage.status = 'ok';
@@ -475,6 +494,267 @@ describe('in a space', () => {
     await draw();
     expect(mockScreen.texts).toContain(strings.codeMayBeOld);
     expect(mockScreen.buttons.has(strings.showCode)).toBe(false);
+  });
+});
+
+describe('deleting the data in the cloud', () => {
+  const { deleteDialog, deleteData } = strings;
+  const { spaceDeleted, revoked } = strings.status.stopped;
+  const DELETED: AppSyncState = { status: 'stopped', reason: 'spaceDeleted' };
+
+  async function ask() {
+    await start({ isMember: true });
+    await press(deleteData);
+  }
+
+  it('says what goes and what stays, asks once, and then is as if it had never synced', async () => {
+    await ask();
+    const { cloud, devices, pending, behind } = deleteDialog;
+    expect(mockScreen.texts).toEqual(expect.arrayContaining([cloud, devices, pending]));
+    expect(mockScreen.texts).not.toContain(behind);
+    expect(mockClient.deleteSpace).not.toHaveBeenCalled();
+    const answer = later(mockClient.deleteSpace);
+    await press(deleteDialog.confirm);
+    expect(mockScreen.buttons.get(deleteDialog.pendingLabel)?.onPress).toBeUndefined();
+    expect(mockDevice.kept).not.toBeNull();
+    // The room closes the connection before the answer comes.
+    mockSync.state = DELETED;
+    await draw();
+    expect(mockScreen.buttons.has(deleteDialog.pendingLabel)).toBe(true);
+    await answer({ done: true });
+    expect(mockClient.deleteSpace.mock.calls).toEqual([[ENTRY.token]]);
+    expect(mockDevice.kept).toBeNull();
+    expect(mockScreen.close).toBeUndefined();
+    expect(mockScreen.texts).toEqual(expect.arrayContaining([strings.deleted, strings.intro]));
+    await endFade();
+    expect(mockFocusOn).toHaveBeenCalled();
+  });
+
+  it('changes nothing if the person cancels', async () => {
+    await ask();
+    await press(strings.cancel);
+    expect(mockClient.deleteSpace).not.toHaveBeenCalled();
+    expect(mockDevice.kept).not.toBeNull();
+  });
+
+  it('suggests to wait while this device is not up to date', async () => {
+    mockSync.state = { ...SYNCED, isWorking: true };
+    await ask();
+    expect(mockScreen.texts).toContain(deleteDialog.behind);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(true);
+  });
+
+  it('is not offered while nothing is saved here, as the cloud may have the only copy', async () => {
+    mockStorage.status = 'saveFailed';
+    await ask();
+    expect(mockScreen.texts).toContain(deleteDialog.notKept);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+  });
+
+  it('is not offered until the first sync is done, even if it stopped, and then it is', async () => {
+    mockSync.state = { status: 'waiting', reason: 'noConnection' };
+    await start({ isMember: true });
+    mockDevice.kept = JSON.stringify({ ...ENTRY, id: 'new here' });
+    await act(async () => appMembership.refresh());
+    await draw();
+    await press(deleteData);
+    expect(mockScreen.texts).toContain(deleteDialog.firstSync);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+    endFirstSync();
+    mockSync.state = SYNCED;
+    await draw();
+    expect(mockScreen.texts).not.toContain(deleteDialog.firstSync);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(true);
+  });
+
+  it('makes a backup first if asked, once the dialog is off the screen', async () => {
+    await ask();
+    await press(es.backup.save);
+    expect(mockMakeBackup).not.toHaveBeenCalled();
+    expect(mockScreen.close).toBeUndefined();
+    await endFade();
+    expect(mockMakeBackup.mock.calls).toEqual([['the store']]);
+    expect(mockClient.deleteSpace).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing without a network, and says so', async () => {
+    await ask();
+    mockDevice.isOnline = false;
+    await press(deleteDialog.confirm);
+    expect(mockScreen.texts).toContain(deleteDialog.errors.notAsked);
+    expect(mockClient.deleteSpace).not.toHaveBeenCalled();
+  });
+
+  it('says that it does not know when no answer comes, also if it was closed, and asks again', async () => {
+    await ask();
+    const answer = later(mockClient.deleteSpace);
+    await press(deleteDialog.confirm);
+    await closeDialog();
+    await endFade();
+    await answer({ error: 'offline' });
+    expect(mockScreen.texts).toContain(deleteDialog.errors.unknown);
+    expect(mockDevice.kept).not.toBeNull();
+    await press(deleteDialog.confirm);
+    expect(mockScreen.texts).toContain(strings.deleted);
+  });
+
+  it('knows that it was done, without an answer, when the room says so', async () => {
+    await ask();
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'offline' });
+    await press(deleteDialog.confirm);
+    mockSync.state = DELETED;
+    await draw();
+    expect(mockScreen.texts).toContain(spaceDeleted.detail);
+    expect(mockScreen.texts).not.toContain(deleteDialog.errors.unknown);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+  });
+
+  it('does not say that it was done when the server says that it is not, and lets it ask again', async () => {
+    const { errors: failures, confirm, behind } = deleteDialog;
+    await ask();
+    const answer = later(mockClient.deleteSpace);
+    await press(confirm);
+    mockSync.state = DELETED; // The room closes the connection before it touches the database.
+    await draw();
+    await answer({ error: 'unavailable' });
+    expect(mockScreen.texts).toContain(failures.notFinished);
+    expect(mockScreen.texts).not.toContain(behind);
+    await press(strings.close);
+    await endFade();
+    await press(deleteData); // The card offers it too, and the dialog still knows how it went.
+    expect(mockScreen.texts).toContain(failures.notFinished);
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'offline' });
+    await press(confirm);
+    expect(mockScreen.texts).toContain(failures.unknown); // Still not done, as far as it knows.
+    await press(confirm);
+    expect(mockDevice.kept).toBeNull();
+    expect(mockScreen.texts).toContain(strings.deleted);
+  });
+
+  it('is done once the server no longer knows the device that asks again', async () => {
+    await ask();
+    mockSync.state = DELETED;
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'unavailable' });
+    await press(deleteDialog.confirm);
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'revoked' });
+    await press(deleteDialog.confirm);
+    expect(mockScreen.texts).toContain(spaceDeleted.title);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+    await press(strings.close);
+    expect(mockScreen.buttons.has(deleteData)).toBe(false);
+  });
+
+  /** Another tab leaves the space and enters a new one. */
+  async function changeSpaceInAnotherTab() {
+    mockDevice.kept = JSON.stringify({ ...ENTRY, id: 'new', token: 'NEW-token' });
+    await act(async () => appMembership.refresh());
+    endFirstSync();
+    mockSync.state = SYNCED;
+    await draw();
+  }
+  function expectNoQuestion() {
+    expect(mockScreen.close).toBeUndefined();
+    expect(mockScreen.texts).not.toContain(deleteDialog.errors.notFinished);
+    expect(mockClient.deleteSpace.mock.calls).not.toContainEqual(['NEW-token']);
+  }
+  /** Only a new question can be about the new space. */
+  async function askAboutTheNewOne() {
+    await endFade();
+    await press(deleteData);
+    expect(mockScreen.texts).not.toContain(deleteDialog.errors.notFinished);
+    await press(deleteDialog.confirm);
+    expect(mockClient.deleteSpace).toHaveBeenLastCalledWith('NEW-token');
+  }
+
+  it('offers nothing about a new space when the answer about the old one comes', async () => {
+    await ask();
+    const answer = later(mockClient.deleteSpace);
+    await press(deleteDialog.confirm);
+    await closeDialog();
+    await endFade();
+    await changeSpaceInAnotherTab();
+    await press(strings.replaceCode);
+    await answer({ error: 'unavailable' });
+    expect(mockClient.deleteSpace.mock.calls).toEqual([[ENTRY.token]]);
+    expect(mockScreen.texts).toContain(replaceDialog.title); // The dialog in use stays.
+    await closeDialog();
+    expectNoQuestion();
+    await askAboutTheNewOne();
+  });
+
+  it('leaves the question about a new space open when the old one is deleted', async () => {
+    await ask();
+    const answer = later(mockClient.deleteSpace);
+    await press(deleteDialog.confirm);
+    await changeSpaceInAnotherTab();
+    await endFade();
+    await press(deleteData);
+    await answer({ done: true });
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(true);
+    expect(mockScreen.texts).not.toContain(strings.deleted);
+  });
+
+  it.each(['that nobody answered', 'that failed'])(
+    'closes a question %s if the space changes meanwhile',
+    async (which) => {
+      await ask();
+      if (which === 'that failed') {
+        mockClient.deleteSpace.mockResolvedValueOnce({ error: 'unavailable' });
+        await press(deleteDialog.confirm);
+      }
+      await changeSpaceInAnotherTab();
+      expectNoQuestion();
+      await askAboutTheNewOne();
+    },
+  );
+
+  /** Another tab leaves the space, which this one finds out from the storage. */
+  async function leaveInAnotherTab() {
+    mockDevice.kept = null;
+    await act(async () => appMembership.refresh());
+    await draw();
+  }
+
+  it('does not ask again in an open dialog once another tab deleted everything', async () => {
+    await ask();
+    mockMarks.set(Membership.DELETED_SPACE_KEY, 'id');
+    await leaveInAnotherTab(); // This one was hidden, so the room never told it.
+    expect(mockScreen.texts).toContain(strings.deleted);
+    expect(mockScreen.texts).not.toContain(deleteDialog.cloud);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+  });
+
+  it('does not say that anything was deleted if another tab only left the space', async () => {
+    await ask();
+    await leaveInAnotherTab();
+    expect(mockScreen.texts).toContain(errors.not_member);
+    expect(mockScreen.texts).not.toContain(strings.deleted);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+  });
+
+  it('does not say that it was done to a device that was removed', async () => {
+    await ask();
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'revoked' });
+    await press(deleteDialog.confirm);
+    expect(mockScreen.texts).toContain(deleteDialog.errors.revoked);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+    expect(mockSync.retry).toHaveBeenCalled();
+  });
+
+  it('tells the other devices why, without the old code, and lets them start again', async () => {
+    mockSync.state = DELETED;
+    await start({ isMember: true });
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([spaceDeleted.title, spaceDeleted.detail]),
+    );
+    expect(mockScreen.texts).not.toContain(revoked.title);
+    for (const label of [strings.showCode, strings.replaceCode, strings.retry, deleteData]) {
+      expect(mockScreen.buttons.has(label)).toBe(false);
+    }
+    await press(strings.disconnect);
+    expect(mockScreen.texts).toContain(disconnectDialog.spaceDeleted);
+    await press(disconnectDialog.confirm);
+    expect(mockScreen.buttons.has(strings.create)).toBe(true);
   });
 });
 

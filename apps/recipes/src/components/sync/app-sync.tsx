@@ -24,6 +24,7 @@ import {
   delayOf,
   isDismissed,
   isOfOneTab,
+  isOut,
   NONE_DISMISSED,
   parseDismissed,
   problemOfCode,
@@ -117,10 +118,9 @@ function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProvid
   const recipes = lostRecipesNow(kept, useRecipes(), useDeletedRecipes());
   const dismissed = useKept(keptDismissed, NONE_DISMISSED, membershipId);
   // A removed device can't ask for a new code.
-  const isRevoked = state.status === 'stopped' && state.reason === 'revoked';
   const lasting = [
     useLasting(seen.problem),
-    useLasting(isRevoked ? undefined : problemOfCode(code), code?.askedAt),
+    useLasting(isOut(state) ? undefined : problemOfCode(code), code?.askedAt),
   ];
   const problem =
     membershipId === undefined

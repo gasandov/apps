@@ -7,6 +7,7 @@ import { planAccessCheck, runAccessCheck } from './access-check';
 import {
   accessFor,
   admit,
+  type CLOSE,
   cutOff,
   cutOffLost,
   cutOffRevoked,
@@ -19,8 +20,9 @@ import type { Database } from './database';
 import { createReplyWaits, readStart, REPLY_MS } from './reply-waits';
 import { isReadable, RoomLimitError } from './room-limits';
 import { BUCKETS, createRoomRecords, type RoomRecords } from './room-records';
+import { createSpaceDeletion, type SpaceDeletion } from './space-deletion';
 import { hasLoadableValues } from './stored-values';
-import { countAlarm, createWriteBudget, type WriteBudget } from './write-budget';
+import { countRows, createWriteBudget, type WriteBudget } from './write-budget';
 
 interface SpaceEnv {
   readonly DB: Database;
@@ -46,6 +48,7 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
   declare private budget: WriteBudget;
 
   private readonly waits = createReplyWaits();
+  private readonly deletion: SpaceDeletion;
   /** The connections that were already open when the room woke up, until it asked them. */
   private asleep: readonly RoomSocket[];
 
@@ -57,6 +60,10 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     ctx.getWebSockets = (tag) => listAll(tag).filter(isLive);
     super(ctx, env);
     this.asleep = ctx.getWebSockets();
+    this.deletion = createSpaceDeletion(ctx.storage, env.DB, () => {
+      this.records.close();
+      this.closeAll('space_deleted');
+    });
     // Answered by the runtime, without waking the room.
     ctx.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(SYNC_PING.request, SYNC_PING.reply),
@@ -165,6 +172,15 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     // TinyBase tags each socket with this key and refuses a key that is already connected.
     const clientId = request.headers.get('Sec-WebSocket-Key') ?? '';
     const [socket] = this.ctx.getWebSockets(clientId);
+    // After the socket is listed: whichever starts first, the deletion sees the socket or this sees it.
+    if (socket && (await this.deletion.hasStarted())) {
+      cutOff(socket, 'space_deleted');
+      // Without its alarm, and if nobody asks again, nothing else would end it.
+      await this.deletion.keepAlarm().catch((error: unknown) => {
+        console.error('Could not plan to go on with a deletion', error);
+      });
+      return response;
+    }
     const syncDevice = request.headers.get(SYNC_DEVICE_HEADER) ?? '';
     if (socket && hasTooMany(syncDevice, this.ctx.getWebSockets())) {
       cutOffLost(syncDevice, this.ctx.getWebSockets(), (open) =>
@@ -194,15 +210,28 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     return cutOffRevoked(this.env.DB, spaceId, this.ctx.getWebSockets());
   }
 
-  /** The runtime calls this when a planned access check is due, and again if it throws. */
-  alarm(info?: { readonly retryCount: number }): Promise<void> {
+  /** Deletes the space with everything in it, also in D1. Called by the Worker. */
+  deleteSpace(spaceId: string): Promise<void> {
+    return this.deletion.run(spaceId);
+  }
+
+  private closeAll(reason: keyof typeof CLOSE): void {
+    this.ctx.getWebSockets().forEach((socket) => cutOff(socket, reason));
+  }
+
+  /**
+   * The runtime calls this when a planned access check is due, or to go on with a deletion, and again
+   * if it throws.
+   */
+  async alarm(info?: { readonly retryCount: number }): Promise<void> {
+    if (await this.deletion.goOn()) return;
     const connections = {
       any: () => this.ctx.getWebSockets().length > 0,
       // The path of a room is its space ID (see `enterRoom`).
       closeRevoked: () => this.closeRevoked(this.getPathId()),
-      closeAll: () => this.ctx.getWebSockets().forEach((socket) => cutOff(socket, 'unchecked')),
+      closeAll: () => this.closeAll('unchecked'),
     };
-    return runAccessCheck(this.alarms(), connections, info?.retryCount ?? 0);
+    await runAccessCheck(this.alarms(), connections, info?.retryCount ?? 0);
   }
 
   /** The room's alarms. Each one planned is a written row, so it counts for the shared limit. */
@@ -211,8 +240,9 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     return {
       getAlarm: () => storage.getAlarm(),
       setAlarm: async (time: number) => {
+        if (await this.deletion.hasStarted()) return; // It has its own alarm, or needs none.
         await storage.setAlarm(time);
-        void countAlarm(this.env.DB);
+        void countRows(this.env.DB, 1);
       },
     };
   }
