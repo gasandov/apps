@@ -27,6 +27,8 @@ export const CONNECT_LIMIT_MS = 20_000;
 export const ANSWER_LIMIT_S = 120;
 /** How long nothing may arrive after a ping. A part may be on its way before the answer. */
 export const SILENCE_LIMIT_MS = 60_000;
+/** For how long after the server says that this device has everything that still counts as true. */
+export const UP_TO_DATE_LIMIT_MS = 30_000;
 /** If this device's clock moves this much against the other one, someone set it or the device slept. */
 const CLOCK_JUMP_MS = 60_000;
 
@@ -41,6 +43,8 @@ type LinkOptions = Pick<
     getRelay: (serverNow: number) => Relay;
     partSize: number;
     onOpen: () => void;
+    /** See `ConnectionOptions`. */
+    onUpToDate?: (isStillUpToDate: () => boolean) => void;
     /** It ended by itself, and everything is already closed. Never called after `close`. */
     onEnd: (event: SyncEvent, goodMs: number) => void;
   }>;
@@ -67,6 +71,7 @@ export function openLink({
   onOpen,
   onEnd,
   onProgress,
+  onUpToDate,
   ...schedulerAccess
 }: LinkOptions): SyncLink {
   const { now, monotonicNow, setTimer } = surroundings;
@@ -204,6 +209,19 @@ export function openLink({
           goodSince ??= monotonicNow();
         }
         onProgress(progress);
+      },
+      onUpToDate(isAllCopied) {
+        const saidAt = { now: now(), monotonic: monotonicNow() };
+        // Nobody can tell a connection that died in silence, as when the device sleeps. In a
+        // sleeping device the monotonic clock may stop, and the other one may be set.
+        const isRecent = (passed: number) => passed >= 0 && passed <= UP_TO_DATE_LIMIT_MS;
+        onUpToDate?.(
+          () =>
+            !isOver &&
+            isAllCopied() &&
+            isRecent(now() - saidAt.now) &&
+            isRecent(monotonicNow() - saidAt.monotonic),
+        );
       },
     });
     scheduler.setPartSize(partSize);

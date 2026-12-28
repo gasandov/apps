@@ -47,12 +47,24 @@ export function SyncProvider({ children, access, onRecipesLost }: SyncProviderPr
   return <SyncContext value={sync}>{children}</SyncContext>;
 }
 
-/** How sync is going, and a way to try now (see `SyncConnection`). Use inside SyncProvider. */
-export function useSync(): Readonly<{ state: AppSyncState; retry: () => void }> {
+function useSyncSwitch(): SyncSwitch {
   const sync = useContext(SyncContext);
   if (sync === null) {
-    throw new Error('useSync must be used inside SyncProvider');
+    throw new Error('Sync hooks must be used inside SyncProvider');
   }
+  return sync;
+}
+
+/** Runs `onUpToDate` as `ConnectionOptions` says. Use inside SyncProvider. */
+export function useUpToDate(onUpToDate: (isStillUpToDate: () => boolean) => void): void {
+  const { watchUpToDate } = useSyncSwitch();
+  const tell = useEffectEvent(onUpToDate);
+  useEffect(() => watchUpToDate((isStillUpToDate) => tell(isStillUpToDate)), [watchUpToDate]);
+}
+
+/** How sync is going, and a way to try now (see `SyncConnection`). Use inside SyncProvider. */
+export function useSync(): Readonly<{ state: AppSyncState; retry: () => void }> {
+  const sync = useSyncSwitch();
   const state = useSyncExternalStore(sync.watch, sync.getState, sync.getState);
   return { state, retry: sync.retry };
 }

@@ -37,6 +37,12 @@ export type SchedulerAccess = ExchangeAccess &
     /** The connection of `relay`, already started. */
     channel: SyncChannel;
     onProgress: (progress: SyncProgress) => void;
+    /**
+     * The saved store has all that the server had a moment ago, which has just said so. Called
+     * once, after the first exchange that ends like that. `isAllCopied` says whether what has
+     * arrived since then is in the saved store too.
+     */
+    onUpToDate?: (isAllCopied: () => boolean) => void;
     setTimer?: SetTimer;
   }>;
 
@@ -62,6 +68,7 @@ export function createSyncScheduler({
   saveToDisk,
   onFirstSyncDone,
   onProgress,
+  onUpToDate,
   setTimer = setRealTimer,
   ...access
 }: SchedulerAccess): SyncScheduler {
@@ -81,6 +88,7 @@ export function createSyncScheduler({
 
   let partSize = PART_SIZE;
   let isStopped = false;
+  let wasUpToDate = false;
   let isRunning = false;
   let progress: SyncProgress = {
     isWorking: false,
@@ -174,7 +182,12 @@ export function createSyncScheduler({
       await receive();
       await delivery.offer();
     }
-    await confirmIfLarge();
+    if (wasUpToDate) {
+      await confirmIfLarge();
+    } else {
+      // What comes with the answer may need one more exchange, which is confirmed too.
+      await delivery.confirm();
+    }
   }
 
   async function run() {
@@ -201,6 +214,14 @@ export function createSyncScheduler({
       heldUntil: heldFor === undefined ? undefined : now() + heldFor,
       error,
     });
+    if (error === undefined && !wasUpToDate && !isStopped && exchange.isAllCopied()) {
+      wasUpToDate = true;
+      try {
+        onUpToDate?.(exchange.isAllCopied);
+      } catch (thrown) {
+        console.error('What follows an exchange failed', thrown);
+      }
+    }
     plan();
   }
 
