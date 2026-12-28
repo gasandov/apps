@@ -23,3 +23,46 @@ export const SYNC_PING = {
    */
   lostAfterMs: 120_000,
 } as const;
+
+/**
+ * How a sync room measures a record, which is a row, or all the values together. The app uses the
+ * same measure to find the one that the room refused. Weights are estimates of the memory a room
+ * needs, from measurements: many small cells cost far more than their text, and text is copied when
+ * a new device downloads everything.
+ */
+const CELL_WEIGHT = 200;
+const RECORD_WEIGHT = 450;
+const TEXT_WEIGHT = 4;
+/** About 120 KB of text. */
+export const MAX_RECORD = 500_000;
+
+/** Made on first use: the app loads this file also on devices that never sync. */
+let encoder: TextEncoder | undefined;
+export function bytesOf(text: string): number {
+  encoder ??= new TextEncoder();
+  return encoder.encode(text).length;
+}
+
+/** Weighs what is stored, which is JSON: there, some characters take six times their size. */
+const weighJson = (value: unknown) => TEXT_WEIGHT * bytesOf(JSON.stringify(value));
+
+/** An undefined value is a deleted one. */
+export function weighCell(id: string, value: unknown): number {
+  return CELL_WEIGHT + weighJson(id) + (value === undefined ? 0 : weighJson(value));
+}
+
+/** A record without its cells. The key is the JSON of `[tableId, rowId]`, or of `[]` for the values. */
+export function weighKey(key: string): number {
+  return RECORD_WEIGHT + weighJson(key);
+}
+
+/** The cells are `[time, value]`, or `[time]` for a deleted one. */
+export function weighRecord(
+  key: string,
+  cells: Readonly<Record<string, readonly [time: string, value?: unknown]>>,
+): number {
+  return Object.entries(cells).reduce(
+    (sum, [id, [, value]]) => sum + weighCell(id, value),
+    weighKey(key),
+  );
+}
