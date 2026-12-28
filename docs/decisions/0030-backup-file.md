@@ -18,6 +18,8 @@ Option 1, with `fflate`, `expo-sharing` and `expo-document-picker`.
 
 - The file says which version of the format it is, and a newer app always reads the older ones.
 - Restoring adds and updates, and never deletes a recipe that the device has.
+- Restoring a recipe that was deleted brings it back for good, also after the next sync.
+- There are limits on the size of the file, on what it unpacks to and on how many entries it has.
 - Nothing is written before the whole file is checked and the person has seen a summary.
 
 ## Consequences
