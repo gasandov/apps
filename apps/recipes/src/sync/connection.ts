@@ -63,7 +63,8 @@ export type SyncConnection = Readonly<{
   watch: (onChange: () => void) => () => void;
   /**
    * The person asks to try now. It forgets earlier failures and is not one of the
-   * day's attempts. Does nothing while connected, connecting or hidden.
+   * day's attempts. Does nothing while connected, connecting or hidden,
+   * nor once the space is deleted: it never comes back, and the answer would hide why.
    */
   retry: () => void;
   /** Ends it for good and keeps all local data. For another space, or to go on, make a new one. */
@@ -361,7 +362,8 @@ export function createSyncConnection({
       return () => watchers.delete(onChange);
     },
     retry() {
-      if (isStopped || link !== undefined || hidden !== undefined) {
+      const isDeleted = state.status === 'stopped' && state.reason === 'spaceDeleted';
+      if (isStopped || link !== undefined || hidden !== undefined || isDeleted) {
         return;
       }
       memory = afterAsking(memory);

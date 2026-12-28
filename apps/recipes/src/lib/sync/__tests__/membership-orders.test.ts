@@ -88,6 +88,7 @@ function createWorld(random: () => number, isOrderly: boolean) {
         joinSpace: async () => ({ error: 'offline' }),
         replaceCode: () => whileOpen(replaceCode()),
         disconnect: async () => ({ done: true }),
+        deleteSpace: async () => ({ done: true }),
         getTicket: (_token, _until, code) => whileOpen(getTicket(code)),
       },
       storage: {

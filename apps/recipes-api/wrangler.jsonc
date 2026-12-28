@@ -3,6 +3,16 @@
   "name": "recipes-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
+  // Keeps what the code writes with `console`, but no request: their addresses have secrets, such as
+  // Google's answer and the sync tickets, and their headers say who it is (docs/hosting.md).
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false },
+  },
+  // As before turning that on, which would change it.
+  "upload_source_maps": false,
   // Guest guard (task 3): one Durable Object per device holds its daily AI counters.
   "durable_objects": {
     "bindings": [
@@ -35,6 +45,12 @@
     "SYNC_CREATE_IP_LIMIT": "20",
     "SYNC_JOIN_DEVICE_LIMIT": "10",
     "SYNC_JOIN_IP_LIMIT": "50",
+    // Google sign-in (docs/auth-setup.md). It is off until its three secrets are set, never here.
+    // `.env` changes these two addresses when it runs on your computer.
+    "API_ORIGIN": "https://recipes-api.apps-recipes-api.workers.dev",
+    "SITE_ORIGIN": "https://recipes.apps-recipes-api.workers.dev",
+    // Sign-ins that may start per IP address each day.
+    "GOOGLE_START_IP_LIMIT": "50",
     "AUTO_IMPORT_MONTHLY_BUDGET_USD": "4",
   },
 }

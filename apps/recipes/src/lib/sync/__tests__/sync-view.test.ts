@@ -10,7 +10,13 @@ import {
   lostRecipesText,
   parseLostRecipes,
 } from '../lost-recipes-text';
-import { textOfReplaceError, textOfSyncError, viewOfSync, whyCannotStart } from '../sync-view';
+import {
+  textOfDeletionError,
+  textOfReplaceError,
+  textOfSyncError,
+  viewOfSync,
+  whyCannotStart,
+} from '../sync-view';
 
 type Synced = Extract<SyncState, { status: 'synced' }>;
 const synced = (change: Partial<Synced> = {}): Synced => ({
@@ -65,6 +71,7 @@ const WAIT_REASONS: Record<WaitReason | 'notLoaded', true> = {
 };
 const STOP_REASONS: Record<StopReason, true> = {
   revoked: true,
+  spaceDeleted: true,
   spaceFull: true,
   tooManyConnections: true,
   partTooLarge: true,
@@ -199,9 +206,27 @@ it('says why it stopped, and lets the person try unless the device was removed',
   for (const { reason, look, canRetry, detail } of views) {
     expect(look).toBe('warning');
     expect(detail).toBeTruthy();
-    expect(canRetry).toBe(reason !== 'revoked');
+    expect(canRetry).toBe(reason !== 'revoked' && reason !== 'spaceDeleted');
   }
   expect(new Set(views.map(({ title }) => title)).size).toBe(reasons.length);
+});
+
+it('says that the recipes are still here when the cloud copy is gone', () => {
+  for (const reason of ['spaceDeleted', 'revoked'] as const) {
+    const { detail } = see({ status: 'stopped', reason });
+    expect(detail).toMatch(/siguen aquí|no se borraron/);
+    expect(detail).toMatch(/eliminó la copia de la nube|copia de la nube ya se eliminó/);
+  }
+});
+
+it('never says that the data was deleted, or not, when nobody knows', () => {
+  const { errors } = es.sync.deleteDialog;
+  expect(textOfDeletionError('notAsked', true)).toBe(errors.notAsked);
+  expect(textOfDeletionError('offline', true)).toBe(errors.unknown);
+  expect(textOfDeletionError('unavailable', true)).toBe(errors.notFinished);
+  expect(textOfDeletionError('revoked', true)).toBe(errors.revoked);
+  expect(textOfDeletionError('first_sync', true)).toBe(es.sync.deleteDialog.firstSync);
+  expect(textOfDeletionError('busy', true)).toBe(es.sync.errors.busy);
 });
 
 it('names the recipe with the text that is too long, and says what to do', () => {

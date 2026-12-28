@@ -812,6 +812,8 @@ export const es = {
     create: 'Crear un código',
     join: 'Tengo un código',
     left: 'Este dispositivo se desconectó. Sus recetas no se borraron.',
+    deleted:
+      'Se eliminaron tus datos de la nube. Las recetas y fotos de este dispositivo siguen aquí.',
     /** Why a device can't join while it can't keep anything. */
     cannotStart: {
       memoryOnly:
@@ -882,7 +884,41 @@ export const es = {
         'Las recetas de este dispositivo no se borrarán. Para volver a conectarlo necesitas el código actual, que puedes ver en un dispositivo conectado. Si ya no tienes ninguno, podrás crear otro código con las recetas de este dispositivo.',
       unreadable:
         'Borraremos solo los datos de sincronización que no pudimos leer, no las recetas. Si este dispositivo estaba conectado, necesitarás el código para volver a conectarlo.',
+      /** The cloud copy is gone, so there is no code to join with. */
+      spaceDeleted:
+        'Las recetas y fotos de este dispositivo no se borrarán. Después podrás crear un código para volver a sincronizar.',
       confirm: 'Desconectar',
+    },
+    deleteData: 'Eliminar mis datos de la nube',
+    deleteDialog: {
+      title: '¿Eliminar tus datos de la nube?',
+      cloud:
+        'Se borrará la copia de tus recetas, menús y lista del súper que está en la nube, y tu código dejará de funcionar. No se puede deshacer.',
+      devices:
+        'Todos tus dispositivos dejarán de sincronizarse. Cada uno conservará las recetas y fotos que tiene.',
+      pending: 'Lo que un dispositivo todavía no haya recibido se quedará solo donde está.',
+      /** This device may lack something that only the cloud has. */
+      behind:
+        'Este dispositivo todavía no está al día. Mejor espera a que diga «Sincronizado»: si algo está solo en la nube, se perderá.',
+      backup: 'Si quieres, guarda antes una copia en un archivo.',
+      /** Instead of all that, while nothing is saved here: the cloud may have the only copy. */
+      notKept:
+        'Ahora este dispositivo no está guardando tus recetas, así que podrías perderlas. Elimina los datos desde otro dispositivo, o inténtalo aquí cuando se resuelva.',
+      /** The same, until this device has got all that the cloud has. */
+      firstSync:
+        'Este dispositivo todavía no termina su primera sincronización, así que algunas recetas podrían estar solo en la nube. Espera a que diga «Sincronizado», o elimina los datos desde otro dispositivo.',
+      confirm: 'Eliminar de la nube',
+      pendingLabel: 'Eliminando…',
+      errors: {
+        notAsked:
+          'No hay conexión, así que no se eliminó nada. Inténtalo cuando vuelva tu internet.',
+        unknown:
+          'No recibimos respuesta, así que no sabemos si se eliminaron. Revisa tu conexión a internet e inténtalo de nuevo. Las recetas de este dispositivo siguen aquí.',
+        notFinished:
+          'El servidor no pudo confirmar que se eliminaron. Inténtalo de nuevo en unos minutos. Las recetas de este dispositivo siguen aquí.',
+        revoked:
+          'Este dispositivo ya no está conectado. Puede ser porque los datos ya se eliminaron, o porque otro dispositivo generó un código nuevo. En ese caso, elimínalos desde ese dispositivo.',
+      },
     },
     replaceCode: 'Generar código nuevo',
     replaceDialog: {
@@ -1004,10 +1040,16 @@ export const es = {
         phone: 'Cierra la app y vuelve a abrirla.',
       },
       stopped: {
+        spaceDeleted: {
+          title: 'La sincronización terminó',
+          detail:
+            'La copia de la nube ya se eliminó o se está eliminando, así que tus dispositivos ya no se sincronizan. Las recetas y fotos de este dispositivo siguen aquí. Para volver a sincronizar, desconéctalo y crea un código.',
+        },
+        // Also how a device that was away finds out that the cloud copy was deleted.
         revoked: {
           title: 'Este dispositivo ya no está conectado',
           detail:
-            'Se quitó de tus dispositivos sincronizados. Sus recetas no se borraron, pero ya no se sincronizan. Para volver a unirlo, desconéctalo y usa el código actual.',
+            'Puede ser porque otro dispositivo generó un código nuevo o eliminó la copia de la nube. Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Para volver a unirlo, desconéctalo y usa el código actual, o crea uno si ya no tienes.',
         },
         spaceFull: {
           title: 'Tu espacio en la nube está lleno',
@@ -1048,6 +1090,8 @@ export const es = {
     },
     /** Outside Ajustes, when sync needs the person. The titles are those of the card. */
     notices: {
+      spaceDeleted:
+        'La copia de la nube ya se eliminó o se está eliminando. Las recetas y fotos de este dispositivo siguen aquí.',
       revoked: 'Sus recetas no se borraron, pero ya no se sincronizan.',
       spaceFull:
         'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron. En Ajustes te decimos qué hacer.',

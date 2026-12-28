@@ -41,12 +41,15 @@ export async function reserveRows(db: Database, day: string, rows: number): Prom
   return results.length > 0;
 }
 
-/** Counts the row that planning an alarm writes. It never fails: access checks must go on. */
-export async function countAlarm(db: Database): Promise<void> {
+/**
+ * Counts rows that a room writes whatever the limit says: an alarm, or deleting a space. It never
+ * fails, as both must go on.
+ */
+export async function countRows(db: Database, rows: number): Promise<void> {
   try {
-    await reserveRows(db, today(), 1);
+    await reserveRows(db, today(), rows);
   } catch {
-    console.warn('Could not count the row of an alarm');
+    console.warn('Could not count some rows');
   }
 }
 

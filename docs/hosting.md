@@ -114,6 +114,44 @@ In a full space, deleting and small edits still work (large deletions in parts t
 
 **Unreadable data:** if a stored bucket can't be read, the room logs it, keeps it under a negative ID in its `buckets` table and goes on. Devices send those records again.
 
+**Deleting a space:** `DELETE /sync/space`, with the token of any of its devices, deletes everything that the cloud has of it (`space-deletion.ts`). The room does it, in this order, and each step can be repeated:
+
+1. It notes the deletion in its own storage, with an alarm for a minute later. Until then nothing has changed.
+2. It closes every connection with 4008 `space_deleted`, which means that the space is deleted or surely will be, saves nothing more and lets nobody in, not even with a ticket that was still good.
+3. It deletes the space in D1, and with it its codes, devices and tickets. So does its link to a Google account.
+4. The photos in R2 go here (S8), when nobody can upload another one.
+5. It deletes its whole storage at once, the note and the alarm included.
+
+If it stops after the first step, the alarm goes on by itself, then every 30 minutes if D1 keeps failing (one written row each time), and any device that still has its token can ask again. If the alarm were ever lost, the next device that tries to connect plans it again. A late request can wake a deleted room, which then makes its empty tables again (about 12 KB, with no data) and keeps them: making them only at the first write would change the path that every room uses to load and save, for very little. The reply is 204 once all is done, or 503 `not_finished`. It costs at most 25 written rows of Durable Objects, once per space, which count in the shared limit but are never refused, and in D1 about one per space, code, device and ticket. It has no limit of its own, as each space is deleted once and creating them is limited. A device that wasn't connected gets 401 `invalid_token` for its next ticket, like a removed one: nothing is kept that could tell it more. Restoring D1 to an earlier time also brings back the deleted spaces' rows, but not their recipes: delete those rows again.
+
+### Google sign-in
+
+A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). It is off until the owner sets its three secrets: [auth-setup.md](auth-setup.md). For now the API only asks Google who the person is. Entering a space with that comes next (S6.2), so no app uses it yet.
+
+| Route | What it does |
+| --- | --- |
+| `GET /sync/ways` | Says `{ "google": true }` once everything is set. The app shows its button only then |
+| `GET /auth/start?to=web&challenge=…` | Sets a cookie for 10 minutes and goes to Google. The challenge is the SHA-256 of a token that the app makes for this once and keeps |
+| `GET /auth/callback/google` | Google's answer. Goes back to `<site>/settings` with `#google=<grant>`, or with `#google-error=` and `cancelled`, `failed` or `daily_limit` |
+
+The last two are opened in the browser, never with `fetch`, and reply 404 while Google is off. If the answer isn't of a sign-in that this browser started, a page says to go back to the app.
+
+**The grant** is good once, for 10 minutes, and only together with the token that the app kept. So it is worth nothing to someone who only sees the address, and nobody can get another person into their own account by sending them a link. Each sign-in gives one at most, even if Google's answer is sent again. It doesn't protect from whoever starts the sign-in and also gets the answer, so that must be only our app. On the web it is. On phones any app may register `recipes://`, so signing in from them is off until S7.3 decides how.
+
+**What is stored:** Google's number for the account (`sub`), in D1. No name, address, picture or token of Google, and no session: Better Auth runs without a database, and only `src/google/better-auth.ts` knows about it. An expired grant is deleted by the next sign-in of anyone.
+
+**Limits and costs:** 50 starts a day per IP address (`GOOGLE_START_IP_LIMIT`). Each one writes one row of Durable Objects, and none once the limit is reached. Only a person going to the page counts: other sites can't use the starts up with pictures or frames, except in browsers too old to say so. Coming back from Google has no limit of its own, which we accept: it needs the cookie of a start, good for 10 minutes, and repeating it costs a call to Google and its CPU, but gives no second grant. Coming back from Google writes two rows in D1, plus those of the expired grants that it deletes. `/sync/ways` reads nothing.
+
+**CPU** (on a Mac; Cloudflare may be slower): the library is loaded when the Worker starts, which has 1 s of CPU, because a request has 10 ms and the first sign-in would take 18 ms otherwise. Nothing waits for it, so if it failed or never ended the rest of the API would work. With it loaded, the first start takes 6 ms and the first way back 7 ms; later ones, 2 and 3 (the whole local process, D1 included). If Cloudflare shows error 1102 there, replace the library: only `better-auth.ts` changes.
+
+**Each start of the Worker** takes about 14 ms more of CPU even with Google off, only to read a larger file (570 KB compressed instead of 338), and 28 ms with it on: 21, 35 and 49 ms in the profile of `wrangler check startup`, medians of 7.
+
+**The version of `better-auth` is exact**, not a range: the code depends on what it does when it is told that there is no such user, and on which cookies it leaves. Read its changes and run the tests before updating it.
+
+## Logs of the API
+
+`observability` in `apps/recipes-api/wrangler.jsonc` keeps what the code writes with `console`, for some days, in Cloudflare → `recipes-api` → Observability. It keeps no record of each request (`invocation_logs`), which would have its address, headers and IP, and it takes away what comes after `?` in any address that does get there (`redact_query_string`): Google's code and state, and the tickets of the sync connections. So never write an address, a header or an error that may quote one with `console`. To see how many requests fail, use Metrics, which has only counts.
+
 ## Tokens and secrets
 
 Two separate things, never mixed:

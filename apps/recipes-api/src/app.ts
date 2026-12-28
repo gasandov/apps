@@ -5,6 +5,7 @@ import { createCookRoutes } from './chef/cook';
 import { createMenuRoutes } from './chef/menu';
 import { createRecipeChatRoutes } from './chef/recipe-chat';
 import { createUsageRoutes } from './chef/usage';
+import { createGoogleRoutes } from './google/routes';
 import { createImportAudioRoutes } from './import/audio';
 import { createImportImageRoutes } from './import/image';
 import { createImportLinkRoutes } from './import/link';
@@ -41,6 +42,7 @@ export function createApp(syncRoutes = createSyncRoutes()) {
   app.route('/import', createImportAudioRoutes());
   app.route('/import', createImportLinkRoutes());
   app.route('/sync', syncRoutes);
+  app.route('/auth', createGoogleRoutes());
 
   return app;
 }

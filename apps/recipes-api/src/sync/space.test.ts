@@ -113,6 +113,13 @@ describe('sync room on the real TinyBase server', () => {
       ),
     ]);
     const { storage, state, run } = createTestStorage();
+    /** What the room stores besides its tables. */
+    const disk: { alarm: number | null; keys: Map<string, unknown> } = {
+      alarm: null,
+      keys: new Map(),
+    };
+    /** To make something happen in the middle of a call. */
+    const hooks = { onGetAlarm: async () => {}, onPut: async () => {} };
     const abort = vi.fn();
     let room: SyncSpace;
     let keys = 0;
@@ -124,13 +131,28 @@ describe('sync room on the real TinyBase server', () => {
 
     /** Starts the room, or wakes it up: connections stay open. */
     async function start(): Promise<void> {
-      let alarm: number | null = null;
       let ready: Promise<unknown> = Promise.resolve();
       const ctx = {
         storage: {
           ...storage,
-          getAlarm: async () => alarm,
-          setAlarm: async (time: number) => void (alarm = time),
+          getAlarm: async () => {
+            const { alarm } = disk;
+            await hooks.onGetAlarm();
+            return alarm;
+          },
+          setAlarm: async (time: number) => void (disk.alarm = time),
+          get: async <T>(key: string) => disk.keys.get(key) as T | undefined, // As the runtime.
+          put: async (key: string, value: string) => {
+            disk.keys.set(key, value);
+            await hooks.onPut();
+          },
+          deleteAll: async () => {
+            for (const { name } of run("SELECT name FROM sqlite_master WHERE type = 'table'")) {
+              run(`DROP TABLE ${name}`);
+            }
+            disk.keys.clear();
+            disk.alarm = null;
+          },
         },
         getWebSockets: (tag?: string) =>
           sockets.filter(({ tags }) => !tag || tags.includes(tag)).map(({ socket }) => socket),
@@ -194,8 +216,66 @@ describe('sync room on the real TinyBase server', () => {
       const [server] = listSockets(`key ${keys}`);
       if (server) pinged.set(server, new Date());
     }
-    return { db, rows, state, run, abort, start, connect, sync, sendRaw, ping };
+    const deleteSpace = () => room.deleteSpace('space');
+    return {
+      ...{ db, rows, state, run, abort, start, connect, sync, sendRaw, ping },
+      ...{ disk, hooks, deleteSpace },
+    };
   }
+
+  describe('when the space is deleted', () => {
+    const TABLES = "SELECT name FROM sqlite_master WHERE type = 'table'";
+
+    it('does not save the change that was waiting for it', async () => {
+      const { hooks, sync, deleteSpace, abort, run } = await setup();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const store = createMergeableStore();
+      const client = await sync('a', store);
+      // A change that arrives while it is noted. No timer runs until the deletion is over.
+      const { deliver } = client;
+      const held: string[] = [];
+      client.deliver = (message) => void held.push(message);
+      store.setCell('recipes', 'r', 'title', 'Mole');
+      await settle();
+      expect(held).not.toEqual([]);
+      const plan = vi.spyOn(globalThis, 'setTimeout');
+      hooks.onPut = async () => {
+        for (const message of held) deliver?.(message);
+        for (let turn = 0; turn < 500; turn++) await Promise.resolve();
+      };
+      await deleteSpace();
+      expect(plan.mock.calls.filter(([, ms]) => ms === undefined)).not.toEqual([]); // The save.
+      expect(run(TABLES)).toEqual([]);
+      await settle();
+      expect(run(TABLES)).toEqual([]);
+      expect(abort).not.toHaveBeenCalled(); // It would, after a save without its table.
+    });
+
+    it('plans the alarm again if it was lost, when a device comes', async () => {
+      const { hooks, connect, start, disk } = await setup();
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      disk.keys.set('deleting', 'space');
+      await start();
+      hooks.onGetAlarm = () => Promise.reject(new Error('storage'));
+      expect((await connect('a')).code).toBe(CLOSE.space_deleted); // It is told, whatever happens.
+      hooks.onGetAlarm = async () => {};
+      expect((await connect('a')).code).toBe(CLOSE.space_deleted);
+      expect(disk.alarm).not.toBeNull();
+    });
+
+    it('plans no access check for a device that was let in just before', async () => {
+      const { hooks, connect, deleteSpace, disk } = await setup();
+      let isFirst = true;
+      hooks.onGetAlarm = async () => {
+        if (!isFirst) return;
+        isFirst = false;
+        await deleteSpace();
+      };
+      const client = await connect('a');
+      expect(client.code).toBe(CLOSE.space_deleted);
+      expect(disk).toEqual({ alarm: null, keys: new Map() });
+    });
+  });
 
   it('takes the time stamps of 1970 that sample recipes have, and keeps newer changes', async () => {
     const { start, sync, abort } = await setup();
