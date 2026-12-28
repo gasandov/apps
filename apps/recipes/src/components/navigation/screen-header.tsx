@@ -39,7 +39,7 @@ export function ScreenHeader({ options }: Readonly<NativeStackHeaderProps>) {
         {title === '' ? (
           <View className="flex-1" />
         ) : (
-          <Heading size="lg" className="flex-1">
+          <Heading size="lg" className="min-w-0 flex-1 web:wrap-anywhere">
             {title}
           </Heading>
         )}
