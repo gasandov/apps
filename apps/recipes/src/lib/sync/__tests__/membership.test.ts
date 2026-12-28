@@ -746,6 +746,24 @@ describe('what the server says of the kept code with each ticket', () => {
     jest.useRealTimers();
   });
 
+  it('is not enough if a request from before the device slept is given up meanwhile', async () => {
+    jest.useFakeTimers();
+    let giveUp: () => void = () => undefined;
+    let replacing: Promise<unknown> = Promise.resolve();
+    const { membership } = createKept().open({
+      replaceCode: () => new Promise((resolve) => (giveUp = () => resolve({ error: 'offline' }))),
+      ...saying(true, async () => {
+        giveUp();
+        await replacing;
+      }),
+    });
+    replacing = membership.replaceCode();
+    jest.setSystemTime(Date.now() + 10 * 60_000); // It slept, so the request looks ended.
+    await accessOf(membership).getTicket(signal);
+    expect(membership.getState()).toMatchObject({ codeMayBeOld: true });
+    jest.useRealTimers();
+  });
+
   it.each([true, false])('is ignored if there is another code by now (%s)', async (isCurrent) => {
     const device = createKept({ codeMayBeOld: true });
     const { membership } = device.open(

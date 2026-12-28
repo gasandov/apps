@@ -429,8 +429,9 @@ export function createMembershipStore({
         if ('error' in answer) {
           if (now !== undefined && CODE_IN_DOUBT.has(answer.error)) {
             // It stays noted: the server may still do it, even after a later request. Counted from
-            // now, as a device that slept may have sent it long after it was first noted.
-            const lost = { ...own, at: Date.now() };
+            // now, as a device that slept may have sent it long after it was first noted. With
+            // another ID, so that a ticket on its way, which took it for ended, sees it as new.
+            const lost = { ...own, id: newId(), at: Date.now() };
             save({ ...now, asking: [...asking, lost], codeMayBeOld: true });
           } else if (now !== undefined) {
             save({ ...now, asking, codeMayBeOld: !isSure || before.codeMayBeOld });

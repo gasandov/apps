@@ -172,7 +172,9 @@ describe('a dismissed notice', () => {
     expect(problemOfCode(GOOD)).toBeUndefined();
     expect(problemOfCode(IN_DOUBT)).toBe(CODE_IN_DOUBT);
     expect(problemOfCode(OLD)).toBe(CODE_OLD);
-    expect(delayOf(CODE_OLD, Date.now())).toBe(0);
+    expect(delayOf(CODE_OLD)).toBe(0);
+    expect(delayOf(CODE_OLD, Date.now() - 20_000)).toBe(40_000);
+    expect(delayOf(CODE_OLD, Date.now() - 60_000)).toBe(0);
     expect(delayOf(CODE_IN_DOUBT)).toBe(5_000);
     expect(delayOf(CODE_IN_DOUBT, Date.now() - 20_000)).toBe(45_000);
     expect(delayOf(CODE_IN_DOUBT, Date.now() - 60_000)).toBe(5_000);

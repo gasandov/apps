@@ -44,7 +44,7 @@ export type CodeState = Pick<
   'codeMayBeOld' | 'codeIsOld' | 'askedAt'
 >;
 
-/** `askedAt` only matters to a code in doubt: until that request ends, the person can only wait. */
+/** `askedAt` only matters to the code: until that request ends, the person can only wait. */
 export function delayOf({ kind }: SyncProblem, askedAt?: number): number {
   switch (kind) {
     case 'notLoaded':
@@ -52,7 +52,7 @@ export function delayOf({ kind }: SyncProblem, askedAt?: number): number {
     case 'codeInDoubt':
       return msUntilSettled(askedAt) + DELAY_MS;
     case 'codeOld':
-      return 0; // The server said so.
+      return msUntilSettled(askedAt); // Then at once: the server said so.
     default:
       return DELAY_MS;
   }
