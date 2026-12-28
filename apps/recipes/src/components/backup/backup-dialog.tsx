@@ -14,13 +14,23 @@ import { useMembership } from '@/hooks/use-membership';
 import { es } from '@/i18n/es';
 import { appBackup } from '@/lib/backup/app-backup';
 import type { BackupState, ReadySummary } from '@/lib/backup/backup-job';
-import { contentsText, countLines, dayOfBackup, problemLines } from '@/lib/backup/backup-text';
+import {
+  contentsText,
+  countLines,
+  dayOfBackup,
+  photoLines,
+  problemLines,
+  reachesOtherDevices,
+} from '@/lib/backup/backup-text';
 import { SYNC_SECTION } from '@/lib/sync/sync-link';
+import type { StorageStatus } from '@/store/device-storage';
 import { useAppStore, useDeviceStorage } from '@/store/store-provider';
 import { useSync } from '@/sync/sync-provider';
 
 type Content = Readonly<{
   title: string;
+  /** For a question inside a step, which the focus must go to. */
+  question?: string;
   /** Read aloud when it appears. */
   lines: readonly string[];
   /** The first line is what the person must know, such as an error. */
@@ -59,8 +69,25 @@ const close = { label: es.backup.close, onPress: appBackup.close };
 const cancel = { label: es.backup.cancel, onPress: appBackup.close };
 const done = { label: es.backup.done, onPress: appBackup.close };
 
-function madeContent(state: Extract<BackupState, { step: 'made' }>, isWeb: boolean): Content {
+function madeContent(
+  state: Extract<BackupState, { step: 'made' }>,
+  { isWeb, hasOtherDevices }: Readonly<{ isWeb: boolean; hasOtherDevices: boolean }>,
+): Content {
   const { made } = es.backup;
+  if (state.asksToClose) {
+    const { title, message, confirm, back } = made.leaving;
+    return {
+      title,
+      question: 'leaving',
+      lines: [message],
+      footer: (
+        <Actions
+          other={{ label: confirm, onPress: appBackup.closeAnyway }}
+          main={{ label: back, onPress: appBackup.close }}
+        />
+      ),
+    };
+  }
   const texts = isWeb ? made.browser : made.phone;
   const { sharing, fileName } = state;
   const share = {
@@ -68,9 +95,10 @@ function madeContent(state: Extract<BackupState, { step: 'made' }>, isWeb: boole
     onPress: () => void appBackup.share(),
   };
   return {
-    title: made.title,
+    title: sharing === 'shared' ? made.title : made.notSavedTitle,
     lines: [
       contentsText(state),
+      ...photoLines(state, hasOtherDevices),
       ...problemLines(state.written.problems, 'making'),
       sharing === 'shared' ? texts.shared(fileName) : texts[sharing],
     ],
@@ -110,7 +138,7 @@ function summaryContent(state: ReadySummary, link: SpaceLink): Content {
       dayOfBackup(createdAt),
       ...found,
       texts.nothingDeleted,
-      ...(link === 'synced' ? [texts.synced] : []),
+      ...(link === 'synced' && reachesOtherDevices(counts) ? [texts.synced] : []),
     ],
     footer: (
       <Actions
@@ -150,11 +178,20 @@ function JoinFirst({ onJoin }: Readonly<{ onJoin: () => void }>) {
 }
 
 /** The one dialog for backups. Its content is the step where the job is. */
-export function BackupDialog({ isWeb }: Readonly<{ isWeb: boolean }>) {
+export function BackupDialog({
+  isWeb,
+  status,
+}: Readonly<{ isWeb: boolean; status: StorageStatus }>) {
   const strings = es.backup;
+  const notLoaded =
+    status === 'refused' || status === 'saveFailed'
+      ? strings.notLoadedUnsaved[status]
+      : strings.notLoaded;
   const store = useAppStore();
   const storage = useDeviceStorage();
   const link = useSpaceLink();
+  // Also one that was removed: its recipes came from the others, without their photos.
+  const hasOtherDevices = useMembership().status !== 'none';
   const router = useRouter();
   /** The sync card takes the focus once this has closed, or the button that opened it gets it. */
   const [goesToSync, setGoesToSync] = useState(false);
@@ -180,12 +217,12 @@ export function BackupDialog({ isWeb }: Readonly<{ isWeb: boolean }>) {
       case 'restoring':
         return { title: strings.restoring, lines: [strings.keepOpen], percent: current.percent };
       case 'made':
-        return madeContent(current, isWeb);
+        return madeContent(current, { isWeb, hasOtherDevices });
       case 'notMade':
         return {
           title: strings.notMade.title,
           isUrgent: true,
-          lines: [current.problem === 'failed' ? strings.notMade.failed : strings.notLoaded],
+          lines: [current.problem === 'failed' ? strings.notMade.failed : notLoaded],
           footer: (
             <Actions
               other={close}
@@ -198,8 +235,11 @@ export function BackupDialog({ isWeb }: Readonly<{ isWeb: boolean }>) {
         const texts = strings.choosing;
         // Then nothing is wrong with the file.
         const isFileFine = problem === undefined || problem === 'notLoaded';
-        const problemText =
-          problem === 'notLoaded' ? strings.notLoaded : problem && strings.fileProblems[problem];
+        const fileProblems =
+          status === 'ok'
+            ? strings.fileProblems
+            : { ...strings.fileProblems, newerVersion: strings.newerVersionUnsaved };
+        const problemText = problem === 'notLoaded' ? notLoaded : problem && fileProblems[problem];
         return {
           title: isFileFine ? texts.title : strings.fileProblems.title,
           isUrgent: problem !== undefined,
@@ -233,14 +273,22 @@ export function BackupDialog({ isWeb }: Readonly<{ isWeb: boolean }>) {
     }
   }
 
-  const { title, lines, isUrgent = false, percent, showsJoinFirst, footer } = contentOf(shown);
+  const {
+    title,
+    question,
+    lines,
+    isUrgent = false,
+    percent,
+    showsJoinFirst,
+    footer,
+  } = contentOf(shown);
   const { joinFirst } = strings.summary;
   const spoken = showsJoinFirst === true ? [joinFirst.title, joinFirst.message, ...lines] : lines;
   return (
     <AppDialog
       visible={state.step !== 'closed'}
       title={title}
-      step={shown.step}
+      step={question ?? shown.step}
       closeLabel={shown.step === 'restoring' ? undefined : strings.close}
       onRequestClose={appBackup.close}
       onClosed={() => {

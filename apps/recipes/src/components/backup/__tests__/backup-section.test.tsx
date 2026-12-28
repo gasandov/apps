@@ -2,9 +2,9 @@ import { act, type PropsWithChildren, type ReactNode } from 'react';
 
 import type * as Section from '@/components/backup/backup-section';
 import { es } from '@/i18n/es';
-import type * as Job from '@/lib/backup/backup-job';
+import { type BackupJob, createBackupJob } from '@/lib/backup/backup-job';
 import type { PickedFile } from '@/lib/backup/backup-file';
-import * as mockTools from '@/lib/backup/backup-tools';
+import * as tools from '@/lib/backup/backup-tools';
 import {
   backupOf,
   fakePhoto,
@@ -29,33 +29,39 @@ const mockScreen: {
   title?: string;
   canClose: boolean;
   spoken: string;
+  /** The X, Escape and Android's back button. */
+  requestClose?: () => void;
+  step?: string;
   /** The end of the dialog's fade. */
   closed?: () => void;
 } = { texts: [], buttons: new Map(), canClose: false, spoken: '' };
 const mockPhone: { device?: Device; file?: PickedFile; share: jest.Mock } = { share: jest.fn() };
 const mockSync = { status: 'none', state: { status: 'off' } as object };
 
-const mockFile = memoryFile;
 const mockSetParams = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ setParams: mockSetParams }) }));
 jest.mock('@/lib/uuid', () => ({}));
-jest.mock('@/lib/backup/app-backup', () => ({
-  appBackup: jest.requireActual<typeof Job>('@/lib/backup/backup-job').createBackupJob({
-    loadTools: async () => mockTools,
-    createTarget: () => ({
-      write: mockFile().write,
-      finish: async () => ({ share: mockPhone.share }),
-      cancel: () => undefined,
-    }),
-    pickFile: async () => mockPhone.file,
-    photos: {
-      readPhoto: async (uri) => mockPhone.device?.readPhoto(uri),
-      restorePhoto: async (bytes) => mockPhone.device?.restorePhoto(bytes),
-      removePhoto: () => undefined,
-    },
-    isWeb: true,
-  }),
-}));
+/** A new job for each test, as the app has only one. */
+const mockJobs: { now?: BackupJob } = {};
+const mockJob = () => {
+  if (mockJobs.now === undefined) throw new Error('No job');
+  return mockJobs.now;
+};
+jest.mock('@/lib/backup/app-backup', () => {
+  const appBackup: BackupJob = {
+    getState: () => mockJob().getState(),
+    prepare: () => mockJob().prepare(),
+    watch: (watcher) => mockJob().watch(watcher),
+    make: (store) => mockJob().make(store),
+    share: () => mockJob().share(),
+    startRestore: () => mockJob().startRestore(),
+    pick: (device) => mockJob().pick(device),
+    restore: () => mockJob().restore(),
+    close: () => mockJob().close(),
+    closeAnyway: () => mockJob().closeAnyway(),
+  };
+  return { appBackup };
+});
 jest.mock('@/store/store-provider', () => ({
   useAppStore: () => mockPhone.device?.store,
   useDeviceStorage: () => mockPhone.device?.storage,
@@ -64,7 +70,8 @@ jest.mock('@/hooks/use-membership', () => ({ useMembership: () => mockSync }));
 jest.mock('@/sync/sync-provider', () => ({ useSync: () => mockSync }));
 
 const mockInside = ({ children }: PropsWithChildren) => children;
-jest.mock('react-native', () => ({ Platform: { OS: 'web' }, View: mockInside }));
+const mockPlatform = { OS: 'web' };
+jest.mock('react-native', () => ({ Platform: mockPlatform, View: mockInside }));
 jest.mock('@/components/sync/announcer', () => ({
   Announcer({ text }: Readonly<{ text: string }>) {
     mockScreen.spoken = text;
@@ -95,6 +102,8 @@ jest.mock('@/components/app-dialog', () => ({
     children,
     footer,
     onClosed,
+    onRequestClose,
+    step,
   }: Readonly<{
     visible: boolean;
     title: string;
@@ -102,12 +111,20 @@ jest.mock('@/components/app-dialog', () => ({
     children: ReactNode;
     footer: ReactNode;
     onClosed: () => void;
+    onRequestClose: () => void;
+    step: string;
   }>) {
     mockScreen.closed = onClosed;
     if (!visible) return null;
+    Object.assign(mockScreen, { requestClose: onRequestClose, step });
     mockScreen.title = title;
     mockScreen.canClose = closeLabel !== undefined;
-    return [children, footer];
+    return (
+      <>
+        {children}
+        {footer}
+      </>
+    );
   },
 }));
 
@@ -117,6 +134,26 @@ const { BackupSection } = jest.requireActual<typeof Section>('@/components/backu
 const strings = es.backup;
 let root: ReturnType<typeof createTestRoot>;
 let status: StorageStatus;
+const loadTools = jest.fn(async () => tools);
+
+function newJob({ isWeb = true } = {}) {
+  mockPlatform.OS = isWeb ? 'web' : 'ios';
+  mockJobs.now = createBackupJob({
+    loadTools,
+    createTarget: () => ({
+      write: memoryFile().write,
+      finish: async () => ({ share: mockPhone.share }),
+      cancel: () => undefined,
+    }),
+    pickFile: async () => mockPhone.file,
+    photos: {
+      readPhoto: async (uri) => mockPhone.device?.readPhoto(uri),
+      restorePhoto: async (bytes) => mockPhone.device?.restorePhoto(bytes),
+      removePhoto: () => undefined,
+    },
+    isWeb,
+  });
+}
 
 /** Draws all of it again, so that what is on screen is only what shows now. */
 async function draw() {
@@ -156,6 +193,8 @@ beforeEach(() => {
   Object.assign(mockSync, { status: 'none', state: { status: 'off' } });
   mockPhone.share.mockReset().mockResolvedValue(undefined);
   status = 'ok';
+  loadTools.mockReset().mockResolvedValue(tools);
+  newJob();
   root = createTestRoot();
 });
 afterEach(async () => {
@@ -265,5 +304,148 @@ it('only saves a copy if the browser keeps nothing, and neither if saved data ca
   status = 'memoryOnly';
   await draw();
   expect(mockScreen.buttons.size).toBe(0);
-  expect(texts()).toBe(strings.unreadableStorage);
+  expect(mockScreen.texts).toEqual([strings.unreadableStorage, strings.restoreElsewhere]);
+});
+
+const pressX = async () => {
+  await act(async () => mockScreen.requestClose?.());
+  await draw();
+};
+/** Opens the summary of a copy with these recipes. */
+async function openSummary(...titles: string[]) {
+  await pickCopyOf(await deviceWith(...titles));
+  await draw();
+  await press(strings.restore);
+  await press(strings.choosing.choose);
+}
+
+it('says on phones that the copy is not saved yet, and asks before it is lost', async () => {
+  newJob({ isWeb: false });
+  mockPhone.device = await deviceWith('Mole');
+  const { made } = strings;
+  await draw();
+  await press(strings.save);
+  expect(mockScreen.title).toBe(made.notSavedTitle);
+  expect(texts()).toContain(made.phone.notYet);
+  await pressX();
+  expect(mockScreen.title).toBe(made.leaving.title);
+  expect(mockScreen.step).toBe('leaving');
+  expect(texts()).toContain(made.leaving.message);
+  await press(made.leaving.back);
+  mockPhone.share.mockRejectedValueOnce(new Error('No sheet'));
+  await press(made.phone.action);
+  expect(mockScreen.title).toBe(made.notSavedTitle);
+  await press(made.phone.action);
+  expect(mockScreen.title).toBe(made.title);
+  await pressX();
+  expect(mockScreen.title).toBeUndefined();
+
+  await press(strings.save);
+  await pressX();
+  await press(made.leaving.confirm);
+  expect(mockScreen.title).toBeUndefined();
+});
+
+it('says which photos are not in the copy', async () => {
+  mockSync.status = 'member';
+  mockPhone.device = await deviceWith('Mole', 'Pozole');
+  mockPhone.device.photos.clear();
+  addRecipe(mockPhone.device.store, pastaInput({ photoUri: 'https://example.com/a.jpg' }), deps);
+  await draw();
+  await press(strings.save);
+  expect(texts()).toContain('No pudimos incluir 2 fotos: «Mole», «Pozole».');
+  expect(texts()).toContain(strings.made.otherDevices);
+  expect(texts()).toContain(strings.made.linkedPhotos(1));
+});
+
+it.each(['refused', 'saveFailed'] as const)(
+  'loads the code at once while nothing is saved, and never says to reload: %s',
+  async (now) => {
+    mockPhone.device = await deviceWith('Mole');
+    await draw();
+    expect(loadTools).not.toHaveBeenCalled();
+    status = now;
+    loadTools.mockRejectedValue(new Error('Offline'));
+    await draw();
+    expect(loadTools).toHaveBeenCalled();
+    await press(strings.save);
+    expect(texts()).toContain(strings.notLoadedUnsaved[now]);
+    expect(texts()).not.toContain(strings.notLoaded);
+  },
+);
+
+it('says that nothing changed when it fails, and then that it is not saved', async () => {
+  const device = await openDevice();
+  mockPhone.device = device;
+  await openSummary('Mole');
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  device.disk.isFull = true;
+  await press(strings.summary.confirm);
+  expect(mockScreen.title).toBe(strings.summary.failedTitle);
+  expect(texts()).toContain(strings.summary.failed);
+
+  device.disk.isFull = false;
+  let goOn: () => void = () => undefined;
+  const waiting = new Promise<void>((resolve) => (goOn = resolve));
+  mockPhone.device = {
+    ...device,
+    async restorePhoto(bytes) {
+      await waiting;
+      return device.restorePhoto(bytes);
+    },
+  };
+  await press(strings.summary.retry);
+  expect(mockScreen.title).toBe(strings.restoring);
+  expect(mockScreen.canClose).toBe(false);
+  device.disk.isFull = true;
+  await act(async () => {
+    goOn();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  await draw();
+  expect(mockScreen.title).toBe(strings.restored.notSavedTitle);
+  expect(mockScreen.canClose).toBe(true);
+  expect(texts()).toContain(strings.restored.notSaved);
+  expect(texts()).toContain(strings.restored.joinLater);
+});
+
+it('says in the result what could not be restored', async () => {
+  const old = await deviceWith('Mole', 'Pozole');
+  const bytes = await backupOf(old.store, old.readPhoto);
+  mockPhone.device = await openDevice();
+  // Cut in the second photo.
+  const cut = bytes.slice(0, bytes.length - 400);
+  mockPhone.file = { name: '', ...sourceOf(cut), close: () => undefined };
+  await draw();
+  await press(strings.restore);
+  await press(strings.choosing.choose);
+  expect(texts()).toContain(strings.summary.isCut);
+  await press(strings.summary.confirm);
+  expect(mockScreen.title).toBe(strings.restored.title);
+  expect(texts()).toContain('No pudimos recuperar');
+});
+
+it('does not say that photos alone reach the other devices', async () => {
+  Object.assign(mockSync, { status: 'member', state: { status: 'synced' } });
+  const device = await deviceWith('Mole');
+  await pickCopyOf(device);
+  const [id = ''] = device.store.getRowIds('recipes');
+  device.store.setCell('recipes', id, 'photoUri', '');
+  mockPhone.device = device;
+  await draw();
+  await press(strings.restore);
+  await press(strings.choosing.choose);
+  expect(texts()).toContain('1 foto nueva');
+  expect(texts()).not.toContain(strings.summary.synced);
+});
+
+it('does not suggest an update that would lose the last changes', async () => {
+  mockPhone.device = await openDevice();
+  const text = new Uint8Array(Buffer.from('{"format":"recipes-backup","version":99}'));
+  mockPhone.file = { name: '', ...sourceOf(text), close: () => undefined };
+  status = 'saveFailed';
+  await draw();
+  await press(strings.restore);
+  await press(strings.choosing.choose);
+  expect(texts()).toContain(strings.newerVersionUnsaved);
 });
