@@ -1,8 +1,9 @@
-import { type PropsWithChildren, useEffect } from 'react';
+import type { PropsWithChildren } from 'react';
 import { View } from 'react-native';
 
 import { GRID_PADDING_CLASS, PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { es } from '@/i18n/es';
+import { SKELETON_ID } from '@/lib/start-watch';
 import { TABS } from '@/lib/tabs';
 
 /** The gray shape of something that isn't here yet. */
@@ -21,9 +22,13 @@ const CARDS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
  * the address or the window, or React would find another thing in the HTML.
  */
 export function LoadingScreen() {
-  useEffect(() => window.appStarted?.(), []);
   return (
-    <View role="progressbar" aria-label={es.loading} className="flex-1 bg-background">
+    <View
+      id={SKELETON_ID}
+      role="progressbar"
+      aria-label={es.loading}
+      className="flex-1 bg-background"
+    >
       <View aria-hidden className="flex-1 overflow-hidden">
         <View className={`w-full gap-3 self-center pt-6 ${PAGE_PADDING_CLASS} ${PAGE_WIDTH_CLASS}`}>
           <Shape className="h-4 w-36 rounded-md" />

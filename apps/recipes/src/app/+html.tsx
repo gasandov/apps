@@ -6,7 +6,13 @@ import { script } from '@/components/ui/gluestack-ui-provider/script';
 import { es } from '@/i18n/es';
 import { COLOR_SCHEME_STORAGE_KEY, readSavedColorScheme } from '@/lib/color-scheme';
 import { loadFontsAfterPaint } from '@/lib/load-fonts';
-import { START_ERROR_ID, START_LIMIT_MS, watchStart } from '@/lib/start-watch';
+import {
+  APP_FILES,
+  SKELETON_ID,
+  START_ERROR_ID,
+  START_LIMIT_MS,
+  watchStart,
+} from '@/lib/start-watch';
 import { catchSyncLinks, LINK_MARK, SYNC_ADDRESS } from '@/lib/sync/sync-link';
 
 /**
@@ -20,7 +26,7 @@ const themeScript = `(${script.toString()})((${readSavedColorScheme.toString()})
 const linkScript = `(${catchSyncLinks.toString()})(window,${JSON.stringify(LINK_MARK)},${JSON.stringify(SYNC_ADDRESS)})`;
 
 /** Says that the app can't start, instead of showing its skeleton for ever. */
-const startScript = `(${watchStart.toString()})(window,${JSON.stringify(START_ERROR_ID)},${START_LIMIT_MS})`;
+const startScript = `(${watchStart.toString()})(window,${JSON.stringify({ messageId: START_ERROR_ID, skeletonId: SKELETON_ID, appFiles: APP_FILES, limitMs: START_LIMIT_MS })})`;
 
 /**
  * For when the app's CSS doesn't arrive either. In the first layer, so that the CSS wins if it does:
@@ -101,7 +107,9 @@ export default function Root({ children }: Readonly<PropsWithChildren>) {
           </a>
         </div>
         <noscript>
-          <p className="p-6 text-center font-body text-foreground">{es.loadError.noScript}</p>
+          <div className="min-h-screen bg-background">
+            <p className="m-0 p-6 text-center font-body text-foreground">{es.loadError.noScript}</p>
+          </div>
         </noscript>
         {Children.map(bodyNodes, (node) =>
           isValidElement(node) && node.key === EXPO_FONTS_KEY ? (

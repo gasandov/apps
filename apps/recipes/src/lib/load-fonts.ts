@@ -1,6 +1,6 @@
 /** The parts of `window` that this needs. */
 export type FontsPage = Readonly<{
-  document: Readonly<{ fonts: Iterable<Readonly<{ load: () => Promise<unknown> }>> }>;
+  document: Readonly<{ fonts?: Iterable<Readonly<{ load: () => Promise<unknown> }>> }>;
   requestAnimationFrame: (action: () => void) => unknown;
   setTimeout: (action: () => void) => unknown;
 }>;
@@ -15,7 +15,7 @@ export function loadFontsAfterPaint(page: FontsPage): void {
   // Browsers run this right before the first paint, which waits for the CSS.
   page.requestAnimationFrame(() => {
     page.setTimeout(() => {
-      for (const font of page.document.fonts) {
+      for (const font of page.document.fonts ?? []) {
         // Without a font there is still the one of the system.
         font.load().catch(() => undefined);
       }
