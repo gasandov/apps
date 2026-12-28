@@ -1,3 +1,4 @@
+import { countNested } from '@apps/shared';
 import { strToU8 } from 'fflate';
 
 import type { AppStore } from '@/store/create-store';
@@ -11,7 +12,7 @@ import {
 } from './backup-json';
 import { collectBackup } from './collect-backup';
 import { isBackupPhoto } from './jpeg';
-import { BACKUP_LIMITS } from './limits';
+import { BACKUP_LIMITS, type BackupLimits } from './limits';
 import { createZipWriter, type WriteBytes } from './zip-writer';
 
 export type WrittenBackup = Readonly<{
@@ -28,6 +29,8 @@ export type WriteBackupOptions = Readonly<{
   /** Gets the file piece by piece, in order. */
   write: WriteBytes;
   now?: () => number;
+  /** Only tests change them. */
+  limits?: BackupLimits;
 }>;
 
 /** Room for the ZIP's own data about each file. */
@@ -44,11 +47,17 @@ export async function writeBackup({
   readPhoto,
   write,
   now = Date.now,
+  limits = BACKUP_LIMITS,
 }: WriteBackupOptions): Promise<WrittenBackup> {
   const time = now();
   const { data, photos } = collectBackup(store, time);
-  const json = strToU8(backupToJson(data));
-  if (json.length > BACKUP_LIMITS.textBytes || countRows(data) > BACKUP_LIMITS.rows) {
+  const text = backupToJson(data);
+  const json = strToU8(text);
+  if (
+    json.length > limits.textBytes ||
+    countNested(text) > limits.textLists ||
+    countRows(data) > limits.rows
+  ) {
     throw new Error('There are more recipes than a backup can hold');
   }
   const problems: BackupProblem[] = data.recipes
@@ -62,7 +71,7 @@ export async function writeBackup({
   for (const { path, photoUri, title } of photos) {
     const photo = await readPhoto(photoUri).catch(() => undefined);
     const newSize = size + (photo?.length ?? 0) + ENTRY_OVERHEAD;
-    const fits = newSize <= BACKUP_LIMITS.totalBytes && packed + 1 < BACKUP_LIMITS.entries;
+    const fits = newSize <= limits.totalBytes && packed + 1 < limits.entries;
     if (photo === undefined || !fits || !isBackupPhoto(photo)) {
       problems.push({ kind: 'photo', name: title });
       continue;

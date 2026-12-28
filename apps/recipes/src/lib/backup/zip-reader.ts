@@ -7,11 +7,16 @@ import {
   DEFLATED,
   DIRECTORY_END,
   DIRECTORY_ENTRY,
+  ELSEWHERE_16,
+  ELSEWHERE_32,
   ENCRYPTED,
   LOCAL_HEADER,
   SIZES_AFTER,
   STORED,
   UTF8_NAME,
+  ZIP64_END,
+  ZIP64_EXTRA,
+  ZIP64_LOCATOR,
 } from './zip-format';
 
 /** A file read by parts, so that a large one is never whole in memory. */
@@ -57,12 +62,17 @@ const viewOf = (bytes: Uint8Array) =>
   new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 async function readExactly(source: ByteSource, start: number, length: number) {
-  const bytes = await source.read(start, length);
-  if (bytes.length !== length) {
+  // The numbers come from the file, so they may point anywhere.
+  const bytes = start + length <= source.size ? await source.read(start, length) : undefined;
+  if (bytes?.length !== length) {
     throw new ZipError('damaged');
   }
   return bytes;
 }
+
+/** A number of 8 bytes. Exact up to 9,000 TB, and any larger one is past the end of the file. */
+const readUint64 = (view: DataView, at: number) =>
+  view.getUint32(at + 4, true) * 2 ** 32 + view.getUint32(at, true);
 
 /** The 26 bytes that both headers of a file have, from `at` on. */
 function readCommon(view: DataView, at: number) {
@@ -77,7 +87,50 @@ function readCommon(view: DataView, at: number) {
   };
 }
 
-const readName = (bytes: Uint8Array, flags: number) => strFromU8(bytes, (flags & UTF8_NAME) === 0);
+/** The path of a file. Some programs for Windows separate its folders with `\\`. */
+const readName = (bytes: Uint8Array, flags: number) =>
+  strFromU8(bytes, (flags & UTF8_NAME) === 0).replaceAll('\\', '/');
+
+type DirectoryPlace = Readonly<{ count: number; size: number; start: number }>;
+
+/** Where the ZIP64 end says that the list of files is. `end` is where the usual one starts. */
+async function readZip64End(source: ByteSource, end: number): Promise<DirectoryPlace | undefined> {
+  const locatorStart = end - ZIP64_LOCATOR.size;
+  if (locatorStart < 0) {
+    return undefined;
+  }
+  const locator = viewOf(await readExactly(source, locatorStart, ZIP64_LOCATOR.size));
+  if (locator.getUint32(0, true) !== ZIP64_LOCATOR.signature) {
+    return undefined;
+  }
+  const view = viewOf(await readExactly(source, readUint64(locator, 8), ZIP64_END.size));
+  return view.getUint32(0, true) === ZIP64_END.signature
+    ? { count: readUint64(view, 32), size: readUint64(view, 40), start: readUint64(view, 48) }
+    : undefined;
+}
+
+/** The numbers of an entry, with those that are in its ZIP64 extra data instead of in their place. */
+function withZip64<Numbers extends Pick<ZipEntry, 'size' | 'packedSize' | 'offset'>>(
+  numbers: Numbers,
+  extra: DataView,
+): Numbers {
+  let at = 0;
+  while (at + 4 <= extra.byteLength && extra.getUint16(at, true) !== ZIP64_EXTRA) {
+    at += 4 + extra.getUint16(at + 2, true);
+  }
+  at += 4;
+  // Only has those that are missing, in this order.
+  const read = (number: number) => {
+    if (number !== ELSEWHERE_32 || at + 8 > extra.byteLength) {
+      return number;
+    }
+    at += 8;
+    return readUint64(extra, at - 8);
+  };
+  const size = read(numbers.size);
+  const packedSize = read(numbers.packedSize);
+  return { ...numbers, size, packedSize, offset: read(numbers.offset) };
+}
 
 /** The list of files at the end of the ZIP. Undefined if it isn't there or makes no sense. */
 async function readDirectory(source: ByteSource): Promise<ZipEntry[] | undefined> {
@@ -90,9 +143,15 @@ async function readDirectory(source: ByteSource): Promise<ZipEntry[] | undefined
   if (end < 0) {
     return undefined;
   }
-  const count = tail.getUint16(end + 10, true);
-  const size = tail.getUint32(end + 12, true);
-  const start = tail.getUint32(end + 16, true);
+  const place = {
+    count: tail.getUint16(end + 10, true),
+    size: tail.getUint32(end + 12, true),
+    start: tail.getUint32(end + 16, true),
+  };
+  const isElsewhere =
+    place.count === ELSEWHERE_16 || Math.max(place.size, place.start) === ELSEWHERE_32;
+  const { count, size, start } =
+    (isElsewhere ? await readZip64End(source, source.size - tailSize + end) : undefined) ?? place;
   if (count > BACKUP_LIMITS.entries || size > BACKUP_LIMITS.directoryBytes) {
     throw new ZipError('tooBig');
   }
@@ -113,12 +172,12 @@ async function readDirectory(source: ByteSource): Promise<ZipEntry[] | undefined
     }
     const { nameLength, extraLength, ...common } = readCommon(view, at + 6);
     const nameStart = at + DIRECTORY_ENTRY.size;
-    entries.push({
-      ...common,
-      path: readName(bytes.subarray(nameStart, nameStart + nameLength), common.flags),
-      offset: view.getUint32(at + 42, true),
-    });
-    at = nameStart + nameLength + extraLength + view.getUint16(at + 32, true);
+    const extraStart = nameStart + nameLength;
+    const extraEnd = extraStart + extraLength;
+    const path = readName(bytes.subarray(nameStart, extraStart), common.flags);
+    const entry = { ...common, path, offset: view.getUint32(at + 42, true) };
+    entries.push(withZip64(entry, viewOf(bytes.subarray(extraStart, extraEnd))));
+    at = extraEnd + view.getUint16(at + 32, true);
   }
   return entries;
 }
