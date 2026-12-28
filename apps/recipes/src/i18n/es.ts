@@ -654,9 +654,9 @@ export const es = {
         'Este dispositivo no pudo guardar el código nuevo. Cópialo ahora, porque no podremos mostrarlo otra vez. El anterior ya no funciona.',
       /** After an error, when the server surely did nothing. */
       unchanged: 'Tu código no cambió.',
-      /** After an error, or if another tab asked too. */
+      /** After an error, or if another tab asked too. The app checks it once nothing can change it. */
       inDoubt:
-        'Tal vez tu código ya cambió, así que no uses el anterior. Genera otro para tener uno que funcione.',
+        'Tal vez tu código ya cambió, así que no uses el anterior por ahora. Espera un minuto mientras lo comprobamos. Si la duda sigue, genera otro.',
     },
     unreadable: {
       title: 'No pudimos leer los datos de sincronización',
@@ -828,7 +828,9 @@ export const es = {
       busy: 'Todavía estamos terminando lo anterior. Espera un momento e inténtalo de nuevo.',
       already_member: 'Este dispositivo ya está conectado, quizá desde otra pestaña.',
       not_member: 'Este dispositivo no está conectado.',
-      code_in_doubt: 'El código cambió dos veces a la vez y no sabemos cuál sirve. Genera otro.',
+      /** Another one asked now would end the same way until the earlier request can't count. */
+      code_in_doubt:
+        'Se pidieron dos códigos casi a la vez y todavía no sabemos cuál sirve. Espera un minuto: si el nuevo funciona, lo verás aquí. Si no aparece, genera otro.',
     },
     /** True also for a sample used long ago, on a device that joins again (`findLostRecipes`). */
     lost: {

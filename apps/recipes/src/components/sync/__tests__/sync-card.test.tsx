@@ -63,12 +63,13 @@ const mockAway: {
 } = { isFocused: true };
 
 jest.mock('@/lib/sync/app-membership', () => {
+  let ids = 0;
   const { createMembershipStore, MEMBERSHIP_KEY } =
     jest.requireActual<typeof Membership>('@/lib/sync/membership');
   return {
     appMembership: createMembershipStore({
       client: mockClient,
-      newId: () => 'id',
+      newId: () => `id-${++ids}`,
       marks: { getItem: () => null, setItem: () => undefined },
       storage: {
         getItem: () => mockDevice.kept,
@@ -546,6 +547,7 @@ describe('a new code', () => {
       expect(mockScreen.texts).toContain(strings.codeMayBeOld);
       expect(mockScreen.buttons.has(strings.showCode)).toBe(false);
       expectNoOldCode();
+      await act(async () => void jest.advanceTimersByTime(60_000)); // That request has ended.
       await ask();
       expect(mockScreen.texts).toContain(NEW_SHOWN);
       expect(mockScreen.texts).not.toContain(strings.codeMayBeOld);
@@ -705,6 +707,41 @@ describe('a new code', () => {
     await fromAnotherTab({ code: 'C'.repeat(28) });
     expect(mockScreen.texts).toContain(NEW_SHOWN.replaceAll('B', 'C'));
     expect(mockScreen.texts).not.toContain(NEW_SHOWN);
+  });
+
+  it('gives way to a later one also if this device could not keep it', async () => {
+    await start({ isMember: true });
+    const answer = later(mockClient.replaceCode);
+    await ask();
+    mockDevice.canWrite = false;
+    await answer({ code: NEW_CODE });
+    expect(mockScreen.texts).toContain(NEW_SHOWN);
+    mockDevice.canWrite = true;
+    const asking = [{ id: 'other', at: Date.now(), isMixed: false }];
+    await fromAnotherTab({ codeMayBeOld: true, asking });
+    expect(mockScreen.texts).not.toContain(NEW_SHOWN);
+    expect(mockScreen.texts).toContain(replaceDialog.inDoubt);
+  });
+
+  it('is shown once the server says that the one in doubt works', async () => {
+    await start({ isMember: true });
+    mockClient.replaceCode.mockResolvedValueOnce({ error: 'offline' });
+    await ask();
+    await press(replaceDialog.confirm);
+    expect(mockScreen.texts).toContain(errors.code_in_doubt);
+    expect(mockScreen.texts).not.toContain(NEW_SHOWN);
+    await fromAnotherTab({ code: NEW_CODE });
+    expect(mockScreen.texts).toEqual(expect.arrayContaining([replaceDialog.doneTitle, NEW_SHOWN]));
+  });
+
+  it('is not needed if the server says that the one before still works', async () => {
+    await start({ isMember: true });
+    mockClient.replaceCode.mockResolvedValueOnce({ error: 'offline' });
+    await ask();
+    await fromAnotherTab({});
+    expect(mockScreen.texts).toContain(`${errors.offline} ${replaceDialog.unchanged}`);
+    await press(strings.close);
+    expect(mockScreen.buttons.has(strings.showCode)).toBe(true);
   });
 
   it('is not said to be copied when only the one before was', async () => {

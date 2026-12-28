@@ -172,6 +172,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const [openedFrom, setOpenedFrom] = useState<typeof buttons>();
   const creation = useSpaceRequest();
   const replacement = useSpaceRequest();
+  /** What the device kept when the last new code came: another object if it changed since. */
+  const [keptAtAnswer, setKeptAtAnswer] = useState(membership);
   const isReplacing = replacement.request.status === 'pending';
 
   const isWeb = Platform.OS === 'web';
@@ -242,6 +244,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         const answer = isOnline()
           ? await appMembership.replaceCode()
           : ({ error: 'offline' } as const);
+        setKeptAtAnswer(appMembership.getState());
         if ('error' in answer && answer.error === 'revoked') {
           retry(); // The connection may not know it yet, and then the card says it.
         }
@@ -368,6 +371,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         request={replacement.request}
         goodCode={goodCode}
         codeMayBeOld={codeMayBeOld}
+        // One that couldn't be kept comes with a doubt of its own: that of the one before.
+        isAnswerInDoubt={codeMayBeOld && membership !== keptAtAnswer}
         isRevoked={isRevoked}
         onReplace={() => void replaceCode()}
         onClose={close}

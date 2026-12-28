@@ -10,7 +10,7 @@ import {
 import { deviceStorage } from '@/lib/chef/device-storage';
 import { createKept, type Kept } from '@/lib/sync/kept';
 import { addLostRecipes, NONE_LOST, parseLostRecipes } from '@/lib/sync/lost-recipes-text';
-import type { MembershipStore } from '@/lib/sync/membership';
+import type { MembershipState, MembershipStore } from '@/lib/sync/membership';
 import { membershipStorage } from '@/lib/sync/membership-storage';
 import {
   addDismissed,
@@ -141,6 +141,22 @@ function SyncNoticesProvider({ membershipId, codeMayBeOld, children }: SyncNotic
   return <SyncNoticesContext value={notices}>{children}</SyncNoticesContext>;
 }
 
+type CodeCheckProps = Readonly<{ membership: MembershipStore; current: MembershipState }>;
+
+/** Settles a code in doubt while connected, instead of waiting for the next connection. */
+function CodeCheck({ membership, current }: CodeCheckProps) {
+  const { status } = useSync().state;
+  const isConnected = status === 'synced' || status === 'firstSync';
+  useEffect(
+    () =>
+      isConnected && current.status === 'member' && current.codeMayBeOld
+        ? membership.settleDoubt()
+        : undefined,
+    [membership, current, isConnected],
+  );
+  return null;
+}
+
 /**
  * Connects the app to its sync space while this device is in one, and knows what the notices have to
  * say about it. Use inside StoreProvider.
@@ -163,6 +179,7 @@ export function AppSync({
         }
       }}
     >
+      <CodeCheck membership={membership} current={state} />
       <SyncNoticesProvider
         membershipId={membershipId}
         codeMayBeOld={state.status === 'member' && state.codeMayBeOld}

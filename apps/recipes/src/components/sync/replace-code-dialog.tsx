@@ -17,6 +17,8 @@ type ReplaceCodeDialogProps = Readonly<{
   /** The code that this device keeps, if it is known to work. */
   goodCode?: string;
   codeMayBeOld: boolean;
+  /** The code was put in doubt after the answer of `request` came. */
+  isAnswerInDoubt: boolean;
   /** This device was removed, so it can't ask for a code. */
   isRevoked: boolean;
   onReplace: () => void;
@@ -26,18 +28,21 @@ type ReplaceCodeDialogProps = Readonly<{
 
 /**
  * The code to save. Not always the one that came: another tab may have asked for another one since.
- * One that this device couldn't keep is only here.
+ * One that this device couldn't keep is only here. One that came in doubt is kept, and shows once
+ * the server says that it works.
  */
 function codeToShow({
   request,
   goodCode,
-  codeMayBeOld,
-}: Pick<ReplaceCodeDialogProps, 'request' | 'goodCode' | 'codeMayBeOld'>) {
+  isAnswerInDoubt,
+}: Pick<ReplaceCodeDialogProps, 'request' | 'goodCode' | 'isAnswerInDoubt'>) {
+  if (request.status === 'failed' && request.error === 'code_in_doubt') {
+    return goodCode;
+  }
   if (request.status !== 'done') {
     return undefined;
   }
-  const isOld = request.isSaved && codeMayBeOld;
-  return goodCode ?? (isOld ? undefined : request.code);
+  return goodCode ?? (isAnswerInDoubt ? undefined : request.code);
 }
 
 /** Says what a new code does to the other devices, asks for one, and then shows it. */
@@ -46,6 +51,7 @@ export function ReplaceCodeDialog({
   request,
   goodCode,
   codeMayBeOld,
+  isAnswerInDoubt,
   isRevoked,
   onReplace,
   onClose,
@@ -55,7 +61,7 @@ export function ReplaceCodeDialog({
   const texts = strings.replaceDialog;
   const isPending = request.status === 'pending';
   const isRemoved = isRevoked || (request.status === 'failed' && request.error === 'revoked');
-  const code = isRemoved ? undefined : codeToShow({ request, goodCode, codeMayBeOld });
+  const code = isRemoved ? undefined : codeToShow({ request, goodCode, isAnswerInDoubt });
   const isDone = code !== undefined;
   const removed = strings.status.stopped.revoked;
 

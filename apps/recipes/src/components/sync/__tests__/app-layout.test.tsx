@@ -32,7 +32,11 @@ jest.mock('@/lib/chef/device-storage', () => ({
   },
 }));
 jest.mock('@/lib/sync/membership-storage', () => ({
-  membershipStorage: { getItem: (key: string) => mockKept.get(key) ?? null, watch: mockWatch },
+  membershipStorage: {
+    getItem: (key: string) => mockKept.get(key) ?? null,
+    setItem: (key: string, value: string) => void mockKept.set(key, value),
+    watch: mockWatch,
+  },
 }));
 jest.mock('@/store/persister', () => ({
   createStorageBackend: () => ({
@@ -69,6 +73,11 @@ jest.mock('@/components/recipes/add/add-recipe-provider', () => ({
   AddRecipeProvider: () => <MockScreens />,
 }));
 
+// Before the layout is imported, as the API's client takes it then: no test may reach the real API.
+jest.mock('@/lib/chef/config', () => ({ API_URL: 'https://api.test' }));
+const mockFetch = jest.fn<Promise<Response>, Parameters<typeof fetch>>();
+globalThis.fetch = mockFetch;
+
 // Not normal imports, which would run before what the mocks above use.
 const { default: RootLayout } = jest.requireActual<typeof Layout>('@/app/_layout');
 const { useSyncNotices, LOST_RECIPES_KEY, DISMISSED_KEY } = jest.requireActual<typeof AppSync>(
@@ -92,19 +101,18 @@ beforeEach(() => {
   mockKept.clear();
   mockTexts.clear();
   jest.mocked(loadSyncCode).mockReset();
+  mockFetch.mockReset().mockRejectedValue(new Error('No network in tests'));
   root = createTestRoot();
 });
 afterEach(() => act(async () => root.unmount()));
 
 // First: the mark is read when the layout is imported, once.
 it('reads the mark of the first sync before the recipes, and nothing else of sync', async () => {
-  const fetchSpy = jest.spyOn(globalThis, 'fetch');
   await open();
   expect(mockReads).toEqual([FIRST_SYNC_KEY, 'recipes']);
   expect(loadSyncCode).not.toHaveBeenCalled();
-  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(mockFetch).not.toHaveBeenCalled();
   expect(mockTexts.size).toBe(0);
-  fetchSpy.mockRestore();
 });
 
 /** Opens the app on a device that is in a space, with a connection that says what the test wants. */
@@ -301,6 +309,25 @@ describe('a problem that needs the person', () => {
     expect(problem()).toBe('revoked');
     await act(async () => seen.at(-1)?.dismissProblem());
     expect(problem()).toBeUndefined();
+  });
+
+  it('is a code that may not work only until the server says that it does', async () => {
+    const reply = Response.json({}, { status: 201 });
+    // Its real one takes longer than the clock of the test.
+    reply.json = async () => ({ ticket: 't', serverTime: 1, codeIsCurrent: true });
+    mockFetch.mockResolvedValue(reply);
+    const { become } = await openMember();
+    const kept = { id: 'one', code: 'A', token: 'secret', codeMayBeOld: true };
+    mockKept.set(MEMBERSHIP_KEY, JSON.stringify(kept));
+    await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
+    await wait(6_000);
+    expect(problem()).toBe('codeInDoubt');
+    expect(mockFetch).not.toHaveBeenCalled(); // Not without a connection.
+    await become(SYNCED);
+    await wait(100);
+    expect(problem()).toBeUndefined();
+    await wait(60 * 60_000);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
   it('ends with the space', async () => {
