@@ -502,7 +502,7 @@ describe('a new code', () => {
     await ask();
     expect(mockClient.replaceCode).not.toHaveBeenCalled();
     expect(mockScreen.texts).toContain(`${errors.offline} ${replaceDialog.unchanged}`);
-    await press(strings.cancel);
+    await press(strings.close);
     await press(strings.showCode);
     expect(mockScreen.texts).toContain(SHOWN);
   });
@@ -516,7 +516,7 @@ describe('a new code', () => {
       await ask();
       expect(mockScreen.texts).toContain(`${errors[error]} ${replaceDialog.inDoubt}`);
       expectNoOldCode();
-      await press(strings.cancel);
+      await press(strings.close);
       expect(mockScreen.texts).toContain(strings.codeMayBeOld);
       expect(mockScreen.buttons.has(strings.showCode)).toBe(false);
       expectNoOldCode();
@@ -531,7 +531,7 @@ describe('a new code', () => {
     mockClient.replaceCode.mockResolvedValueOnce({ error: 'daily_limit' });
     await ask();
     expect(mockScreen.texts).toContain(`${errors.daily_limit} ${replaceDialog.unchanged}`);
-    await press(strings.cancel);
+    await press(strings.close);
     expect(mockScreen.buttons.has(strings.showCode)).toBe(true);
   });
 

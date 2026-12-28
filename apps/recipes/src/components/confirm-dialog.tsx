@@ -28,13 +28,14 @@ export function ConfirmActions({
 }: ConfirmActionsProps) {
   const isBusy = busyLabel !== undefined;
   return (
+    // They wrap and shrink, so that large text doesn't leave the card.
     <HStack space="md" className="flex-wrap justify-end">
-      <Button variant="outline" className="min-h-12" onPress={onCancel}>
+      <Button variant="outline" className="min-h-12 shrink" onPress={onCancel}>
         <ButtonText className="shrink text-center">{cancelLabel}</ButtonText>
       </Button>
       <Button
         variant={destructive ? 'destructive' : 'default'}
-        className={`min-h-12 ${isBusy ? 'opacity-40' : ''}`}
+        className={`min-h-12 shrink ${isBusy ? 'opacity-40' : ''}`}
         // Not really disabled while busy: it would lose the focus.
         aria-disabled={isBusy}
         aria-busy={isBusy}

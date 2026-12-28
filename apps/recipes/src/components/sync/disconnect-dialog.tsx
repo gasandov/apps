@@ -106,10 +106,10 @@ export function DisconnectDialog({
         </VStack>
       }
     >
+      {/* First, so that it is in view on any screen. */}
+      {reason === 'codeInDoubt' ? <Text bold>{texts.codeInDoubt}</Text> : null}
       <Text>{isConnected ? texts.message : texts[reason]}</Text>
-      {isConnected ? (
-        <Text bold>{reason === 'member' ? texts.saveCode : texts.codeInDoubt}</Text>
-      ) : null}
+      {reason === 'member' ? <Text bold>{texts.saveCode}</Text> : null}
       {code === undefined ? null : <SyncCode code={code} />}
       <FieldError
         message={error === undefined ? undefined : textOfSyncError(error, Platform.OS === 'web')}

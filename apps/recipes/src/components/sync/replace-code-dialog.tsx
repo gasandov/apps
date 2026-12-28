@@ -77,8 +77,8 @@ export function ReplaceCodeDialog({
     return (
       <ConfirmActions
         confirmLabel={texts.confirm}
-        // Closing it doesn't cancel what was asked.
-        cancelLabel={isPending ? strings.close : strings.cancel}
+        // Once asked, closing it doesn't undo anything.
+        cancelLabel={request.status === 'idle' ? strings.cancel : strings.close}
         busyLabel={isPending ? texts.pending : undefined}
         onConfirm={onReplace}
         onCancel={onClose}
