@@ -5,7 +5,7 @@ import type { AppStore } from '@/store/create-store';
 import { applyStamped, type Stamp } from '@/store/mergeable-stamps';
 import { deleteRecipe, listRecipeIds, updateRecipe } from '@/store/recipes';
 import { addSampleRecipes, SAMPLE_ID_PREFIX } from '@/store/sample-recipes';
-import { until } from './device';
+import { SYNCED, until } from './device';
 import { fillWith, recipe } from './recipes';
 import { useSpaces } from './spaces';
 
@@ -152,4 +152,44 @@ it('rests after both wrote different things with the same date, as two restores 
   updateRecipe(two.store, 'old', recipe({ title: 'Editada' }));
   await until(() => expect(one.store.getCell('recipes', 'old', 'title')).toBe('Editada'));
   await untilEqual(one, two);
+});
+
+it('goes on uploading, and rests, after a tie that nothing settles', async () => {
+  // One time for everything, whatever it says.
+  const write = (store: AppStore, title: string, ids: readonly string[]) => {
+    const cell = <Value>(value: Value): Stamp<Value> => [value, timeOf(1)];
+    const row = { createdAt: cell(1), title: cell(title), updatedAt: cell(1) };
+    applyStamped(store, { recipes: Object.fromEntries(ids.map((id) => [id, row])) });
+  };
+  const titles = (store: AppStore) => ['a', 'b'].map((id) => store.getCell('recipes', id, 'title'));
+  const one = await addDevice({ fill: (store) => write(store, 'Una', ['a', 'b']) });
+  await untilEqual(one);
+  const two = await addDevice({
+    code: one.code,
+    isKnown: true,
+    fill: (store) => write(store, 'Otra', ['a', 'b']),
+  });
+  fillWith(1, make)(two.store); // While it still tries.
+  await until(() => expect(two.tickets).toBe(2));
+  await until(() => expect(two.state).toEqual(SYNCED));
+  await untilEqual(one);
+  expect(one.store.getRowIds('recipes')).toHaveLength(3);
+
+  fillWith(1, make)(two.store);
+  await until(() => expect(one.store.getRowIds('recipes')).toHaveLength(4));
+  await untilEqual(one);
+  await until(() => expect(two.state).toEqual(SYNCED));
+  expect(two.store.getRowIds('recipes')).toHaveLength(4);
+  expect([titles(one.store), titles(two.store)]).toEqual([
+    ['Una', 'Una'],
+    ['Otra', 'Otra'],
+  ]);
+  expect([one.tickets, two.tickets]).toEqual([1, 2]);
+  expect([one.closeCodes, two.closeCodes]).toEqual([[], []]);
+  const sent = two.sent.length;
+  await new Promise((resolve) => setTimeout(resolve, 1_000)); // 20 s of the app's pauses.
+  expect(two.sent.slice(sent).filter((text) => text !== SYNC_PING.request)).toEqual([]);
+
+  updateRecipe(two.store, 'a', recipe({ title: 'Editada' }));
+  await until(() => expect(titles(one.store)).toEqual(['Editada', 'Una']));
 });

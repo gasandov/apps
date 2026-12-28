@@ -8,6 +8,9 @@ const MAX_TRIES = 20;
 const FIRST_PAUSE_MS = 500;
 const LONGEST_PAUSE_MS = 5_000;
 
+/** The server and the relay still differ after asking many times, although it answered. */
+export class NotConfirmedError extends Error {}
+
 export type Delivery = Readonly<{
   /** Notes that the relay has something new for the server, of about this many characters. */
   add: (size: number) => void;
@@ -15,13 +18,17 @@ export type Delivery = Readonly<{
   offer: () => Promise<void>;
   /** About how many characters may still be on their way. */
   unconfirmed: () => number;
-  /** Resolves once the server has all that the relay has. Rejects if it doesn't get it. */
+  /**
+   * Resolves once the server has all that the relay has. Rejects with a
+   * `NotConfirmedError` if they never get to be equal. One cell with two values of
+   * the same time is enough: neither side takes the other's.
+   */
   confirm: () => Promise<void>;
   /**
    * Asks the server for what is new and its hashes, again and again, until
-   * `isDone` says so. `what` is for the error if that doesn't happen.
+   * `isDone` says so. Rejects with what `createError` makes if that doesn't happen.
    */
-  loadUntil: (isDone: () => boolean | Promise<boolean>, what: string) => Promise<void>;
+  loadUntil: (isDone: () => boolean | Promise<boolean>, createError: () => Error) => Promise<void>;
 }>;
 
 export const hashOf = (store: Pick<Relay, 'getMergeableContentHashes'>) =>
@@ -48,7 +55,7 @@ export function createDelivery(relay: Relay, channel: SyncChannel, waits: Waits)
     }
   }
 
-  async function loadUntil(isDone: () => boolean | Promise<boolean>, what: string) {
+  async function loadUntil(isDone: () => boolean | Promise<boolean>, createError: () => Error) {
     for (let tries = 0; tries < MAX_TRIES; tries++) {
       if (tries > 0) {
         await waits.pause(Math.min(FIRST_PAUSE_MS * 2 ** (tries - 1), LONGEST_PAUSE_MS));
@@ -63,7 +70,7 @@ export function createDelivery(relay: Relay, channel: SyncChannel, waits: Waits)
       }
     }
     mustOffer = true;
-    throw new Error(what);
+    throw createError();
   }
 
   return {
@@ -77,7 +84,7 @@ export function createDelivery(relay: Relay, channel: SyncChannel, waits: Waits)
     async confirm() {
       await loadUntil(
         () => channel.serverHashes()?.join(':') === hashOf(relay),
-        'The server did not get the last changes',
+        () => new NotConfirmedError('The server did not get the last changes'),
       );
       unconfirmed = 0;
     },
