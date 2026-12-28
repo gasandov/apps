@@ -35,6 +35,12 @@
     "SYNC_CREATE_IP_LIMIT": "20",
     "SYNC_JOIN_DEVICE_LIMIT": "10",
     "SYNC_JOIN_IP_LIMIT": "50",
+    // Google sign-in (docs/auth-setup.md). It is off until its three secrets are set, never here.
+    // `.env` changes these two addresses when it runs on your computer.
+    "API_ORIGIN": "https://recipes-api.apps-recipes-api.workers.dev",
+    "SITE_ORIGIN": "https://recipes.apps-recipes-api.workers.dev",
+    // Sign-ins that may start per IP address each day.
+    "GOOGLE_START_IP_LIMIT": "50",
     "AUTO_IMPORT_MONTHLY_BUDGET_USD": "4",
   },
 }
