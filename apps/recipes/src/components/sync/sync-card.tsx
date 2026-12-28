@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { type RefObject, useCallback, useState, useSyncExternalStore } from 'react';
 import { AppState, type HostInstance, Platform } from 'react-native';
 
+import { CardButton } from '@/components/card-button';
 import { Icon, type IconName } from '@/components/icon';
 import { Announcer, useSpokenText } from '@/components/sync/announcer';
 import { useSyncNotices } from '@/components/sync/app-sync';
@@ -10,7 +11,6 @@ import { DisconnectDialog } from '@/components/sync/disconnect-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
 import { SyncCode } from '@/components/sync/sync-code';
 import { SyncQr } from '@/components/sync/sync-qr';
-import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
@@ -33,27 +33,6 @@ const LOOKS: Readonly<
   paused: { icon: 'pause', colorClassName: 'accent-muted-foreground' },
   warning: { icon: 'triangle-exclamation', colorClassName: 'accent-highlight' },
 };
-
-type CardButtonProps = Readonly<{
-  label: string;
-  onPress: () => void;
-  isMain?: boolean;
-  isExpanded?: boolean;
-}>;
-
-function CardButton({ label, onPress, isMain = false, isExpanded }: CardButtonProps) {
-  return (
-    <Button
-      variant={isMain ? 'default' : 'outline'}
-      className="min-h-12 shrink"
-      aria-expanded={isExpanded}
-      onPress={onPress}
-    >
-      {/* Shrinks, so that large text wraps instead of leaving the card. */}
-      <ButtonText className="shrink text-center">{label}</ButtonText>
-    </Button>
-  );
-}
 
 /** How sync is going: always in words and with an icon, never only a color. */
 function StatusRow({ look, title, detail, extra }: Omit<SyncView, 'canRetry' | 'announcement'>) {
