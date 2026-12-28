@@ -604,6 +604,88 @@ describe('deleting the data in the cloud', () => {
     expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
   });
 
+  it('does not say that it was done when the server says that it is not, and lets it ask again', async () => {
+    const { errors: failures, confirm, behind } = deleteDialog;
+    await ask();
+    const answer = later(mockClient.deleteSpace);
+    await press(confirm);
+    mockSync.state = DELETED; // The room closes the connection before it touches the database.
+    await draw();
+    await answer({ error: 'unavailable' });
+    expect(mockScreen.texts).toContain(failures.notFinished);
+    expect(mockScreen.texts).not.toContain(behind);
+    await press(strings.close);
+    await endFade();
+    await press(deleteData); // The card offers it too, and the dialog still knows how it went.
+    expect(mockScreen.texts).toContain(failures.notFinished);
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'offline' });
+    await press(confirm);
+    expect(mockScreen.texts).toContain(failures.unknown); // Still not done, as far as it knows.
+    await press(confirm);
+    expect(mockDevice.kept).toBeNull();
+    expect(mockScreen.texts).toContain(strings.deleted);
+  });
+
+  it('is done once the server no longer knows the device that asks again', async () => {
+    await ask();
+    mockSync.state = DELETED;
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'unavailable' });
+    await press(deleteDialog.confirm);
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'revoked' });
+    await press(deleteDialog.confirm);
+    expect(mockSync.retry).not.toHaveBeenCalled(); // It would forget why it is out.
+    expect(mockScreen.texts).toContain(spaceDeleted.title);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+    await press(strings.close);
+    expect(mockScreen.buttons.has(deleteData)).toBe(false);
+  });
+
+  it('forgets how it went with a space that this device has left', async () => {
+    await ask();
+    mockClient.deleteSpace.mockResolvedValueOnce({ error: 'unavailable' });
+    await press(deleteDialog.confirm);
+    await press(strings.close);
+    await endFade();
+    await press(strings.disconnect);
+    await press(disconnectDialog.confirm);
+    await endFade();
+    await press(strings.create);
+    await closeDialog();
+    await endFade();
+    mockDevice.kept = JSON.stringify({ ...ENTRY, id: 'id' });
+    await act(async () => appMembership.refresh());
+    await draw();
+    await press(deleteData);
+    expect(mockScreen.texts).not.toContain(deleteDialog.errors.notFinished);
+  });
+
+  /** Another tab leaves the space, which this one finds out from the storage. */
+  async function leaveInAnotherTab() {
+    mockDevice.kept = null;
+    await act(async () => appMembership.refresh());
+    await draw();
+  }
+
+  it('does not ask again in an open dialog once another tab deleted everything', async () => {
+    await ask();
+    mockSync.state = DELETED;
+    await draw();
+    expect(mockScreen.texts).toContain(spaceDeleted.detail);
+    mockSync.state = SYNCED; // Without a space there is no state of it.
+    await leaveInAnotherTab();
+    expect(mockScreen.texts).toContain(strings.notices.spaceDeleted);
+    expect(mockScreen.texts).not.toContain(deleteDialog.cloud);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+  });
+
+  it('does not say that anything was deleted if another tab only left the space', async () => {
+    await ask();
+    await leaveInAnotherTab();
+    expect(mockScreen.texts).toContain(errors.not_member);
+    expect(mockScreen.texts).not.toContain(strings.notices.spaceDeleted);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+  });
+
   it('does not say that it was done to a device that was removed', async () => {
     await ask();
     mockClient.deleteSpace.mockResolvedValueOnce({ error: 'revoked' });

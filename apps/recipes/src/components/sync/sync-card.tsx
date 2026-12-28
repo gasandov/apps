@@ -7,7 +7,11 @@ import { Icon, type IconName } from '@/components/icon';
 import { Announcer, useSpokenText } from '@/components/sync/announcer';
 import { useSyncNotices } from '@/components/sync/app-sync';
 import { CreateSpaceDialog } from '@/components/sync/create-space-dialog';
-import { DeleteDataDialog, type DeletionRequest } from '@/components/sync/delete-data-dialog';
+import {
+  DeleteDataDialog,
+  type DeletionRequest,
+  failedDeletion,
+} from '@/components/sync/delete-data-dialog';
 import { DisconnectDialog } from '@/components/sync/disconnect-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
 import { ReplaceCodeDialog } from '@/components/sync/replace-code-dialog';
@@ -157,6 +161,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   /** How this device left its space, if it was just now. */
   const [leftBy, setLeftBy] = useState<'left' | 'deleted'>();
   const [deletion, setDeletion] = useState<DeletionRequest>({ status: 'idle' });
+  /** Since a dialog was last opened, the room said that the space is deleted. */
+  const [hasSeenDeletion, setHasSeenDeletion] = useState(false);
   const [hasRetriedReading, setHasRetriedReading] = useState(false);
   /** The buttons that the card had when one of them opened the dialog. */
   const [openedFrom, setOpenedFrom] = useState<typeof buttons>();
@@ -171,6 +177,13 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   /** Removed, or its space was deleted. */
   const isRemoved = isMember && isOut(state);
   const isSpaceDeleted = isRemoved && state.status === 'stopped' && state.reason === 'spaceDeleted';
+  // Kept for the open dialog: another tab forgets the space once the answer comes.
+  if (isSpaceDeleted && !hasSeenDeletion) {
+    setHasSeenDeletion(true);
+  }
+  const isUnfinished = deletion.status === 'failed' && deletion.isUnfinished;
+  /** The space may be still there, so the person can ask again although the room closed. */
+  const canDeleteAgain = isSpaceDeleted && (isUnfinished || deletion.status === 'pending');
   const codeMayBeOld = isMember && membership.codeMayBeOld;
   const codeIsOld = isMember && membership.codeIsOld;
   const hasNewerRequest =
@@ -231,6 +244,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     setOpenedFrom(buttons);
     setIsClosing(false); // A press always opens it.
     setLeftBy(undefined);
+    setHasSeenDeletion(false);
     setUnusedLink(undefined);
     if (next === 'join') {
       setJoining(({ number }) => ({ number: number + 1, linkedCode }));
@@ -238,9 +252,10 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     if (next === 'replace') {
       replacement.reset(); // Unless it is still being asked.
     }
-    if (next === 'delete') {
-      setDeletion((now) => (now.status === 'pending' ? now : { status: 'idle' }));
-    }
+    // One that isn't done yet still counts, but only for the space that it was about.
+    setDeletion((now) =>
+      now.status === 'pending' || (isMember && isUnfinished) ? now : { status: 'idle' },
+    );
     setDialog(next);
   }
   async function replaceCode() {
@@ -263,21 +278,21 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   }
   async function deleteData() {
     if (!isOnline()) {
-      setDeletion({ status: 'failed', error: 'notAsked' });
+      setDeletion(failedDeletion('notAsked', deletion));
       return;
     }
     setDeletion({ status: 'pending' });
     const answer = await appMembership.deleteCloudData();
     if ('deleted' in answer) {
-      setDeletion({ status: 'idle' });
+      setDeletion({ status: 'done' });
       setLeftBy('deleted');
       close();
       return;
     }
-    if (answer.error === 'revoked') {
+    if (answer.error === 'revoked' && !isSpaceDeleted) {
       retry(); // The connection may not know it yet, and then the card says it.
     }
-    setDeletion({ status: 'failed', error: answer.error });
+    setDeletion(failedDeletion(answer.error, deletion));
     // Also if it was closed meanwhile: the person must know that it may not be done.
     setDialog('delete');
   }
@@ -376,7 +391,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
               // It can't leave until the new code comes, or the code could be lost.
               onPress={() => open(isReplacing ? 'replace' : 'disconnect')}
             />
-            {isRemoved ? null : (
+            {isRemoved && !canDeleteAgain ? null : (
               <CardButton
                 label={strings.deleteData}
                 onPress={() => open(isReplacing ? 'replace' : 'delete')}
@@ -414,8 +429,9 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       <DeleteDataDialog
         visible={dialog === 'delete' && mayOpenAlone}
         request={deletion}
-        isSpaceDeleted={isSpaceDeleted}
-        isBehind={view.look !== 'good'}
+        isSpaceDeleted={isMember ? isSpaceDeleted && !isUnfinished : hasSeenDeletion}
+        isMember={isMember}
+        isBehind={view.look !== 'good' && !isSpaceDeleted}
         blockedBy={storageStatus !== 'ok' ? 'notKept' : isFirstSyncDone ? undefined : 'firstSync'}
         onDelete={() => void deleteData()}
         onBackup={() => {

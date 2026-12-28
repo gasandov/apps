@@ -1033,7 +1033,7 @@ export const es = {
         spaceDeleted: {
           title: 'La sincronización terminó',
           detail:
-            'Se eliminó la copia de la nube, así que tus dispositivos ya no se sincronizan. Las recetas y fotos de este dispositivo siguen aquí. Para volver a sincronizar, desconéctalo y crea un código.',
+            'La copia de la nube ya se eliminó o se está eliminando, así que tus dispositivos ya no se sincronizan. Las recetas y fotos de este dispositivo siguen aquí. Para volver a sincronizar, desconéctalo y crea un código.',
         },
         // Also how a device that was away finds out that the cloud copy was deleted.
         revoked: {
@@ -1081,7 +1081,7 @@ export const es = {
     /** Outside Ajustes, when sync needs the person. The titles are those of the card. */
     notices: {
       spaceDeleted:
-        'Se eliminó la copia de la nube. Las recetas y fotos de este dispositivo siguen aquí.',
+        'La copia de la nube ya se eliminó o se está eliminando. Las recetas y fotos de este dispositivo siguen aquí.',
       revoked: 'Sus recetas no se borraron, pero ya no se sincronizan.',
       spaceFull:
         'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron. En Ajustes te decimos qué hacer.',

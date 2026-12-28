@@ -215,7 +215,7 @@ it('says that the recipes are still here when the cloud copy is gone', () => {
   for (const reason of ['spaceDeleted', 'revoked'] as const) {
     const { detail } = see({ status: 'stopped', reason });
     expect(detail).toMatch(/siguen aquí|no se borraron/);
-    expect(detail).toContain('eliminó la copia de la nube');
+    expect(detail).toMatch(/eliminó la copia de la nube|copia de la nube ya se eliminó/);
   }
 });
 

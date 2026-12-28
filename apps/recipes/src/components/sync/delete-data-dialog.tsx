@@ -11,13 +11,28 @@ import { es } from '@/i18n/es';
 import { type DeletionError, textOfDeletionError } from '@/lib/sync/sync-view';
 
 export type DeletionRequest =
-  Readonly<{ status: 'idle' | 'pending' }> | Readonly<{ status: 'failed'; error: DeletionError }>;
+  | Readonly<{ status: 'idle' | 'pending' | 'done' }>
+  | Readonly<{
+      status: 'failed';
+      error: DeletionError;
+      /** The server said that it isn't done yet, and nothing since then says that it is. */
+      isUnfinished: boolean;
+    }>;
+
+/** `before` is the request that failed before this one, if any. */
+export function failedDeletion(error: DeletionError, before: DeletionRequest): DeletionRequest {
+  const wasUnfinished = before.status === 'failed' && before.isUnfinished;
+  const isUnfinished = error === 'unavailable' || (wasUnfinished && error !== 'revoked');
+  return { status: 'failed', error, isUnfinished };
+}
 
 type DeleteDataDialogProps = Readonly<{
   visible: boolean;
   request: DeletionRequest;
-  /** The room said that it is done, or will be, although the answer may never have come. */
+  /** The room said that it is done, or will be, and this device has nothing left to ask. */
   isSpaceDeleted: boolean;
+  /** False once another tab has left the space. */
+  isMember: boolean;
   /** Something may be missing on this device. */
   isBehind: boolean;
   /**
@@ -37,6 +52,7 @@ export function DeleteDataDialog({
   visible,
   request,
   isSpaceDeleted,
+  isMember,
   isBehind,
   blockedBy,
   onDelete,
@@ -47,15 +63,24 @@ export function DeleteDataDialog({
   const strings = es.sync;
   const texts = strings.deleteDialog;
   const { spaceDeleted } = strings.status.stopped;
-  const isPending = request.status === 'pending';
+  // Once it is done the dialog closes, and doesn't change meanwhile.
+  const isPending = request.status === 'pending' || request.status === 'done';
   // While it is being asked, the answer is about to say it better.
   const isDone = isSpaceDeleted && !isPending;
+  const hasLeft = !isMember && !isPending && !isDone;
   const isRemoved = request.status === 'failed' && request.error === 'revoked';
-  const failure =
-    request.status === 'failed' && !isDone && blockedBy === undefined
-      ? textOfDeletionError(request.error, Platform.OS === 'web')
+  const isWeb = Platform.OS === 'web';
+  function failureText(): string {
+    if (hasLeft) {
+      return textOfDeletionError('not_member', isWeb);
+    }
+    return request.status === 'failed' && !isDone && blockedBy === undefined
+      ? textOfDeletionError(request.error, isWeb)
       : '';
-  const canAsk = blockedBy === undefined && !isDone && !isRemoved;
+  }
+  const failure = failureText();
+  const isBlocked = blockedBy !== undefined && !isDone && !hasLeft;
+  const canAsk = !isBlocked && !isDone && !isRemoved && !hasLeft;
 
   return (
     <AppDialog
@@ -85,8 +110,9 @@ export function DeleteDataDialog({
       <Announcer text={failure} />
       {/* First, so that it is in view on any screen. Read aloud by the announcer. */}
       {failure === '' ? null : <Text className="text-destructive">{failure}</Text>}
-      {isDone ? <Text>{spaceDeleted.detail}</Text> : null}
-      {blockedBy === undefined || isDone ? null : <Text bold>{texts[blockedBy]}</Text>}
+      {/* The detail says to disconnect, which another tab may have done. */}
+      {isDone ? <Text>{isMember ? spaceDeleted.detail : strings.notices.spaceDeleted}</Text> : null}
+      {isBlocked ? <Text bold>{texts[blockedBy]}</Text> : null}
       {canAsk ? (
         <>
           {isBehind ? <Text bold>{texts.behind}</Text> : null}
