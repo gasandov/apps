@@ -14,11 +14,9 @@ import { LostRecipesNotice } from '@/components/sync/lost-recipes-notice';
 import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
 import { es } from '@/i18n/es';
+import { SYNC_SECTION } from '@/lib/sync/sync-link';
 import { type SyncProblem, textOfProblem } from '@/lib/sync/sync-problem';
 import { firstNotice } from '@/store/storage-notices';
-
-/** The part of Ajustes that a notice opens, in its address. */
-const SYNC_SECTION = 'sync';
 
 /** The one notice of the app, above the tab bar, or nothing (see `firstNotice`). */
 export function NoticeBar() {

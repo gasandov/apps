@@ -14,5 +14,8 @@ const DEFAULT_TURNSTILE_SITE_KEY = '0x4AAAAAAG5MsHxpdl6h1FPt';
 export const TURNSTILE_SITE_KEY =
   process.env.EXPO_PUBLIC_TURNSTILE_SITE_KEY ?? DEFAULT_TURNSTILE_SITE_KEY;
 
+/** Where the web version of the app is. Phones have no other way to know it. */
+export const WEB_APP_ORIGIN = 'https://recipes.apps-recipes-api.workers.dev';
+
 /** A page on a host the widget allows; the phone web view loads its HTML as if it came from here. */
-export const TURNSTILE_ORIGIN = 'https://recipes.apps-recipes-api.workers.dev';
+export const TURNSTILE_ORIGIN = WEB_APP_ORIGIN;

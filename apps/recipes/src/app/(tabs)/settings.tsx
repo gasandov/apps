@@ -6,7 +6,7 @@ import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips'
 import { SafeAreaView } from '@/components/safe-area-view';
 import { StorageCard } from '@/components/storage-card';
 import { useSyncSection } from '@/components/notice-bar';
-import { SyncCard } from '@/components/sync/sync-card';
+import { SyncCard, type SyncLink } from '@/components/sync/sync-card';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
@@ -17,6 +17,7 @@ import { es } from '@/i18n/es';
 import { COLOR_SCHEMES, parseColorScheme, type ColorScheme } from '@/lib/color-scheme';
 import { focusOn } from '@/lib/focus-on';
 import { rememberColorScheme } from '@/lib/remember-color-scheme';
+import { takeLinkedCode } from '@/lib/sync/sync-link';
 import { useValue } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
 
@@ -107,9 +108,13 @@ export default function SettingsScreen() {
   const syncHeading = useRef<HostInstance>(null);
   /** Undefined until the sync card is drawn. */
   const [syncTop, setSyncTop] = useState<number>();
+  const [link, setLink] = useState<SyncLink>();
   useSyncSection(syncTop !== undefined, () => {
     scroll.current?.scrollTo({ y: syncTop, animated: false });
     focusOn(syncHeading.current);
+    // Last, so that its dialog gives the focus back to the card.
+    const code = takeLinkedCode();
+    if (code !== undefined) setLink({ code });
   });
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
@@ -137,7 +142,7 @@ export default function SettingsScreen() {
           <Text className="text-muted-foreground">{strings.appearanceHint}</Text>
         </VStack>
         <View onLayout={({ nativeEvent }) => setSyncTop(nativeEvent.layout.y)}>
-          <SyncCard heading={syncHeading} />
+          <SyncCard heading={syncHeading} link={link} />
         </View>
         <StorageCard />
       </ScrollView>

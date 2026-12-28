@@ -24,7 +24,7 @@ The screens of the sync code (S5) need a way to pass a code of 28 letters and nu
 ## Decision
 The owner chose the first option of each on 2026-12-26: `uqr`, `expo-secure-store` and `expo-clipboard`. All are free (MIT).
 
-- **The link** carries the code after `#`, which browsers don't send to the server. The app takes it out of the address as soon as it reads it, so it doesn't stay in the history.
+- **The link** carries the code after `#`, which browsers don't send to the server. The app takes it out of the address at once, but the browser's own history may keep the address that was opened, which a page can't delete. The owner accepted it on 2026-12-27: recipes aren't confidential, and a device that joins keeps the code anyway. Short-lived codes in links were the other option; they can be added later, with changes to the API and the database.
 - **Opening a link never joins by itself.** It fills in the code, and the person confirms: someone could send a link to their own space to receive another person's recipes.
 - **On web** there is no secure storage, so the code and the token are kept with the site's data, as 0024 says.
 
