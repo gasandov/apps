@@ -8,9 +8,14 @@ import type { AppSyncState } from '@/sync/sync-switch';
 import {
   addDismissed,
   CODE_IN_DOUBT,
+  CODE_OLD,
+  type CodeState,
+  delayOf,
+  isDismissed,
   nextProblem,
   NONE_DISMISSED,
   parseDismissed,
+  problemOfCode,
   stillDismissed,
   type SyncProblem,
   textOfProblem,
@@ -131,11 +136,49 @@ describe('a dismissed notice', () => {
     expect(stillDismissed(longText, stopped('spaceFull'))).toBe(longText);
   });
 
-  it('about the code ends only with a new code', () => {
-    const dismissed = addDismissed([clock.key], CODE_IN_DOUBT);
-    expect(stillDismissed(dismissed, synced(), true)).toEqual([CODE_IN_DOUBT.key]);
-    expect(stillDismissed(dismissed, waiting('noConnection'), true)).toBe(dismissed);
-    expect(stillDismissed(dismissed, waiting('noConnection'))).toEqual([clock.key]);
+  const IN_DOUBT: CodeState = { codeMayBeOld: true, codeIsOld: false };
+  const OLD: CodeState = { codeMayBeOld: true, codeIsOld: true };
+  const GOOD: CodeState = { codeMayBeOld: false, codeIsOld: false };
+
+  it.each([
+    [CODE_IN_DOUBT, IN_DOUBT],
+    [CODE_OLD, OLD],
+    [CODE_OLD, IN_DOUBT], // The app was opened again.
+  ])('about the code ends only with a new code: %j', (about, code) => {
+    const dismissed = addDismissed([clock.key], about);
+    expect(stillDismissed(dismissed, synced(), code)).toEqual([about.key]);
+    expect(stillDismissed(dismissed, waiting('noConnection'), code)).toBe(dismissed);
+    expect(stillDismissed(dismissed, waiting('noConnection'), GOOD)).toEqual([clock.key]);
+  });
+
+  it('about the code ends when another one is asked for, unless the old one is still kept', () => {
+    const [recent, before] = [Date.now(), Date.now() - 60_000];
+    const about = (code: CodeState) => stillDismissed([CODE_OLD.key], synced(), code);
+    expect(about({ ...IN_DOUBT, askedAt: recent })).toBe(NONE_DISMISSED);
+    expect(about({ ...IN_DOUBT, askedAt: before })).toEqual([CODE_OLD.key]);
+    expect(about({ ...OLD, askedAt: recent })).toEqual([CODE_OLD.key]);
+  });
+
+  it('about a doubt does not hide that the code is old, but the other way round it does', () => {
+    expect(isDismissed([CODE_IN_DOUBT.key], CODE_IN_DOUBT)).toBe(true);
+    expect(isDismissed([CODE_IN_DOUBT.key], CODE_OLD)).toBe(false);
+    expect(isDismissed([CODE_OLD.key], CODE_IN_DOUBT)).toBe(true);
+    expect(isDismissed([CODE_OLD.key], clock)).toBe(false);
+  });
+
+  it('about the code comes at once if it is sure, and otherwise after the wait', () => {
+    jest.useFakeTimers();
+    expect(problemOfCode()).toBeUndefined();
+    expect(problemOfCode(GOOD)).toBeUndefined();
+    expect(problemOfCode(IN_DOUBT)).toBe(CODE_IN_DOUBT);
+    expect(problemOfCode(OLD)).toBe(CODE_OLD);
+    expect(delayOf(CODE_OLD)).toBe(0);
+    expect(delayOf(CODE_OLD, Date.now() - 20_000)).toBe(40_000);
+    expect(delayOf(CODE_OLD, Date.now() - 60_000)).toBe(0);
+    expect(delayOf(CODE_IN_DOUBT)).toBe(5_000);
+    expect(delayOf(CODE_IN_DOUBT, Date.now() - 20_000)).toBe(45_000);
+    expect(delayOf(CODE_IN_DOUBT, Date.now() - 60_000)).toBe(5_000);
+    jest.useRealTimers();
   });
 
   it('is kept once, and not many of them', () => {

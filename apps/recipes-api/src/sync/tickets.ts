@@ -16,17 +16,26 @@ export const DAILY_TICKETS = 200;
 
 export type IssuedTicket =
   /** `serverTime` (ms) lets the app notice that its own clock is wrong before it syncs. */
-  | { readonly ticket: string; readonly serverTime: number }
+  | {
+      readonly ticket: string;
+      readonly serverTime: number;
+      /** Whether the code that the device keeps still leads to its space. Only if it sent one. */
+      readonly codeIsCurrent?: boolean;
+    }
   | { readonly error: 'invalid_token' | 'daily_limit' };
 
 /**
  * Issues a ticket for the token's device. It replaces the device's previous one, so tickets don't
  * pile up. If two tabs connect at the same moment, the one whose ticket was replaced is refused and
  * asks for another.
+ *
+ * With a `code`, it also says whether that is a code of the device's own space. One of another space
+ * gets the same answer as one that doesn't exist, so a token is no way to try codes.
  */
 export async function issueTicket(
   db: Database,
   token: string,
+  code?: string,
   now = Date.now(),
 ): Promise<IssuedTicket> {
   const ticket = newToken();
@@ -45,9 +54,23 @@ export async function issueTicket(
          RETURNING sync_device`,
       )
       .bind(await hashSecret(ticket), now + TICKET_TTL_MS, day, tokenHash, DAILY_TICKETS),
-    db.prepare('SELECT id FROM sync_devices WHERE token_hash = ?').bind(tokenHash),
+    code === undefined
+      ? db.prepare('SELECT id FROM sync_devices WHERE token_hash = ?').bind(tokenHash)
+      : db
+          .prepare(
+            `SELECT id, EXISTS (
+               SELECT 1 FROM sync_codes WHERE code_hash = ? AND space_id = sync_devices.space_id
+             ) AS is_current
+             FROM sync_devices WHERE token_hash = ?`,
+          )
+          .bind(await hashSecret(code), tokenHash),
   ]);
-  if (issued?.results.length) return { ticket, serverTime: now };
+  if (issued?.results.length) {
+    const [row] = device?.results ?? [];
+    return code !== undefined && isRecord(row)
+      ? { ticket, serverTime: now, codeIsCurrent: row.is_current === 1 }
+      : { ticket, serverTime: now };
+  }
   return { error: device?.results.length ? 'daily_limit' : 'invalid_token' };
 }
 

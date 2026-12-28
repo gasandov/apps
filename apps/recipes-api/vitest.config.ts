@@ -5,6 +5,7 @@ const phone = fileURLToPath(new URL('./app-tests/phone.ts', import.meta.url));
 
 export default defineConfig({
   test: {
+    setupFiles: ['./vitest.setup.ts'],
     // The tests that run the room in Cloudflare's local runtime use wrangler.
     env: { WRANGLER_SEND_METRICS: 'false' },
     alias: {

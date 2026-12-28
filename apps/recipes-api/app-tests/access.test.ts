@@ -13,6 +13,8 @@ const { createClient, address, run } = useSpaces({
 });
 const { signal } = new AbortController();
 const TICKET = { ticket: expect.any(String), serverTime: expect.any(Number) };
+/** The same, for a device that sent the code that it keeps. */
+const CHECKED = { ...TICKET, codeIsCurrent: true };
 
 function createStorage(kept = new Map<string, string>()) {
   return {
@@ -52,12 +54,12 @@ it('creates, joins, replaces the code and leaves with the real routes', async ()
   const two = createPhone();
   const code = codeOf(await one.createSpace());
   expect(await two.joinSpace(` ${code.toLowerCase().replaceAll('-', ' ')}`)).toEqual({ code });
-  expect(await one.askTicket()).toEqual(TICKET);
-  expect(await two.askTicket()).toEqual(TICKET);
+  expect(await one.askTicket()).toEqual(CHECKED);
+  expect(await two.askTicket()).toEqual(CHECKED);
 
   const newCode = codeOf(await one.replaceCode());
   expect(newCode).not.toBe(code);
-  expect(await one.askTicket()).toEqual(TICKET);
+  expect(await one.askTicket()).toEqual(CHECKED);
   expect(await two.askTicket()).toEqual({ error: 'revoked' });
   expect(await two.replaceCode()).toEqual({ error: 'revoked' });
   // The server no longer has it, which is what was asked.
@@ -67,6 +69,32 @@ it('creates, joins, replaces the code and leaves with the real routes', async ()
 
   expect(await one.disconnect()).toEqual({ toldServer: true });
   expect(one.getState()).toEqual({ status: 'none' });
+});
+
+it.each([
+  ['did not replace the code', false],
+  ['replaced it', true],
+])('finds out, after an answer that was lost, that the server %s', async (_case, isDone) => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const client = createClient();
+  const phone = createPhone({
+    ...client,
+    async replaceCode(token) {
+      if (isDone) await client.replaceCode(token);
+      return { error: 'offline' };
+    },
+  });
+  const code = codeOf(await phone.createSpace());
+  const other = createPhone();
+  await other.joinSpace(code);
+  expect(await phone.replaceCode()).toEqual({ error: 'offline' });
+  expect(await phone.askTicket()).toEqual({ ...TICKET, codeIsCurrent: !isDone });
+  expect(phone.getState()).toMatchObject({ codeMayBeOld: true }); // It could still change.
+  vi.setSystemTime(Date.now() + 60_000);
+  await phone.askTicket();
+  expect(phone.getState()).toMatchObject({ code, codeMayBeOld: isDone });
+  expect(await other.askTicket()).toEqual(isDone ? { error: 'revoked' } : CHECKED);
+  vi.useRealTimers();
 });
 
 it('says why the server refuses', async () => {
@@ -109,7 +137,7 @@ it('keeps a phone and the one restored from its backup in the same space', async
   const [one, two] = [await openApp(), await openApp()];
   const code = codeOf(await one.createSpace());
   expect(await two.joinSpace(code)).toEqual({ code });
-  expect(await one.askTicket()).toEqual(TICKET);
-  expect(await two.askTicket()).toEqual(TICKET);
+  expect(await one.askTicket()).toEqual(CHECKED);
+  expect(await two.askTicket()).toEqual(CHECKED);
   await createClient().createSpace(); // `useSpaces` wants a secret to look for.
 });

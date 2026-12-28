@@ -72,6 +72,9 @@
   "jest": {
     "preset": "jest-expo",
     "testTimeout": 30000,
+    "setupFiles": [
+      "<rootDir>/jest.setup.ts"
+    ],
     "testMatch": [
       "**/*.test.[jt]s?(x)"
     ],

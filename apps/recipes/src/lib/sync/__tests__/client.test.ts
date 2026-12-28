@@ -147,6 +147,31 @@ describe('getTicket', () => {
     });
   });
 
+  it.each([true, false])(
+    'sends the code, and says whether it is current: %s',
+    async (isCurrent) => {
+      const code = 'A'.repeat(28);
+      const answer = { ticket: TICKET, serverTime: 5, codeIsCurrent: isCurrent };
+      const { client, calls } = setUp(reply(201, answer));
+      expect(await client.getTicket(TOKEN, signal, code)).toEqual(answer);
+      expect(calls[0]).toMatchObject({
+        url: 'https://api.test/sync/ticket',
+        init: {
+          headers: { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code }),
+        },
+      });
+    },
+  );
+
+  it('takes an answer that says nothing of the code, or something else', async () => {
+    for (const other of [{}, { codeIsCurrent: 'no' }]) {
+      const { client } = setUp(reply(201, { ticket: TICKET, serverTime: 5, ...other }));
+      const answer = await client.getTicket(TOKEN, signal, 'A'.repeat(28));
+      expect(answer).toEqual({ ticket: TICKET, serverTime: 5 });
+    }
+  });
+
   it('says when the device was removed or has no more today', async () => {
     const removed = setUp(reply(401, { error: 'invalid_token' })).client;
     expect(await removed.getTicket(TOKEN, signal)).toEqual({ error: 'revoked' });
