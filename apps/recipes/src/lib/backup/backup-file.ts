@@ -2,8 +2,10 @@ import { getDocumentAsync } from 'expo-document-picker';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import { shareAsync } from 'expo-sharing';
 
-import type { ByteSource } from './zip-reader';
+import { createPickedFile, type PickedFile } from './picked-file';
 import type { WriteBytes } from './zip-writer';
+
+export type { PickedFile };
 
 /** A backup being made. */
 export type BackupTarget = Readonly<{
@@ -21,13 +23,6 @@ export type FinishedBackup = Readonly<{
    */
   share: () => Promise<void>;
 }>;
-
-export type PickedFile = ByteSource &
-  Readonly<{
-    name: string;
-    /** Frees the file. Call it when nothing more will be read. */
-    close: () => void;
-  }>;
 
 /** Starts a backup file with this name. */
 export function createBackupTarget(name: string): BackupTarget {
@@ -66,16 +61,15 @@ export async function pickBackupFile(): Promise<PickedFile | undefined> {
   }
   const file = new File(asset.uri);
   const handle = file.open(FileMode.ReadOnly);
-  return {
-    name: asset.name,
+  const source = {
     size: file.size,
-    read(start, length) {
+    async read(start: number, length: number) {
       handle.offset = start;
       return handle.readBytes(length);
     },
-    close() {
-      handle.close();
-      file.delete(); // Only the copy in the cache.
-    },
   };
+  return createPickedFile(asset.name, source, () => {
+    handle.close();
+    file.delete(); // Only the copy in the cache.
+  });
 }
