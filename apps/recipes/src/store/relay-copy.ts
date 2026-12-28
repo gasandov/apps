@@ -217,14 +217,17 @@ export function newerValues(from: StampedStore, to: StampedStore, clock: CopyClo
   });
 }
 
+/** The cells of a recipe that the relay may not have, and their defaults. */
+const MAY_BE_MISSING = { photoUri: { value: '' }, deletedAt: { value: null } } as const;
+
 /**
  * Finishes bringing back deleted rows, which only happens to sample recipes (see
  * `first-sync.ts`). The relay doesn't have the cells that never sync, such as
- * the link to a photo, so those are still deleted here. TinyBase can't load such
- * a mix: it takes a deleted cell that has a default for the deletion of the whole
- * row, and the cells it had already read show empty. So this gives them the value
- * they show, which is their default. Any other deleted cell means that the row is
- * deleted too, and is left for `checkDeletions`.
+ * the link to a photo, nor one that an older app doesn't know, so those are still
+ * deleted here. TinyBase can't load such a mix: it takes a deleted cell that has a
+ * default for the deletion of the whole row, and the cells it had already read show
+ * empty. So this gives them the value they show, which is their default. Any other
+ * deleted cell means that the row is deleted too, and is left for `checkDeletions`.
  */
 function finishReturned(store: AppStore, copied: Changes): Changes {
   const recipes = mapIds(copied.recipes ?? {}, (_cells, id) =>
@@ -232,9 +235,11 @@ function finishReturned(store: AppStore, copied: Changes): Changes {
   );
   return mapIds(allCells(store, { recipes }), (rows) =>
     mapIds(rows, (cells) => {
-      const [value, time] = cells.photoUri ?? [];
-      const returned: Cells = { photoUri: ['', timeJustAfter(time ?? '')] };
-      return value === undefined && time ? returned : undefined;
+      const returned = mapIds(MAY_BE_MISSING, (byDefault, cellId): Cells[string] | undefined => {
+        const [value, time] = cells[cellId] ?? [];
+        return value === undefined && time ? [byDefault.value, timeJustAfter(time)] : undefined;
+      });
+      return Object.keys(returned).length > 0 ? returned : undefined;
     }),
   );
 }

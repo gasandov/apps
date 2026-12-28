@@ -39,13 +39,11 @@ async function mergeFrom(store: AppStore, other: AppStore) {
   await mergeContent(store, exportContent(other).text);
 }
 
-/** As after closing and opening the app, with the rule or, as before it existed, without. */
-async function reopened(store: AppStore, { rule = true, getNow = now } = {}) {
+/** As after closing and opening the app. */
+async function reopened(store: AppStore, { getNow = now } = {}) {
   const copy = newStore(getNow);
   await mergeFrom(copy, store);
-  if (rule) {
-    await finishDeletions(copy);
-  }
+  await finishDeletions(copy);
   return copy;
 }
 
@@ -191,7 +189,7 @@ it('without the rule, an edited recipe comes back with no title', async () => {
   deleteRecipe(one, id);
   updateRecipe(two, id, pastaInput({ cuisine: 'Italiana' }), { ...testDeps(), now });
   await mergeFrom(one, two);
-  expect((await reopened(one, { rule: false })).getCell('recipes', id, 'title')).toBe('');
+  expect(one.getCell('recipes', id, 'title')).toBe('');
   expect(listRecipeIds(await reopened(one))).toEqual([]);
 });
 

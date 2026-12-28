@@ -40,6 +40,8 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
         sourceType: { enum: [...SOURCE_TYPES], default: 'manual' },
         createdAt: { type: 'number', default: 0 },
         updatedAt: { type: 'number', default: 0 },
+        // When it was moved to «Eliminadas recientemente»; null if it isn't there (`recently-deleted.ts`).
+        deletedAt: { type: 'number', allowNull: true, default: null },
       },
       recipeIngredients: {
         recipeId: { type: 'string', default: '' },

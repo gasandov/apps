@@ -12,7 +12,7 @@ import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
 import { recipeDetails } from '@/lib/recipe-details';
 import { searchRecipes } from '@/lib/recipe-search';
-import { useTable } from '@/store/hooks';
+import { useRecipes, useTable } from '@/store/hooks';
 import { filterableRecipesFromTables } from '@/store/recipes';
 
 type RecipePickerProps = Readonly<{
@@ -23,7 +23,7 @@ type RecipePickerProps = Readonly<{
 
 /** "Elige una receta": a searchable list of saved recipes, favorites included. */
 export function RecipePicker({ subtitle, onPick }: RecipePickerProps) {
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const recipeIngredients = useTable('recipeIngredients');
   const favorites = useTable('favorites');
   const openAddRecipe = useAddRecipe();

@@ -14,11 +14,12 @@ import type { AppSchemas, AppStore } from './create-store';
 import { homeDays } from '@/lib/menu';
 
 import { menuIdForWeek, weekDishesFromTables, weekMealsOutFromTables } from './menus';
+import { liveRecipes } from './recently-deleted';
 import { defaultDeps, type Deps, type IngredientLine } from './recipes';
 
 type AppTables = AppSchemas[0];
 
-/** The tables a week's grocery list is read from, as `useTable` returns them. */
+/** The tables a week's grocery list is read from. `recipes` has only those not deleted (`liveRecipes`). */
 export type GroceryTables = Readonly<{
   menuItems: Table<AppTables, 'menuItems'>;
   recipes: Table<AppTables, 'recipes'>;
@@ -245,7 +246,7 @@ export function removeExtraItem(store: AppStore, id: string): boolean {
 function tablesOf(store: AppStore): GroceryTables {
   return {
     menuItems: store.getTable('menuItems'),
-    recipes: store.getTable('recipes'),
+    recipes: liveRecipes(store.getTable('recipes')),
     recipeIngredients: store.getTable('recipeIngredients'),
     ingredients: store.getTable('ingredients'),
     groceryItems: store.getTable('groceryItems'),

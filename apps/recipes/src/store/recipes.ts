@@ -5,6 +5,7 @@ import { newId } from '@/lib/uuid';
 import type { Table } from 'tinybase/with-schemas';
 
 import type { AppSchemas, AppStore } from './create-store';
+import { hasRecipe, liveRecipes } from './recently-deleted';
 
 export type { SourceType };
 
@@ -162,7 +163,9 @@ export function addRecipe(store: AppStore, input: RecipeInput, deps: Deps = defa
   const id = deps.newId();
   const now = deps.now();
   store.transaction(() => {
-    store.setRow('recipes', id, { ...recipeCells(input), createdAt: now, updatedAt: now });
+    // Every cell is written: a default has no time, so after a deletion it would not count.
+    const dates = { createdAt: now, updatedAt: now, deletedAt: null };
+    store.setRow('recipes', id, { ...recipeCells(input), ...dates });
     writeChildren(store, id, input, deps);
   });
   return id;
@@ -170,7 +173,7 @@ export function addRecipe(store: AppStore, input: RecipeInput, deps: Deps = defa
 
 type AppTables = AppSchemas[0];
 
-/** The tables a recipe is read from, as `store.getTable` or the `useTable` hook return them. */
+/** The tables a recipe is read from. `recipes` has only those not deleted (`liveRecipes`). */
 export type RecipeTables = Readonly<{
   recipes: Table<AppTables, 'recipes'>;
   recipeIngredients: Table<AppTables, 'recipeIngredients'>;
@@ -197,10 +200,11 @@ export function recipeFromTables(id: string, tables: RecipeTables): Recipe | und
     .filter((step) => step.recipeId === id)
     .sort((a, b) => a.position - b.position)
     .map((step) => step.text);
-  return { id, ...row, ingredients, steps };
+  const { deletedAt: _deletedAt, ...saved } = row;
+  return { id, ...saved, ingredients, steps };
 }
 
-/** The tables the Recetas list is filtered from. */
+/** The tables the Recetas list is filtered from. `recipes` as in `RecipeTables`. */
 export type RecipeListTables = Readonly<{
   recipes: Table<AppTables, 'recipes'>;
   recipeIngredients: Table<AppTables, 'recipeIngredients'>;
@@ -226,21 +230,24 @@ export function filterableRecipesFromTables(tables: RecipeListTables): Filterabl
   }));
 }
 
-/** Reads a recipe with its ingredients and steps in order, or undefined. */
+/** Reads a recipe with its ingredients and steps in order, or undefined if it is deleted. */
 export function getRecipe(store: AppStore, id: string): Recipe | undefined {
   return recipeFromTables(id, {
-    recipes: store.getTable('recipes'),
+    recipes: liveRecipes(store.getTable('recipes')),
     recipeIngredients: store.getTable('recipeIngredients'),
     recipeSteps: store.getTable('recipeSteps'),
   });
 }
 
-/** Lists every recipe id, newest first. */
+/** Lists the id of every recipe that isn't deleted, newest first. */
 export function listRecipeIds(store: AppStore): string[] {
-  return store.getSortedRowIds('recipes', 'createdAt', true);
+  return store.getSortedRowIds('recipes', 'createdAt', true).filter((id) => hasRecipe(store, id));
 }
 
-/** Replaces a recipe's fields, ingredients and steps. Returns false if it doesn't exist. */
+/**
+ * Replaces a recipe's fields, ingredients and steps. Returns false if it doesn't exist.
+ * One recently deleted keeps the edit and stays deleted, as when both met in a merge.
+ */
 export function updateRecipe(
   store: AppStore,
   id: string,
@@ -263,9 +270,9 @@ export function updateRecipe(
 }
 
 /**
- * Deletes a recipe and everything that points to it: ingredients, steps,
- * its favorite mark and its dishes in weekly menus. Returns false if it
- * doesn't exist.
+ * Deletes a recipe for good at once, and everything that points to it: ingredients,
+ * steps, its favorite mark and its dishes in weekly menus. Returns false if it
+ * doesn't exist. What the person deletes goes to `moveToRecentlyDeleted` instead.
  */
 export function deleteRecipe(store: AppStore, id: string): boolean {
   if (!store.hasRow('recipes', id)) {
@@ -285,7 +292,7 @@ export function deleteRecipe(store: AppStore, id: string): boolean {
   return true;
 }
 
-/** Whether any recipe shows this photo. */
+/** Whether any recipe has this photo, also one recently deleted: it may be recovered. */
 export function isPhotoUsed(store: AppStore, photoUri: string): boolean {
   return store
     .getRowIds('recipes')
@@ -306,7 +313,7 @@ export function toggleFavorite(
     store.delRow('favorites', recipeId);
     return false;
   }
-  if (!store.hasRow('recipes', recipeId)) {
+  if (!hasRecipe(store, recipeId)) {
     return false;
   }
   store.setRow('favorites', recipeId, { createdAt: deps.now() });

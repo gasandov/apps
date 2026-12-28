@@ -18,7 +18,7 @@ import { useShownWeek } from '@/hooks/use-shown-week';
 import { es } from '@/i18n/es';
 import { planWeek, weekColumns } from '@/lib/menu';
 import { dayIndexOf, isPastWeek, weekRangeLabel } from '@/lib/week';
-import { useTable, useValue } from '@/store/hooks';
+import { useRecipes, useTable, useValue } from '@/store/hooks';
 import { clearWeek, setMealOut, weekDishesFromTables, weekMealsOutFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
 
@@ -72,7 +72,7 @@ export default function MenuScreen() {
   const openAction = opened?.weekStart === weekStart && !isPast ? opened.action : null;
   const menuItems = useTable('menuItems');
   const mealsOut = useTable('mealsOut');
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const showBreakfast = useValue('showBreakfast');
   const showDinner = useValue('showDinner');
   const { width } = useWindowDimensions();

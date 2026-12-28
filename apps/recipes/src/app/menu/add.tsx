@@ -18,7 +18,7 @@ import { es } from '@/i18n/es';
 import { courseForRecipe, findRepeatedDish, visibleMeals } from '@/lib/menu';
 import { stepServings } from '@/lib/servings';
 import { dayLabel, isPastWeek, parseDayParam, parseWeekParam } from '@/lib/week';
-import { useTable, useValue } from '@/store/hooks';
+import { useRecipes, useTable, useValue } from '@/store/hooks';
 import { addDish, type DishPlacement, weekDishesFromTables } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
 
@@ -30,7 +30,7 @@ export default function AddDishScreen() {
   const adding = useRef(false);
   const store = useAppStore();
   const goBack = useGoBack('/menu');
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const menuItems = useTable('menuItems');
   const showBreakfast = useValue('showBreakfast');
   const showDinner = useValue('showDinner');

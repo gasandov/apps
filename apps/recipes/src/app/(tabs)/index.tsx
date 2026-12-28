@@ -33,7 +33,7 @@ import {
 } from '@/lib/recipe-filters';
 import { gridColumns } from '@/lib/recipe-grid';
 import { searchRecipes } from '@/lib/recipe-search';
-import { useTable } from '@/store/hooks';
+import { useRecipes, useTable } from '@/store/hooks';
 import { filterableRecipesFromTables } from '@/store/recipes';
 
 /** The message shown when the list is empty, by why it is empty. */
@@ -53,7 +53,7 @@ function emptyMessage(reason: EmptyReason, query: string) {
 }
 
 export default function RecipesScreen() {
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const recipeIngredients = useTable('recipeIngredients');
   const favorites = useTable('favorites');
   const openAddRecipe = useAddRecipe();

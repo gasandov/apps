@@ -24,7 +24,7 @@ import {
   setItemChecked,
   type GroceryListItem,
 } from '@/store/grocery';
-import { useTable } from '@/store/hooks';
+import { useRecipes, useTable } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
 
 /**
@@ -40,7 +40,7 @@ export default function GroceryListScreen() {
   const [clearingWeek, setClearingWeek] = useState<string | null>(null);
 
   const menuItems = useTable('menuItems');
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const recipeIngredients = useTable('recipeIngredients');
   const ingredients = useTable('ingredients');
   const groceryItems = useTable('groceryItems');

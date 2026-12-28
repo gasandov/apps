@@ -1,8 +1,11 @@
 import { SYNC_PING } from '@apps/shared';
 
+import { timeOf } from '../change-times';
 import { createAppStore } from '../create-store';
-import { checkDeletions } from '../deletion-rule';
+import { checkDeletions, hasMarker } from '../deletion-rule';
 import { endFirstSync, readServerHashes, restoreSamples } from '../first-sync';
+import { allCells, applyStamped, type Cells, mapIds, type StampedStore } from '../mergeable-stamps';
+import { moveToRecentlyDeleted } from '../recently-deleted';
 import {
   addRecipe,
   deleteRecipe,
@@ -99,6 +102,50 @@ describe('samples deleted before the first sync', () => {
     expectEqualContent(old.relay, fresh.relay, server);
     await reopen(fresh);
     expect(listRecipeIds(fresh.store)).toHaveLength(3);
+  });
+
+  it('come back if they were only recently deleted', async () => {
+    const { old, server } = await spaceWithSamples();
+    const fresh = withSamples();
+    moveToRecentlyDeleted(fresh.store, PASTA, now);
+    await firstSync(server, fresh);
+    sync(server, old);
+    expect(listRecipeIds(fresh.store)).toHaveLength(3);
+    expect(listRecipeIds(old.store)).toHaveLength(3);
+    // Only on the first sync: from now on it is like any other.
+    moveToRecentlyDeleted(fresh.store, PASTA, now);
+    sync(server, fresh);
+    sync(server, old);
+    expect(listRecipeIds(old.store)).toHaveLength(2);
+  });
+
+  it('stay deleted if they were recently deleted there', async () => {
+    const { old, server } = await spaceWithSamples();
+    moveToRecentlyDeleted(old.store, PASTA, now);
+    sync(server, old);
+    const fresh = withSamples();
+    moveToRecentlyDeleted(fresh.store, PASTA, now);
+    await firstSync(server, fresh);
+    expect(listRecipeIds(fresh.store)).toHaveLength(2);
+    expect(fresh.store.hasRow('recipes', PASTA)).toBe(true);
+  });
+
+  it('come back whole where they were deleted for good, from an app without that date', async () => {
+    const { old, server } = await spaceWithSamples();
+    const other = newDevice();
+    await firstSync(server, other);
+    deleteRecipe(other.store, PASTA);
+    // The older app brings it back: every cell but the one that it doesn't know.
+    const { recipes = {} } = allCells(old.store, { recipes: { [PASTA]: true } });
+    const back = mapIds(recipes[PASTA] ?? {}, ([value], cellId): Cells[string] | undefined =>
+      cellId === 'deletedAt' ? undefined : [value, timeOf(now())],
+    );
+    const relay = createRelay();
+    applyStamped(relay, { recipes: { [PASTA]: back } });
+    copyFromRelay(relay, other.store);
+    finishDeletions(other.store);
+    await reopen(other);
+    expect(getRecipe(other.store, PASTA)?.title).toBe(getRecipe(old.store, PASTA)?.title);
   });
 
   it('stay deleted if they are deleted there too, or nobody has them', async () => {
@@ -430,11 +477,23 @@ describe('random first syncs', () => {
       freshPerson.act(fresh);
     }
     await firstSync(server, old);
-    const samples = server.getRowIds('recipes').filter((id) => id.startsWith('sample-'));
+    // Those recently deleted in the space stay so, and any other one shows in both.
+    const samples = server
+      .getRowIds('recipes')
+      .filter((id) => id.startsWith('sample-') && !server.getCell('recipes', id, 'deletedAt'));
+    // Unless this device recovered one later.
+    const markTime = (store: StampedStore, id: string) =>
+      allCells(store, { recipes: { [id]: true } }).recipes?.[id]?.deletedAt?.[1] ?? '';
+    const recovered = listRecipeIds(fresh.store).filter(
+      (id) =>
+        id.startsWith('sample-') &&
+        hasMarker(server, 'recipes', id) &&
+        markTime(fresh.store, id) > markTime(server, id),
+    );
     await firstSync(server, fresh);
     sync(server, old);
     const after = listRecipeIds(old.store).filter((id) => id.startsWith('sample-'));
-    expect(after.sort()).toEqual(samples.sort());
+    expect(after.sort()).toEqual([...new Set([...samples, ...recovered])].sort());
     expect(seenOn(old)).toEqual(seenOn(fresh));
     expect(orphansIn(old.store)).toEqual([]);
     expectEqualContent(old.relay, fresh.relay, server);

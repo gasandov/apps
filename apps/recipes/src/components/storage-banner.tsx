@@ -13,7 +13,7 @@ import { useSpaceUse } from '@/hooks/use-space-use';
 import { es } from '@/i18n/es';
 import { askToKeepData } from '@/lib/device-space';
 import { isSpaceLow } from '@/lib/space-use';
-import { useRowIds, useValue } from '@/store/hooks';
+import { useRecipes, useValue } from '@/store/hooks';
 import { countOwnRecipes, storageNotice, type StorageNotice } from '@/store/storage-notices';
 import { useAppStore, useDeviceStorage, useStorageStatus } from '@/store/store-provider';
 
@@ -40,7 +40,7 @@ export function useStorageNotice(): BannerContentProps | undefined {
   const [lowSpaceDismissed, setLowSpaceDismissed] = useState(false);
   // The storage card in Ajustes already says it.
   const inSettings = usePathname() === '/settings';
-  const ownRecipes = countOwnRecipes(useRowIds('recipes'));
+  const ownRecipes = countOwnRecipes(Object.keys(useRecipes()));
   const firstRecipesDismissed = useValue('storageNoticeDismissed');
   const notice = storageNotice({
     status,

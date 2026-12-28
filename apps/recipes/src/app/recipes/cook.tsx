@@ -24,7 +24,7 @@ import {
   suggestIngredients,
 } from '@/lib/cook-with';
 import { paginate } from '@/lib/paginate';
-import { useTable, useValue } from '@/store/hooks';
+import { useRecipes, useTable, useValue } from '@/store/hooks';
 import { filterableRecipesFromTables } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
@@ -33,7 +33,7 @@ const PAGE_SIZE = 10;
 
 /** «Cocinar con lo que tengo»: the user's ingredients, then saved recipes ranked by what is missing. */
 export default function CookWithScreen() {
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const recipeIngredients = useTable('recipeIngredients');
   const favorites = useTable('favorites');
   const store = useAppStore();

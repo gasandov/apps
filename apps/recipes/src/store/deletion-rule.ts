@@ -266,3 +266,37 @@ export function checkDeletions(store: StampedStore, last?: CheckedRows): Deletio
   });
   return { changes, lostRecipes, checked: { tables, rows, deletedRecipes } };
 }
+
+/**
+ * Deletes for good some recipes that were recently deleted, with all their rows. Merge
+ * it, as if it came from another device. Changes nothing itself.
+ *
+ * It has the time of when each was marked as deleted, never that of now. So devices that
+ * do it at once, or one after the other, write exactly the same, and the notice about
+ * lost edits can still tell which ones are newer than the deletion.
+ */
+export function deleteMarkedRecipes(store: StampedStore, recipeIds: readonly string[]): Changes {
+  const marks = allCells(store, {
+    recipes: Object.fromEntries(recipeIds.map((id) => [id, true])),
+  }).recipes;
+  const times = new Map(
+    Object.entries(marks ?? {}).flatMap(([id, cells]) => {
+      const [value, time] = cells?.deletedAt ?? [];
+      return value && time ? [[id, time] as const] : [];
+    }),
+  );
+  const timeOfRow = (tableId: string, rowId: string) =>
+    times.get(recipeOfRow(tableId, rowId, store.getCell(tableId, rowId, 'recipeId')) ?? '');
+  // No hash is -1: gets all.
+  const rows = mapIds(
+    store.getMergeableRowHashes(mapIds(store.getMergeableTableHashes(), () => -1)),
+    (hashes, tableId) =>
+      mapIds(hashes, (hash, rowId) => (timeOfRow(tableId, rowId) === undefined ? undefined : hash)),
+  );
+  return mapIds(allCells(store, rows), (tableRows, tableId) =>
+    mapIds(tableRows, (cells, rowId) => {
+      const left = mapIds(cells, (stamp) => (stamp[0] === undefined ? undefined : stamp));
+      return deleteRest(left, timeOfRow(tableId, rowId) ?? '');
+    }),
+  );
+}

@@ -17,7 +17,7 @@ import { es } from '@/i18n/es';
 import { type MenuDish, visibleMeals } from '@/lib/menu';
 import { batchServings } from '@/lib/servings';
 import { isPastWeek, isWeekStart } from '@/lib/week';
-import { useTable, useValue } from '@/store/hooks';
+import { useRecipes, useTable, useValue } from '@/store/hooks';
 import { dishFromTables, removeDish, updateDish, type DishPlacement } from '@/store/menus';
 import { useAppStore } from '@/store/store-provider';
 
@@ -27,7 +27,7 @@ export default function DishScreen() {
   const today = useToday();
   const store = useAppStore();
   const menuItems = useTable('menuItems');
-  const recipes = useTable('recipes');
+  const recipes = useRecipes();
   const menus = useTable('menus');
   const goBack = useGoBack('/menu');
   const found = useMemo(() => {

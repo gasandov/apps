@@ -12,6 +12,7 @@ import { es } from '@/i18n/es';
 import { updateRecipeAndPhoto } from '@/lib/photo-cleanup';
 import { photoToKeep } from '@/lib/photo-files';
 import { draftFromRecipe, keepSavedFields } from '@/lib/recipe-draft';
+import { hasRecipe } from '@/store/recently-deleted';
 import { addRecipe, getRecipe, isPhotoUsed } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
@@ -46,7 +47,7 @@ export default function EditRecipeScreen() {
         goBack();
       }}
       editing={{
-        isDeleted: () => !store.hasRow('recipes', saved.id),
+        isDeleted: () => !hasRecipe(store, saved.id),
         photoToKeep: (uri) =>
           uri === saved.photoUri
             ? photoToKeep(uri, { isUsed: isPhotoUsed(store, uri), shown: shownPhoto })
