@@ -9,6 +9,7 @@ import { createDailyAttempts } from './daily-attempts';
 import { openLink, type SyncLink } from './link';
 import type { LostRecipe } from './lost-recipes';
 import {
+  afterAsking,
   afterConnection,
   connectsOnReturn,
   dayOf,
@@ -355,7 +356,7 @@ export function createSyncConnection({
       if (isStopped || link !== undefined || hidden !== undefined) {
         return;
       }
-      memory = NO_TROUBLE;
+      memory = afterAsking(memory);
       connect(true);
     },
     stop,

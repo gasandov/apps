@@ -1,6 +1,7 @@
 import { PART_SIZE } from '@/store/upload-parts';
 
 import {
+  afterAsking,
   afterConnection,
   connectsOnReturn,
   eventOfClose,
@@ -128,6 +129,40 @@ it('goes in parts after 4006, then in halves, and then stops', () => {
     { next: 'wait', needsNewRelay: true, memory: { partSize: PART_SIZE / 2, startsEmpty: true } },
     { next: 'stop', reason: 'partTooLarge' },
   ]);
+});
+
+describe('a room that never has the same as the relay', () => {
+  it('gets one empty relay a day, and then full ones, less and less often', () => {
+    const reactions = after(repeat('notConfirmed', 3));
+    expect(reactions).toMatchObject([
+      { next: 'wait', reason: 'adjusting', needsNewRelay: true, memory: { startsEmpty: true } },
+      { needsNewRelay: true, memory: { startsEmpty: false } },
+      { needsNewRelay: true, memory: { startsEmpty: false } },
+    ]);
+    expect(delays(reactions)).toEqual([5 * SECOND, 30 * SECOND, 2 * MINUTE]);
+
+    const { memory = NO_TROUBLE } = reactions.at(-1) ?? {};
+    const nextAt = (now: number) => react(memory, 'notConfirmed', { now, random: () => 0 });
+    expect(nextAt(NOW + 23 * HOUR).memory.startsEmpty).toBe(false);
+    expect(nextAt(NOW + 24 * HOUR).memory.startsEmpty).toBe(true);
+    // The clock was a day ahead, and someone set it.
+    expect(nextAt(NOW - 24 * HOUR).memory.startsEmpty).toBe(true);
+  });
+
+  it('keeps the relay that is being filled in parts', () => {
+    const [, , last] = after(['notConfirmed', 'partTooLarge', 'notConfirmed']);
+    expect(last).toMatchObject({ needsNewRelay: false, memory: { startsEmpty: true } });
+  });
+
+  it('is not forgotten with the refusals, nor when the person asks to try', () => {
+    const [{ memory = NO_TROUBLE } = {}] = after(['notConfirmed']);
+    const kept = { ...NO_TROUBLE, startsEmpty: true, emptiedAt: NOW };
+    expect(afterConnection(memory, 30 * MINUTE, NOW)).toEqual(kept);
+    expect(afterAsking(memory)).toEqual(kept);
+    // Other reasons to start empty are.
+    const [other] = after(['partTooLarge']);
+    expect(afterAsking(other?.memory ?? memory)).toEqual(NO_TROUBLE);
+  });
 });
 
 it('tries once more after something invalid', () => {

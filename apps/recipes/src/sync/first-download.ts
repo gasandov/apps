@@ -22,6 +22,8 @@ export type FirstSyncAccess = Readonly<{
   onFirstSyncDone: () => void;
 }>;
 
+const createError = () => new Error('The first download did not end');
+
 type Connected = Readonly<{
   store: AppStore;
   relay: Relay;
@@ -67,5 +69,5 @@ export async function runFirstSync(
     }
     send();
     return true;
-  }, 'The first download did not end');
+  }, createError);
 }

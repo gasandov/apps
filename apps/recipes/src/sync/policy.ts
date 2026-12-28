@@ -45,6 +45,8 @@ export type SyncEvent =
   /** The same during an exchange: this device may be too slow for parts of this size. */
   | 'uncheckedWhileSending'
   | 'partTooLarge'
+  /** The room answers, but never has the same as the relay. For example, a tie (see `NotConfirmedError`). */
+  | 'notConfirmed'
   /** One side got something that it doesn't understand. */
   | 'invalid'
   /** No network, no answer, or the connection was lost. */
@@ -86,6 +88,8 @@ export type PolicyMemory = Readonly<{
   partSize: number;
   /** Whether a new relay connects empty, so that all that is missing in the server goes in parts. */
   startsEmpty: boolean;
+  /** When a relay last started empty because of `notConfirmed` (ms). */
+  emptiedAt?: number;
 }>;
 
 const NO_REFUSALS = {
@@ -103,6 +107,22 @@ const NO_REFUSALS = {
 export const NO_TROUBLE: PolicyMemory = { failures: 0, earlyTries: 0, ...NO_REFUSALS };
 
 /**
+ * Nothing that was refused, but a relay that starts empty because of `notConfirmed`
+ * goes on doing so: what caused it is still in the saved store.
+ */
+const forgetRefusals = ({ emptiedAt, startsEmpty }: PolicyMemory) => ({
+  ...NO_REFUSALS,
+  startsEmpty: startsEmpty && emptiedAt !== undefined,
+});
+
+/** What to remember when the person asks to try now. */
+export const afterAsking = (memory: PolicyMemory): PolicyMemory => ({
+  ...NO_TROUBLE,
+  ...forgetRefusals(memory),
+  emptiedAt: memory.emptiedAt,
+});
+
+/**
  * What to remember once a connection ended, or before a new one. `goodMs` is how
  * long it went on after its first finished exchange.
  *
@@ -117,7 +137,7 @@ export function afterConnection(memory: PolicyMemory, goodMs: number, now: numbe
   return {
     ...memory,
     ...(goodMs >= GOOD_CONNECTION_MS ? { failures: 0, earlyTries: 0 } : {}),
-    ...(isOver ? NO_REFUSALS : { goodMs: totalMs }),
+    ...(isOver ? forgetRefusals(memory) : { goodMs: totalMs }),
   };
 }
 
@@ -244,6 +264,20 @@ export function react(
       const partSize = tooLarge === 1 ? memory.partSize : smallerPart;
       const change = { ...refused, tooLarge, partSize, startsEmpty: true };
       return wait('adjusting', refusedDelay(), change, true);
+    }
+    case 'notConfirmed': {
+      // Empty, it gets the room's side of a tie, which the copy then leaves alone, and all the
+      // rest goes up. That downloads everything, so only once a day while the app stays open.
+      const { emptiedAt } = memory;
+      if (emptiedAt === undefined || Math.abs(now - emptiedAt) >= DAY) {
+        const change = { ...refused, startsEmpty: true, emptiedAt: now };
+        return wait('adjusting', refusedDelay(), change, true);
+      }
+      // It wasn't enough. A relay filled before it connects at least sends what is new as it
+      // starts, unless that has to go in parts.
+      return memory.slow + memory.tooLarge > 0
+        ? wait('adjusting', refusedDelay(), refused)
+        : wait('adjusting', refusedDelay(), { ...refused, startsEmpty: false }, true);
     }
     case 'invalid':
       return memory.invalid > 0

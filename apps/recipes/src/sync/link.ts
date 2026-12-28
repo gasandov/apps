@@ -6,6 +6,7 @@ import type { Relay } from '@/store/relay';
 
 import type { SyncAccess, TicketAnswer } from './access';
 import { createSyncChannel } from './channel';
+import { NotConfirmedError } from './delivery';
 import { eventOfClose, eventOfError, type SyncEvent } from './policy';
 import {
   createSyncScheduler,
@@ -194,6 +195,10 @@ export function openLink({
       setTimer,
       onFirstSyncDone: access.markFirstSyncDone,
       onProgress(progress: SyncProgress) {
+        if (progress.error instanceof NotConfirmedError) {
+          end('notConfirmed'); // Asking again with the same relay would not change anything.
+          return;
+        }
         isSending = progress.isWorking;
         if (!progress.isWorking && progress.error === undefined) {
           goodSince ??= monotonicNow();
