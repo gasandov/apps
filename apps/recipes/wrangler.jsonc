@@ -2,7 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "recipes",
   "compatibility_date": "2026-12-20",
-  // Only for missing files, so visits cost no requests of the free plan. See the file.
+  // Only for missing files, so visits from current browsers cost no requests of the free plan. Those
+  // without Sec-Fetch-* headers do, on deep links (docs/hosting.md).
   "main": "./site/worker.ts",
   "assets": {
     "directory": "./dist",

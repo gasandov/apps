@@ -22,8 +22,22 @@ test('any other address opens the app', async () => {
   await expect(ask('/recipes/0123')).resolves.toBe(page);
 });
 
+/** The rules of `_headers`: each path with its headers. */
+const rules = readFileSync(join(__dirname, '../../public/_headers'), 'utf8')
+  .split(/^(?=\/)/m)
+  .slice(1)
+  .map((rule) => rule.trim().split(/\n\s*/));
+
 test('only the folders that the worker answers for are kept for a year', () => {
-  const rules = readFileSync(join(__dirname, '../../public/_headers'), 'utf8');
-  const paths = rules.split('\n').filter((line) => line.startsWith('/'));
-  expect(paths).toEqual(HASHED_FOLDERS.map((folder) => `${folder}*`));
+  expect(rules.map(([path]) => path)).toEqual(HASHED_FOLDERS.map((folder) => `${folder}*`));
 });
+
+test.each(rules)(
+  '%s: the page that a typed address gets is never used as the file',
+  (_path, ...headers) => {
+    expect(headers).toEqual([
+      'Cache-Control: public, max-age=31536000, immutable',
+      'Vary: Sec-Fetch-Mode',
+    ]);
+  },
+);
