@@ -9,7 +9,13 @@ import {
 
 import { deviceStorage } from '@/lib/chef/device-storage';
 import { createKept, type Kept } from '@/lib/sync/kept';
-import { addLostRecipes, NONE_LOST, parseLostRecipes } from '@/lib/sync/lost-recipes-text';
+import {
+  addLostRecipes,
+  type LostRecipeNow,
+  lostRecipesNow,
+  NONE_LOST,
+  parseLostRecipes,
+} from '@/lib/sync/lost-recipes-text';
 import type { MembershipState, MembershipStore } from '@/lib/sync/membership';
 import { membershipStorage } from '@/lib/sync/membership-storage';
 import {
@@ -26,8 +32,8 @@ import {
   type SyncProblem,
 } from '@/lib/sync/sync-problem';
 import { findTooLarge, type TooLarge } from '@/lib/sync/too-large';
+import { useDeletedRecipes, useRecipes } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
-import type { LostRecipe } from '@/sync/lost-recipes';
 import { SyncProvider, useSync } from '@/sync/sync-provider';
 
 export const LOST_RECIPES_KEY = 'recipes.syncLostRecipes';
@@ -49,8 +55,13 @@ const keptDismissed = createKept({
 });
 
 export type SyncNotices = Readonly<{
-  /** The recipes with changes that another device deleted, until dismissed. */
-  lost: Readonly<{ recipes: readonly LostRecipe[]; dismiss: () => void }>;
+  lost: Readonly<{
+    /** The recipes with changes that another device deleted, until dismissed or back here. */
+    recipes: readonly LostRecipeNow[];
+    dismiss: () => void;
+    /** For one that the person deletes here: whatever others did before is no news. */
+    forget: (id: string) => void;
+  }>;
   /** Why sync needs the person, once it has lasted a while and until dismissed. */
   problem?: SyncProblem;
   dismissProblem: () => void;
@@ -59,7 +70,7 @@ export type SyncNotices = Readonly<{
 }>;
 
 const SyncNoticesContext = createContext<SyncNotices>({
-  lost: { recipes: NONE_LOST, dismiss: () => undefined },
+  lost: { recipes: NONE_LOST, dismiss: () => undefined, forget: () => undefined },
   dismissProblem: () => undefined,
 });
 
@@ -102,7 +113,8 @@ function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProvid
     setSeen({ membershipId, ...seeSync(state, find, isSamePlace ? seen : undefined) });
   }
   const { tooLarge, dismissedHere } = seen;
-  const recipes = useKept(keptLost, NONE_LOST, membershipId);
+  const kept = useKept(keptLost, NONE_LOST, membershipId);
+  const recipes = lostRecipesNow(kept, useRecipes(), useDeletedRecipes());
   const dismissed = useKept(keptDismissed, NONE_DISMISSED, membershipId);
   // A removed device can't ask for a new code.
   const isRevoked = state.status === 'stopped' && state.reason === 'revoked';
@@ -129,6 +141,16 @@ function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProvid
     }
   }
 
+  function forgetLost(id: string) {
+    if (membershipId !== undefined) {
+      keptLost.update(membershipId, (before) =>
+        before.some((recipe) => recipe.id === id)
+          ? before.filter((recipe) => recipe.id !== id)
+          : before,
+      );
+    }
+  }
+
   function dismissProblem() {
     if (problem === undefined || membershipId === undefined) {
       return;
@@ -140,7 +162,8 @@ function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProvid
     }
   }
 
-  const notices = { lost: { recipes, dismiss: dismissLost }, problem, dismissProblem, tooLarge };
+  const lost = { recipes, dismiss: dismissLost, forget: forgetLost };
+  const notices = { lost, problem, dismissProblem, tooLarge };
   return <SyncNoticesContext value={notices}>{children}</SyncNoticesContext>;
 }
 

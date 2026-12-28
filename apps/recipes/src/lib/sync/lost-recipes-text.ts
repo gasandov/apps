@@ -1,6 +1,7 @@
 import { isRecord } from '@apps/shared';
 
 import { es } from '@/i18n/es';
+import type { DeletedRecipe } from '@/store/recently-deleted';
 import type { LostRecipe } from '@/sync/lost-recipes';
 
 /** More names than this would cover the screen of a phone. */
@@ -80,27 +81,50 @@ export function addLostRecipes(
   return toKeep([...new Map([...before, ...added].map((recipe) => [recipe.id, recipe])).values()]);
 }
 
+/** As it is now: until it is deleted for good, it can be recovered. */
+export type LostRecipeNow = LostRecipe & Readonly<{ isRecoverable?: boolean }>;
+
+/** What became of the recipes in the notice. One that is back here has nothing to say. */
+export function lostRecipesNow(
+  recipes: readonly LostRecipe[],
+  live: Readonly<Record<string, unknown>>,
+  deleted: readonly DeletedRecipe[],
+): readonly LostRecipeNow[] {
+  const here = new Set(Object.keys(live));
+  const recoverable = new Set(deleted.map(({ id }) => id));
+  return recipes
+    .filter(({ id }) => !here.has(id))
+    .map(({ id, title }) => ({ id, title, isRecoverable: recoverable.has(id) }));
+}
+
+const quoted = (recipes: readonly LostRecipe[]) => recipes.map(({ title }) => quoteTitle(title));
+
+function listNames(recipes: readonly LostRecipe[]): string {
+  const texts = es.sync.lost;
+  const shown = quoted(recipes.slice(0, MAX_NAMES));
+  const rest = recipes.length - shown.length;
+  const more = recipes.length > MAX_COUNTED ? texts.andOthers : texts.more(rest);
+  return [...shown, ...(rest > 0 ? [more] : [])].join(', ');
+}
+
 /** The notice for recipes with changes, of anyone, that another device deleted. */
 export function lostRecipesText(
-  recipes: readonly LostRecipe[],
+  recipes: readonly LostRecipeNow[],
 ): Readonly<{ title: string; message: string }> | undefined {
-  const texts = es.sync.lost;
-  const names = recipes.map(({ title }) => quoteTitle(title));
-  const [first] = names;
+  const { one, many } = es.sync.lost;
+  const gone = recipes.filter(({ isRecoverable }) => isRecoverable !== true);
+  const [first] = quoted(recipes);
   if (first === undefined) {
     return undefined;
   }
-  if (names.length === 1) {
-    return { title: texts.one.title(first), message: texts.one.message };
+  if (recipes.length === 1) {
+    return { title: one.title(first), message: gone.length === 0 ? one.recoverable : one.message };
   }
-  const shown = names.slice(0, MAX_NAMES);
-  if (names.length > MAX_COUNTED) {
-    return {
-      title: texts.many.titleOver(MAX_COUNTED),
-      message: texts.many.message([...shown, texts.andOthers].join(', ')),
-    };
+  const title =
+    recipes.length > MAX_COUNTED ? many.titleOver(MAX_COUNTED) : many.title(recipes.length);
+  if (gone.length === 0) {
+    return { title, message: many.recoverable(listNames(recipes)) };
   }
-  const rest = names.length - shown.length;
-  const list = [...shown, ...(rest > 0 ? [texts.more(rest)] : [])].join(', ');
-  return { title: texts.many.title(names.length), message: texts.many.message(list) };
+  const message = gone.length === recipes.length ? many.message : many.someRecoverable;
+  return { title, message: message(listNames(gone)) };
 }

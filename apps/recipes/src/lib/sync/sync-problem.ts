@@ -202,7 +202,10 @@ export function textOfProblem(
     case 'longText':
       return {
         title: tooLarge === undefined ? es.sync.tooLarge.other : titleOfTooLarge(tooLarge),
-        message: notices.longText,
+        message:
+          tooLarge?.kind === 'recipe' && tooLarge.isDeleted
+            ? notices.longTextDeleted
+            : notices.longText,
       };
     case 'wrongClock':
       return { title: status.waiting.wrongClock.title, message: notices.wrongClock };

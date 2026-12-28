@@ -11,7 +11,7 @@ const mockPlace: { path: string; section?: string; isFocused: boolean } = {
   isFocused: false,
 };
 const mockNotices: { now: SyncNotices } = {
-  now: { lost: { recipes: [], dismiss: jest.fn() }, dismissProblem: jest.fn() },
+  now: { lost: { recipes: [], dismiss: jest.fn(), forget: jest.fn() }, dismissProblem: jest.fn() },
 };
 /** What is on screen: the texts, and the buttons by name. */
 const mockScreen = { texts: [] as string[], buttons: new Map<string, () => void>() };

@@ -1,6 +1,7 @@
 import { MAX_RECORD, weighRecord } from '@apps/shared';
 
 import { createAppStore } from '@/store/create-store';
+import { moveToRecentlyDeleted } from '@/store/recently-deleted';
 import { addRecipe } from '@/store/recipes';
 import { pastaInput, testDeps } from '@/store/__tests__/helpers';
 import type { AppSyncState } from '@/sync/sync-switch';
@@ -105,6 +106,8 @@ describe('the problem that needs the person', () => {
   it('has a text that names the recipe, or the page only on web', () => {
     const soup = nextProblem(undefined, stopped('partTooLarge'), SOUP);
     expect(soup && textOfProblem(soup, true).title).toBe('«Sopa» tiene un texto demasiado largo');
+    const deleted = nextProblem(undefined, stopped('partTooLarge'), { ...SOUP, isDeleted: true });
+    expect(deleted && textOfProblem(deleted, true).message).toContain('Eliminadas recientemente');
     const notLoaded = { kind: 'notLoaded', key: 'notLoaded' } as const;
     expect(textOfProblem(notLoaded, true).message).toContain('página');
     expect(textOfProblem(notLoaded, false).message).not.toContain('página');
@@ -219,6 +222,9 @@ describe('what is too large', () => {
     expect(findTooLarge(store)).toBeUndefined();
     store.setCell('recipes', id, 'notes', 'x'.repeat(Math.floor(left) + 1));
     expect(findTooLarge(store)).toMatchObject({ kind: 'recipe', id });
+    expect(findTooLarge(store)).not.toHaveProperty('isDeleted');
+    moveToRecentlyDeleted(store, id);
+    expect(findTooLarge(store)).toMatchObject({ kind: 'recipe', id, isDeleted: true });
   });
 
   it('counts bytes, not characters', () => {
