@@ -165,6 +165,22 @@ async function secrets(res: Response): Promise<{ code: string; token: string }> 
   return { code: String(body.code), token: String(body.token) };
 }
 
+it('refuses with 503 to create or join while the counters give a bad answer', async () => {
+  for (const answer of [Response.json({}), new Response('Internal error', { status: 500 })]) {
+    const { create, join, rows } = setup({
+      DEVICE_COUNTER: {
+        idFromName: (name) => name,
+        get: () => ({ fetch: async () => answer.clone() }),
+      },
+    });
+    for (const response of [await create(), await join(formatSyncCode(newCode()))]) {
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: 'counter_unavailable' });
+    }
+    expect(rows('SELECT * FROM sync_spaces')).toEqual([]);
+  }
+});
+
 describe('codes and tokens', () => {
   it('makes a different 28-symbol code each time, grouped for reading', () => {
     const codes = new Set(Array.from({ length: 200 }, newCode));

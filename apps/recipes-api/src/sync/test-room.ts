@@ -2,12 +2,15 @@ import './test-no-network'; // First, before the others can take `fetch`.
 import { isRecord } from '@apps/shared';
 import { Hono } from 'hono';
 import { createApp } from '../app';
+import { fakeGoogle } from '../google/test-google';
 import type { SpaceRoom, SpaceRooms } from './connections';
 import { createSyncRoutes, type SyncBindings } from './routes';
 import { SyncSpace } from './space';
 import { DELETION_KEY } from './space-deletion';
 
 export { DeviceCounter } from '../guard/device-counter';
+
+fakeGoogle(globalThis);
 
 /** The Worker's own clock, for all that is started from now on. */
 const realNow = Date.now;

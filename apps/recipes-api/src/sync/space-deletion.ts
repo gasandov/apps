@@ -69,7 +69,7 @@ export function createSpaceDeletion(
   async function deleteAll(spaceId: string): Promise<void> {
     await note(spaceId);
     closeAll();
-    // S6: also the space's Google user and its sessions, in one batch with this.
+    // S6.2: also the unfinished grants of the space's Google account, in one batch with this.
     await within(
       DATABASE_MS,
       // The rest of its rows go with it (ON DELETE CASCADE in `migrations/`).

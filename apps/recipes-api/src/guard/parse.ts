@@ -5,7 +5,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function isFeature(value: unknown): value is CountedFeature {
-  return value === 'chef' || value === 'import' || value === 'sync_create' || value === 'sync_join';
+  return (
+    value === 'chef' ||
+    value === 'import' ||
+    value === 'sync_create' ||
+    value === 'sync_join' ||
+    value === 'google_start'
+  );
 }
 
 export function parseConsumeBody(

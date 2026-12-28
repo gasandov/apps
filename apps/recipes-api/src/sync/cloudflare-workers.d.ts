@@ -7,6 +7,9 @@ declare class WebSocketRequestResponsePair {
 }
 
 declare module 'cloudflare:workers' {
+  /** The variables and secrets, which can be read before any request. The bindings can't be used yet. */
+  export const env: Readonly<Record<string, string | undefined>>;
+
   export interface RoomSocket {
     readonly readyState: number;
     serializeAttachment(value: unknown): void;

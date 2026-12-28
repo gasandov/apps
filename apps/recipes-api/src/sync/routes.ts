@@ -1,6 +1,7 @@
 import { formatSyncCode, parseSyncCode } from '@apps/shared';
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
+import { googleConfig, type GoogleBindings } from '../google/sign-in';
 import type { GuardBindings } from '../guard/middleware';
 import { isRecord } from '../guard/parse';
 import { closeRevoked, deleteSpace, enterRoom, type SpaceRooms } from './connections';
@@ -11,7 +12,7 @@ import { createSpace, disconnectDevice, joinSpace, replaceCode, spaceOf } from '
 import { issueTicket, redeemTicket } from './tickets';
 import { within } from './time-limit';
 
-export interface SyncBindings extends GuardBindings, SyncLimitBindings {
+export interface SyncBindings extends GuardBindings, SyncLimitBindings, GoogleBindings {
   readonly DB: Database;
   readonly SYNC_SPACE: SpaceRooms;
 }
@@ -63,7 +64,8 @@ const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, nex
  *   ticket is good for one connection within 30 seconds. `codeIsCurrent` comes only if a well-formed
  *   code was sent.
  * - GET /sync/ws?ticket=…: opens the sync WebSocket.
- * All but the first two and the last need `Authorization: Bearer <token>`.
+ * - GET /sync/ways: replies `{ google }`, whether Google can be used to get into a space.
+ * All but the first two and the last two need `Authorization: Bearer <token>`.
  */
 export function createSyncRoutes(fetcher: typeof fetch = fetch) {
   const routes = new Hono<{ Bindings: SyncBindings }>();
@@ -128,6 +130,9 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
     if (!owner) return c.json({ error: 'invalid_ticket' }, 401);
     return enterRoom(c.env.SYNC_SPACE, owner, c.req.raw);
   });
+
+  // Asked before showing the button, by an app that may be newer than the owner's setup of Google.
+  routes.get('/ways', (c) => c.json({ google: googleConfig(c.env) !== undefined }));
 
   return routes;
 }
