@@ -1,0 +1,185 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ACCESS_CHECK_MS, MAX_RETRIES } from './access-check';
+import type { Database } from './database';
+import { createSpaceDeletion, DELETION_KEY } from './space-deletion';
+import { createTestDatabase } from './test-database';
+
+const STEPS = ['get', 'setAlarm', 'put', 'D1', 'deleteAll'] as const;
+type Step = (typeof STEPS)[number];
+
+const TABLES = ['sync_spaces', 'sync_codes', 'sync_devices', 'sync_tickets'];
+
+/** A room with something stored, and two spaces in the database, of which it has `mine`. */
+async function setup() {
+  const { db, rows } = createTestDatabase();
+  await db.batch(
+    ['mine', 'other'].flatMap((id) => [
+      db.prepare('INSERT INTO sync_spaces (id, created_at) VALUES (?, 0)').bind(id),
+      db.prepare('INSERT INTO sync_codes VALUES (?, ?, 0)').bind(`code ${id}`, id),
+      ...['a', 'b'].flatMap((device) => [
+        db
+          .prepare(
+            `INSERT INTO sync_devices (id, space_id, device_id, token_hash, created_at)
+             VALUES (?, ?, ?, ?, 0)`,
+          )
+          .bind(`${id} ${device}`, id, device, `token ${id} ${device}`),
+        db
+          .prepare("INSERT INTO sync_tickets VALUES (?, ?, 0, '', 1)")
+          .bind(`${id} ${device}`, `ticket ${id} ${device}`),
+      ]),
+    ]),
+  );
+  const stored = new Map<string, unknown>([['recipes', 'Mole']]);
+  const room: { alarm: number | null; failsAt?: Step; log: string[] } = { alarm: null, log: [] };
+  /** Fails before the step does anything. */
+  async function step(name: Step) {
+    if (room.failsAt === name) throw new Error(`Failed at ${name}`);
+    room.log.push(name);
+  }
+  const storage = {
+    async get<T>(key: string) {
+      await step('get');
+      return stored.get(key) as T | undefined; // As the runtime, which can't check it either.
+    },
+    async put(key: string, value: string) {
+      await step('put');
+      stored.set(key, value);
+    },
+    getAlarm: async () => room.alarm,
+    async setAlarm(time: number) {
+      await step('setAlarm');
+      room.alarm = time;
+    },
+    async deleteAll() {
+      await step('deleteAll');
+      stored.clear();
+      room.alarm = null;
+    },
+  };
+  const watched: Database = {
+    ...db,
+    prepare(query) {
+      const statement = db.prepare(query);
+      return !query.startsWith('DELETE')
+        ? statement
+        : {
+            ...statement,
+            bind: (...values) => {
+              const bound = statement.bind(...values);
+              return {
+                ...bound,
+                all: async () => {
+                  await step('D1');
+                  return bound.all();
+                },
+              };
+            },
+          };
+    },
+  };
+  const closeAll = vi.fn(() => void room.log.push('closeAll'));
+  /** The room as it starts, or starts again without its memory. */
+  const start = () => createSpaceDeletion(storage, watched, closeAll);
+  const left = () => TABLES.map((table) => rows(`SELECT * FROM ${table}`).length);
+  return { start, stored, room, closeAll, left, rows };
+}
+
+const ONLY_THE_OTHER = [1, 1, 2, 2];
+
+beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
+afterEach(() => void vi.restoreAllMocks());
+
+it('notes it first, then lets nobody in, and deletes the note last', async () => {
+  const { start, stored, room, left } = await setup();
+  await start().run('mine');
+  expect(room.log).toEqual(['get', 'setAlarm', 'put', 'closeAll', 'D1', 'deleteAll']);
+  expect(left()).toEqual(ONLY_THE_OTHER);
+  expect(stored).toEqual(new Map());
+  expect(room.alarm).toBeNull();
+});
+
+describe.each(STEPS)('when it stops at %s', (failsAt) => {
+  const isNoted = failsAt === 'D1' || failsAt === 'deleteAll';
+
+  it('has changed nothing, or lets nobody in and has an alarm', async () => {
+    const { start, stored, room, closeAll, left } = await setup();
+    room.failsAt = failsAt;
+    await expect(start().run('mine')).rejects.toThrow(failsAt);
+    room.failsAt = undefined;
+    expect(stored.has('recipes')).toBe(true);
+    expect(await start().hasStarted()).toBe(isNoted || failsAt === 'setAlarm');
+    if (isNoted) {
+      expect(room.alarm).not.toBeNull();
+      expect(closeAll).toHaveBeenCalled();
+    } else {
+      expect(left()).toEqual(ONLY_THE_OTHER.map((count) => 2 * count));
+      expect(closeAll).not.toHaveBeenCalled();
+    }
+  });
+
+  it('ends when a device asks again, also after a restart', async () => {
+    for (const isRestarted of [false, true]) {
+      const { start, stored, room, left } = await setup();
+      const first = start();
+      room.failsAt = failsAt;
+      await expect(first.run('mine')).rejects.toThrow(failsAt);
+      room.failsAt = undefined;
+      await (isRestarted ? start() : first).run('mine');
+      expect(left()).toEqual(ONLY_THE_OTHER);
+      expect(stored).toEqual(new Map());
+      expect(room.alarm).toBeNull();
+    }
+  });
+
+  it.runIf(isNoted)('ends by itself with the alarm, although nobody asks', async () => {
+    const { start, stored, room, left } = await setup();
+    room.failsAt = failsAt;
+    await expect(start().run('mine')).rejects.toThrow(failsAt);
+    const again = start();
+    room.alarm = null; // It rings.
+    await expect(again.goOn(0)).rejects.toThrow(failsAt); // The runtime tries again.
+    expect(await again.goOn(MAX_RETRIES)).toBe(true); // Its last try: another one is planned.
+    expect(Number(room.alarm) - Date.now()).toBeGreaterThan(ACCESS_CHECK_MS - 60_000);
+    room.failsAt = undefined;
+    expect(await start().goOn(0)).toBe(true);
+    expect(left()).toEqual(ONLY_THE_OTHER);
+    expect(stored).toEqual(new Map());
+  });
+});
+
+it('runs once for two devices that ask at the same time, and does nothing once done', async () => {
+  const { start, room } = await setup();
+  const deletion = start();
+  await Promise.all([deletion.run('mine'), deletion.run('mine')]);
+  await deletion.run('mine');
+  expect(room.log.filter((step) => step === 'deleteAll')).toHaveLength(1);
+  expect(await deletion.hasStarted()).toBe(true); // Still nobody may come in.
+  // The same for one that asks once the room has started again.
+  await start().run('mine');
+  expect(room.alarm).toBeNull();
+});
+
+it('plans an alarm again if a noted deletion has none, without writing the note again', async () => {
+  const { start, stored, room } = await setup();
+  stored.set(DELETION_KEY, 'mine');
+  room.failsAt = 'D1';
+  await expect(start().run('mine')).rejects.toThrow('D1');
+  expect(room.log).toEqual(['get', 'setAlarm', 'closeAll']);
+  expect(room.alarm).not.toBeNull();
+});
+
+it('counts its rows once in the limit that all rooms share', async () => {
+  const { start, rows, room } = await setup();
+  const deletion = start();
+  room.failsAt = 'deleteAll';
+  await expect(deletion.run('mine')).rejects.toThrow('deleteAll');
+  room.failsAt = undefined;
+  await deletion.run('mine');
+  expect(rows('SELECT reserved FROM sync_writes')).toEqual([{ reserved: 25 }]);
+});
+
+it('leaves the other alarms of the room alone', async () => {
+  const { start } = await setup();
+  expect(await start().goOn(0)).toBe(false);
+  expect(await start().hasStarted()).toBe(false);
+});

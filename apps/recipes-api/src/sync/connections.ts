@@ -30,12 +30,15 @@ export const CLOSE = {
   message_too_large: 4006,
   /** Something TinyBase's own client never sends, such as a value that it could not load again. */
   invalid: 4007,
+  /** Someone deleted the space, with all that the cloud had of it. The devices keep their own data. */
+  space_deleted: 4008,
 } as const;
 
 // Minimal shapes of the Durable Object types we use.
 export interface SpaceRoom {
   fetch(request: Request): Promise<Response>;
   closeRevoked(spaceId: string): Promise<void>;
+  deleteSpace(spaceId: string): Promise<void>;
 }
 
 export interface SpaceRooms {
@@ -71,6 +74,19 @@ export async function closeRevoked(rooms: SpaceRooms, spaceId: string): Promise<
     await roomOf(rooms, spaceId)
       .closeRevoked(spaceId)
       .catch((error: unknown) => console.error('Could not close revoked connections', error));
+  }
+}
+
+/**
+ * Has a space's room delete the space, itself included. Fails if it couldn't, or not yet: it may still
+ * end by itself, and asking again does no harm (see space-deletion.ts).
+ */
+export async function deleteSpace(rooms: SpaceRooms, spaceId: string): Promise<void> {
+  try {
+    await roomOf(rooms, spaceId).deleteSpace(spaceId);
+  } catch {
+    // A room that failed needs a new stub, so look it up again.
+    await roomOf(rooms, spaceId).deleteSpace(spaceId);
   }
 }
 

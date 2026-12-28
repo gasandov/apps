@@ -40,7 +40,7 @@ interface Connection {
 function createTestRooms(db: Database) {
   const sockets = new Map<unknown, RoomSocket[]>();
   const connections: Connection[] = [];
-  const hooks = { beforeAccept: async () => {}, failCloses: 0, hangCloses: false };
+  const hooks = { beforeAccept: async () => {}, failCloses: 0, hangCloses: false, failDeletes: 0 };
   const rooms: SpaceRooms = {
     idFromName: (name) => name,
     get: (id) => {
@@ -68,6 +68,10 @@ function createTestRooms(db: Database) {
           if (hooks.hangCloses) await new Promise(() => {});
           if (hooks.failCloses-- > 0) throw new Error('Room unavailable');
           await cutOffRevoked(db, spaceId, [...inRoom]);
+        },
+        deleteSpace: async (spaceId) => {
+          if (hooks.failDeletes-- > 0) throw new Error('Room unavailable');
+          await db.prepare('DELETE FROM sync_spaces WHERE id = ?').bind(spaceId).all();
         },
       };
     },
@@ -133,6 +137,7 @@ function setup(vars: Partial<SyncBindings> = {}, turnstileOk = true) {
     join: (code: unknown, device?: string, ip?: string) => open('/devices', { code }, device, ip),
     replace: (token: string) => withToken('POST', '/code', token),
     disconnect: (token: string) => withToken('DELETE', '/device', token),
+    deleteSpace: (token: string) => withToken('DELETE', '/space', token),
     askTicket: (token: string) => withToken('POST', '/ticket', token),
     ticket,
     connect,
@@ -273,6 +278,58 @@ describe('sync spaces', () => {
     const api = setup();
     expect((await api.request('/code', { method: 'POST' })).status).toBe(401);
     expect((await api.request('/device', { method: 'DELETE' })).status).toBe(401);
+  });
+});
+
+describe('deleting a space', () => {
+  const TABLES = ['sync_spaces', 'sync_codes', 'sync_devices', 'sync_tickets'];
+
+  it('leaves nothing of it in the database, and everything of the others', async () => {
+    const api = setup();
+    const other = await secrets(await api.create(deviceId(3)));
+    await api.ticket(other.token);
+    const count = () => TABLES.map((table) => api.rows(`SELECT * FROM ${table}`));
+    const before = count();
+    const { code, token } = await secrets(await api.create());
+    const second = await secrets(await api.join(code, deviceId(2)));
+    for (const one of [token, second.token]) await api.ticket(one);
+    await api.replace(token);
+    await api.ticket(token);
+    expect(count()).not.toEqual(before);
+
+    expect((await api.deleteSpace(token)).status).toBe(204);
+    expect(count()).toEqual(before);
+    expect((await api.deleteSpace(token)).status).toBe(401);
+    expect((await api.askTicket(token)).status).toBe(401);
+    expect((await api.join(code, deviceId(2))).status).toBe(404);
+    expect((await api.askTicket(other.token)).status).toBe(201);
+  });
+
+  it('asks for the token of a device that is in the space', async () => {
+    const api = setup();
+    const first = await secrets(await api.create());
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    await api.replace(first.token);
+    for (const token of [second.token, newToken(), 'no token', '']) {
+      const refused = await api.deleteSpace(token);
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toEqual({ error: 'invalid_token' });
+    }
+    expect(api.rows('SELECT * FROM sync_spaces')).toHaveLength(1);
+    expect((await api.askTicket(first.token)).status).toBe(201);
+  });
+
+  it('asks a room that failed once more, and then says that it is not done', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    api.hooks.failDeletes = 2;
+    const failed = await api.deleteSpace(token);
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ error: 'not_finished' });
+    api.hooks.failDeletes = 1;
+    expect((await api.deleteSpace(token)).status).toBe(204);
+    vi.restoreAllMocks();
   });
 });
 

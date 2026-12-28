@@ -131,6 +131,9 @@ describe('sync room on the real TinyBase server', () => {
           ...storage,
           getAlarm: async () => alarm,
           setAlarm: async (time: number) => void (alarm = time),
+          get: async () => undefined,
+          put: async () => {},
+          deleteAll: async () => {},
         },
         getWebSockets: (tag?: string) =>
           sockets.filter(({ tags }) => !tag || tags.includes(tag)).map(({ socket }) => socket),
