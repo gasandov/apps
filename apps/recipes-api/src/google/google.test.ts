@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashSecret, newToken } from '../sync/secrets';
 import { createTestServer } from '../sync/test-server';
 import { createGrant, GRANT_MS, spendGrant } from './grants';
 import { STATE_MS } from './sign-in';
-import { CLIENT, codeFrom, GOOGLE_TOKENS, PERSON, type FakeCode } from './test-google';
+import { goTo } from './test-browser';
+import { CLIENT, codeFrom, GOOGLE_TOKENS, OTHER_CALL, PERSON, type FakeCode } from './test-google';
 
 /** Signing in with a fake Google, with the real routes, library and database in Cloudflare's runtime. */
 
@@ -19,7 +20,12 @@ const SETUP = {
 };
 const LIMIT = 4;
 
-const { server, worker, start } = createTestServer({ ...SETUP, GOOGLE_START_IP_LIMIT: LIMIT });
+const { server, worker, start } = createTestServer({
+  ...SETUP,
+  GOOGLE_START_IP_LIMIT: LIMIT,
+  // Where the library would tell its authors about us, if it were on.
+  BETTER_AUTH_TELEMETRY_ENDPOINT: 'https://telemetry.example',
+});
 let url: URL;
 let people = 0;
 beforeAll(async () => {
@@ -27,12 +33,14 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => server.close());
 beforeEach(() => server.clearLogs());
+// The library loads in the first test, and would do it then.
+afterEach(() => expect(JSON.stringify(server.getLogs())).not.toContain(OTHER_CALL));
 
 /** A browser at an address of its own, unless a test gives one. */
-function visit(path: string, { cookie = '', ip = '' } = {}) {
-  return fetch(new URL(path, url), {
-    redirect: 'manual',
-    headers: { Cookie: cookie, 'CF-Connecting-IP': ip || `10.0.${people++ >> 8}.${people & 255}` },
+function visit(path: string, { cookie = '', ip = '' } = {}): Promise<Response> {
+  return goTo(new URL(path, url), {
+    Cookie: cookie,
+    'CF-Connecting-IP': ip || `10.0.${people++ >> 8}.${people & 255}`,
   });
 }
 const placeOf = (response: Response) => response.headers.get('Location') ?? '';
@@ -43,9 +51,9 @@ const cookieOf = (response: Response) =>
     .join('; ');
 
 /** What an app does: makes its secret and opens the browser. */
-async function begin(to = 'web') {
+async function begin() {
   const verifier = newToken();
-  const response = await visit(`/auth/start?to=${to}&challenge=${await hashSecret(verifier)}`);
+  const response = await visit(`/auth/start?to=web&challenge=${await hashSecret(verifier)}`);
   const google = new URL(placeOf(response));
   return { verifier, response, google, cookie: cookieOf(response) };
 }
@@ -67,11 +75,8 @@ const rowsOf = async (table: string): Promise<unknown[]> =>
   (await (await database()).prepare(`SELECT * FROM ${table}`).all()).results;
 
 describe('signing in', () => {
-  it.each([
-    ['web', `${SITE}/settings#google=`],
-    ['app', 'recipes://google#google='],
-  ])('goes to Google and back to the %s with a grant for that account', async (to, place) => {
-    const begun = await begin(to);
+  it('goes to Google and back to the web version with a grant for that account', async () => {
+    const begun = await begin();
     const { response, google, cookie, verifier } = begun;
     expect(response.status).toBe(302);
     expect(google.origin + google.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
@@ -87,13 +92,20 @@ describe('signing in', () => {
     });
     const [header = '', ...others] = response.headers.getSetCookie();
     expect(others).toEqual([]);
-    for (const part of ['Secure', 'HttpOnly', 'SameSite=Lax', 'Path=/auth', 'Max-Age=600']) {
-      expect(header.split('; ')).toContain(part);
-    }
+    // All of them: with `Domain`, the other Workers of the account would get it too.
+    const [pair = '', ...attributes] = header.split('; ');
+    expect(pair).toMatch(/^__Secure-recipes\.oauth_state=[0-9a-f]+$/);
+    expect(attributes.sort()).toEqual([
+      'HttpOnly',
+      'Max-Age=600',
+      'Path=/auth',
+      'SameSite=Lax',
+      'Secure',
+    ]);
 
     const back = await visit(answerTo(begun, { sub: '2002' }), { cookie });
     expect(back.status).toBe(302);
-    expect(placeOf(back).startsWith(place)).toBe(true);
+    expect(placeOf(back).startsWith(`${SITE}/settings#google=`)).toBe(true);
     // Nothing stays in the browser: no session, and the cookie of the start is taken away.
     expect(back.headers.getSetCookie()).toEqual([expect.stringMatching(/=; .*Max-Age=0/)]);
     expect(back.headers.get('Cache-Control')).toBe('no-store');
@@ -150,12 +162,12 @@ describe('signing in', () => {
   });
 
   it('comes back when the person cancels', async () => {
-    const { google, cookie } = await begin('app');
+    const { google, cookie } = await begin();
     const state = google.searchParams.get('state') ?? '';
     const back = await visit(`/auth/callback/google?error=access_denied&state=${state}`, {
       cookie,
     });
-    expect(placeOf(back)).toBe('recipes://google#google-error=cancelled');
+    expect(placeOf(back)).toBe(`${SITE}/settings#google-error=cancelled`);
     expect(back.headers.getSetCookie()).toEqual([expect.stringContaining('Max-Age=0')]);
   });
 });
@@ -168,7 +180,9 @@ describe('an answer that is not for this browser', () => {
     const page = await response.text();
     expect(page).toContain('Vuelve a la app Recetas');
     expect(page).toContain(`href="${SITE}/settings?section=sync"`);
-    expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+    expect(response.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    );
   }
 
   it('is refused without the cookie: someone sent the link of their own sign-in', async () => {
@@ -219,16 +233,33 @@ describe('an answer that is not for this browser', () => {
     expect(placeOf(back)).toBe(`${SITE}/settings#google-error=failed`);
   });
 
+  it.each([
+    ['no token', null],
+    ['one that is not a token', 'texto-secreto'],
+    ['one that is not base64', 'a.*texto-secreto*.c'],
+    ['one that is not JSON', `a.${btoa('texto-secreto')}.c`],
+    ['one with something else', `a.${btoa('null')}.c`],
+  ])('is refused, with nothing of it in the log, if Google sends %s', async (_, idToken) => {
+    const begun = await begin();
+    const back = await visit(answerTo(begun, { idToken }), begun);
+    expect(placeOf(back)).toBe(`${SITE}/settings#google-error=failed`);
+    expect(back.headers.getSetCookie()).toEqual([expect.stringContaining('Max-Age=0')]);
+    const logs = JSON.stringify(server.getLogs());
+    expect(logs).toContain('Google sign-in failed: callback');
+    expect(logs).not.toMatch(/texto-secreto|SERVER_ERROR|SyntaxError|atob/);
+  });
+
   it('is refused if Google does not take the code', async () => {
     const begun = await begin();
     const back = await visit(answerTo(begun, { pkce: 'another' }), begun);
     expect(placeOf(back)).toBe(`${SITE}/settings#google-error=failed`);
   });
 
-  it('starts only for the web or the app, never for an address', async () => {
+  it('starts only for the web version, never for an address, nor for phones yet', async () => {
     const challenge = await hashSecret(newToken());
     for (const query of [
       `to=https://evil.example&challenge=${challenge}`,
+      `to=app&challenge=${challenge}`,
       `challenge=${challenge}`,
       'to=web',
       'to=web&challenge=short',
@@ -272,11 +303,11 @@ describe('grants', () => {
 it('limits how many may start from one network, and says so in the app', async () => {
   const ip = '192.0.2.7';
   const ask = async () =>
-    placeOf(await visit(`/auth/start?to=app&challenge=${await hashSecret(newToken())}`, { ip }));
+    placeOf(await visit(`/auth/start?to=web&challenge=${await hashSecret(newToken())}`, { ip }));
   for (let count = 0; count < LIMIT; count++) {
     expect(await ask()).toContain('https://accounts.google.com/');
   }
-  expect(await ask()).toBe('recipes://google#google-error=daily_limit');
+  expect(await ask()).toBe(`${SITE}/settings#google-error=daily_limit`);
 });
 
 describe('a link', () => {

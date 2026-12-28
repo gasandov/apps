@@ -5,6 +5,7 @@ import { countAll, type GuardBindings } from '../guard/middleware';
 import type { Database } from '../sync/database';
 import { ipCounterName } from '../sync/guard';
 import { isToken } from '../sync/secrets';
+import { within } from '../sync/time-limit';
 import { createGrant } from './grants';
 import { lostPage } from './page';
 import {
@@ -14,6 +15,7 @@ import {
   type Destination,
   type GoogleBindings,
   type GoogleConfig,
+  type GoogleSignIn,
 } from './sign-in';
 
 interface Env {
@@ -22,16 +24,33 @@ interface Env {
   readonly Variables: { google: GoogleConfig };
 }
 
+/** How long a person waits for the library, which is nearly always there already. */
+const LOADING_MS = 5_000;
+
+const ready = (config: GoogleConfig): Promise<GoogleSignIn> =>
+  within(LOADING_MS, loadGoogleSignIn(config));
+
 /** What the app gets, after `#`, which browsers never send to a server. */
 type Outcome =
   { readonly grant: string } | { readonly error: 'cancelled' | 'failed' | 'daily_limit' };
 
-/** The only two addresses that a sign-in can end at: nothing in a request can name another. */
+/** The only address that a sign-in can end at, for each destination: no request can name another. */
+const PLACES: Readonly<Record<Destination, string>> = { web: '/settings' };
+
 function addressOf(to: Destination, { siteOrigin }: GoogleConfig, outcome: Outcome): string {
-  const place = to === 'web' ? `${siteOrigin}/settings` : 'recipes://google';
-  return 'grant' in outcome
-    ? `${place}#google=${outcome.grant}`
-    : `${place}#google-error=${outcome.error}`;
+  const answer = 'grant' in outcome ? `google=${outcome.grant}` : `google-error=${outcome.error}`;
+  return `${siteOrigin}${PLACES[to]}#${answer}`;
+}
+
+/**
+ * Whether the browser says that a person is going to this address. Other sites can make it ask for
+ * one without them, as for a picture or inside a frame, and use up the network's daily starts. Older
+ * browsers say nothing.
+ */
+function isVisit({ req }: Pick<Context, 'req'>): boolean {
+  const mode = req.header('Sec-Fetch-Mode') ?? 'navigate';
+  const target = req.header('Sec-Fetch-Dest') ?? 'document';
+  return req.method === 'GET' && mode === 'navigate' && target === 'document';
 }
 
 /** Keeps the address of these pages, which has secrets, out of caches and of other sites. */
@@ -49,13 +68,14 @@ function noteFailure(step: string): void {
 
 /**
  * Signing in with Google (decisions 0005 and 0024). The browser goes through these, not `fetch`:
- * - GET /auth/start?to=web|app&challenge=…: goes to Google. The challenge is the SHA-256, as hex, of a
+ * - GET /auth/start?to=web&challenge=…: goes to Google. The challenge is the SHA-256, as hex, of a
  *   token that the app makes for this once and keeps.
  * - GET /auth/callback/google: Google's answer. Goes back to the app with `#google=<grant>`, or with
  *   `#google-error=cancelled|failed|daily_limit`.
  *
- * The grant is good for nothing without the token: neither to who sees the address, nor for someone
- * who is sent the link of another person's sign-in. Without the owner's setup, both reply 404.
+ * The grant is good for nothing without the token: not to someone who only sees the address, nor to
+ * bring a person into another one's account with a link. It says nothing of which app has the token, so
+ * the address must be one that only ours can open. Without the owner's setup, both reply 404.
  */
 export function createGoogleRoutes() {
   const routes = new Hono<Env>();
@@ -76,14 +96,14 @@ export function createGoogleRoutes() {
 
   routes.get('/start', async (c) => {
     const { to, challenge } = c.req.query();
-    if ((to !== 'web' && to !== 'app') || !isToken(challenge)) return showLost(c);
+    if (to !== 'web' || !isToken(challenge) || !isVisit(c)) return showLost(c);
 
     const name = ipCounterName(c.req.header('CF-Connecting-IP'));
     const limit = limitFromText(c.env.GOOGLE_START_IP_LIMIT, 50);
     const answer = await countAll(c.env.DEVICE_COUNTER, 'google_start', [
       { name, limit, peek: true },
       { name, limit, peek: false },
-    ]).catch(() => 'counter_unavailable' as const);
+    ]);
     if (answer === 'daily_limit') return goBack(c, to, { error: answer });
     if (answer === 'counter_unavailable') {
       noteFailure('counter');
@@ -91,7 +111,7 @@ export function createGoogleRoutes() {
     }
 
     try {
-      const google = await loadGoogleSignIn(c.var.google);
+      const google = await ready(c.var.google);
       const { location, cookie } = await google.start({ to, challenge });
       c.header('Set-Cookie', cookie);
       return c.redirect(location);
@@ -102,7 +122,7 @@ export function createGoogleRoutes() {
   });
 
   routes.get(CALLBACK_PATH.replace('/auth', ''), async (c) => {
-    const result = await loadGoogleSignIn(c.var.google)
+    const result = await ready(c.var.google)
       .then((google) => google.finish(c.req.raw))
       .catch(() => ({ error: 'failed', to: undefined, cookies: [] }) as const);
     result.cookies.forEach((cookie) => c.header('Set-Cookie', cookie, { append: true }));

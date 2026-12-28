@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createTestServer } from '../sync/test-server';
 import { googleConfig } from './sign-in';
+import { goTo } from './test-browser';
 
 /** The Worker as it is deployed (`index.ts`), before and after the owner sets the secrets. */
 
@@ -16,7 +17,7 @@ async function ask(vars: Readonly<Record<string, string>>) {
   const { server, start } = createTestServer(vars, '../index.ts');
   try {
     const url = await start();
-    const get = (path: string) => fetch(new URL(path, url), { redirect: 'manual' });
+    const get = (path: string) => goTo(new URL(path, url));
     const ways: unknown = await (await get('/sync/ways')).json();
     return {
       ways,

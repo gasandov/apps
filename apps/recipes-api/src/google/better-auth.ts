@@ -9,13 +9,17 @@ const ISSUERS: readonly unknown[] = ['https://accounts.google.com', 'accounts.go
 /** Where the library says that a sign-in ended. Nobody goes there: `finish` reads the address. */
 const ENDED_PATH = '/auth/ended/';
 
-const isDestination = (value: unknown): value is Destination => value === 'web' || value === 'app';
+const isDestination = (value: unknown): value is Destination => value === 'web';
 
-/** The claims in an ID token, without checking who signed it. */
+/** The claims in an ID token, without checking who signed it. None if it can't be read. */
 function claimsOf(idToken: string): Record<string, unknown> {
   const [, payload = ''] = idToken.split('.');
-  const claims: unknown = JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')));
-  return isRecord(claims) ? claims : {};
+  try {
+    const claims: unknown = JSON.parse(atob(payload.replaceAll('-', '+').replaceAll('_', '/')));
+    return isRecord(claims) ? claims : {};
+  } catch {
+    return {}; // Without the error, which quotes the token.
+  }
 }
 
 /**
@@ -65,7 +69,8 @@ export async function createGoogleSignIn(config: GoogleConfig): Promise<GoogleSi
       },
     },
     account: { storeStateStrategy: 'cookie', accountLinking: { enabled: false } },
-    onAPIError: { errorURL: `${config.apiOrigin}${ENDED_PATH}` },
+    // Its router would log an error that it doesn't know, with what it says. The routes catch it.
+    onAPIError: { errorURL: `${config.apiOrigin}${ENDED_PATH}`, throw: true },
     advanced: { cookiePrefix: 'recipes', defaultCookieAttributes: { path: '/auth' } },
     // The routes count by themselves, and this one would only do it in memory.
     rateLimit: { enabled: false },

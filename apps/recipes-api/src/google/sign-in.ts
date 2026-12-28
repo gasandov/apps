@@ -3,8 +3,11 @@
  * way needs another file that makes a `GoogleSignIn`, and the line that loads it here.
  */
 
-/** Where the person goes back to: the web version or the phone app. */
-export type Destination = 'web' | 'app';
+/**
+ * Where the person goes back to. Not the phone app yet: another app could take its `recipes://`
+ * addresses, and with them somebody's grant (S7.3 in docs/specs/recipes-v1.md).
+ */
+export type Destination = 'web';
 
 /** What must come back with the answer, unchanged and unseen. */
 export interface SignInRequest {

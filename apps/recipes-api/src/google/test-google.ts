@@ -7,6 +7,8 @@ export interface FakeCode {
   readonly pkce: string;
   /** Claims other than those of a good token. */
   readonly claims?: Readonly<Record<string, unknown>>;
+  /** Instead of the whole token. `null`: none at all. */
+  readonly idToken?: string | null;
 }
 
 /** What nobody may find anywhere afterwards. */
@@ -57,22 +59,28 @@ async function exchange(form: URLSearchParams): Promise<Response> {
   const idToken = [{ alg: 'RS256', kid: 'test' }, claims, 'signature']
     .map((part) => base64url(JSON.stringify(part)))
     .join('.');
+  const { idToken: instead = idToken } = asked;
   return Response.json({
     ...GOOGLE_TOKENS,
-    id_token: idToken,
+    ...(instead !== null && { id_token: instead }),
     expires_in: 3599,
     token_type: 'Bearer',
     scope: 'openid https://www.googleapis.com/auth/userinfo.email',
   });
 }
 
+/** What the log says if the server calls any other address. */
+export const OTHER_CALL = 'Called another address';
+
 /** Puts it in the place of `fetch` for Google's one address that the server calls. */
 export function fakeGoogle(target: { fetch: typeof fetch }): void {
   const before = target.fetch;
   target.fetch = async (input, init) => {
     const request = new Request(input, init);
-    return request.url === 'https://oauth2.googleapis.com/token'
-      ? exchange(new URLSearchParams(await request.text()))
-      : before(input, init);
+    if (request.url === 'https://oauth2.googleapis.com/token') {
+      return exchange(new URLSearchParams(await request.text()));
+    }
+    console.error(OTHER_CALL);
+    return before(input, init);
   };
 }
