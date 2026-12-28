@@ -3,6 +3,16 @@
   "name": "recipes-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-20",
+  // Keeps what the code writes with `console`, but no request: their addresses have secrets, such as
+  // Google's answer and the sync tickets, and their headers say who it is (docs/hosting.md).
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false },
+  },
+  // As before turning that on, which would change it.
+  "upload_source_maps": false,
   // Guest guard (task 3): one Durable Object per device holds its daily AI counters.
   "durable_objects": {
     "bindings": [
