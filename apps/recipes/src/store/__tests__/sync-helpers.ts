@@ -12,6 +12,7 @@ import { addDish, removeDish, updateDish } from '../menus';
 import { addRecipeMessage } from '../recipe-chat';
 import { addRecipe, type Deps, deleteRecipe, toggleFavorite, updateRecipe } from '../recipes';
 import { createRelay, type Relay } from '../relay';
+import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { MOCK_ID_PREFIX } from '../synced-data';
 import { pastaInput } from './helpers';
 
@@ -50,6 +51,23 @@ export function newServer(): Relay {
 
 export function finishDeletions(store: StampedStore) {
   applyStamped(store, checkDeletions(store).changes);
+}
+
+/** What the sync client will do: copy, exchange with the server, copy back, with deletions finished. */
+export function sync(server: Relay, ...devices: Device[]) {
+  for (const { store, relay } of devices) {
+    copyToRelay(store, relay);
+    relay.merge(server);
+    finishDeletions(relay);
+    relay.merge(server);
+    copyFromRelay(relay, store);
+    finishDeletions(store);
+  }
+}
+
+/** Syncs until every device has seen what the others did. */
+export function syncAll(server: Relay, ...devices: Device[]) {
+  sync(server, ...devices, ...devices);
 }
 
 /** The whole first download, for a store that needs no saving. */

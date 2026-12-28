@@ -67,6 +67,11 @@ export async function keepPhoto(uri: string): Promise<string> {
     return uri;
   }
   const { photo, thumbnail } = await shrink(uri);
+  return moveToFolder(photo, thumbnail);
+}
+
+/** Moves a photo and its thumbnail from the cache to the photo folder. Returns the photo's URI. */
+async function moveToFolder(photo: File, thumbnail: File): Promise<string> {
   const folder = photoFolder();
   folder.create({ intermediates: true, idempotent: true });
   const name = `${newId()}.jpg`;
@@ -82,16 +87,56 @@ export async function keepPhoto(uri: string): Promise<string> {
   return kept;
 }
 
+/** The bytes of a kept photo, to put it in a backup. Undefined if it isn't on this device. */
+export async function readPhoto(uri: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const file = keptPhotoFile(uri);
+  return file?.exists === true ? file.bytes() : undefined;
+}
+
+/**
+ * Keeps a photo of a backup as it is, since it was already shrunk, and makes its
+ * thumbnail. Returns its new URI, or undefined if it can't be shown. Rejects if
+ * it can't be saved.
+ */
+export async function restorePhoto(bytes: Uint8Array<ArrayBuffer>): Promise<string | undefined> {
+  const photo = new File(Paths.cache, `${newId()}.jpg`);
+  const cachedUri = photo.uri; // Moving the file changes its own.
+  try {
+    photo.create();
+    await photo.write(bytes);
+    const original = await ImageManipulator.manipulate(photo.uri)
+      .renderAsync()
+      .catch(() => undefined);
+    if (original === undefined) {
+      return undefined;
+    }
+    try {
+      return await moveToFolder(photo, await saveShrunk(original, THUMBNAIL_MAX_SIDE));
+    } finally {
+      original.release();
+    }
+  } finally {
+    deleteIfExists(new File(cachedUri));
+  }
+}
+
 /** Deletes a kept photo and its thumbnail, once no recipe uses them. A failure only leaves stray files. */
 export function removePhoto(uri: string): void {
   for (const file of [keptPhotoFile(uri), keptThumbnailFile(uri)]) {
-    try {
-      if (file?.exists === true) {
-        file.delete();
-      }
-    } catch {
-      // Nothing to undo: the recipe no longer points at the file.
+    if (file !== undefined) {
+      deleteIfExists(file);
     }
+  }
+}
+
+/** Nothing depends on the file any more, so a failure doesn't matter. */
+function deleteIfExists(file: File): void {
+  try {
+    if (file.exists) {
+      file.delete();
+    }
+  } catch {
+    // It stays as a stray file.
   }
 }
 

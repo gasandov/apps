@@ -30,6 +30,19 @@ export function instantOf(now: number): string {
 }
 
 /**
+ * The first time of an instant, the same on every device. For what was written at
+ * a known moment, such as a recipe of a backup.
+ *
+ * `content` says what was written, and takes the place of the store's id. Two devices
+ * must never give the same time to different values: nothing would settle it, and the
+ * one whose value the server doesn't take would ask it again and again.
+ */
+export function timeOf(ms: number, content = ''): string {
+  const [, , encode] = getHlcFunctions(content);
+  return encode(Math.floor(ms), 0);
+}
+
+/**
  * The next possible time after this one, or `now` if that is later. Without `now`
  * it doesn't come from a clock, so a wrong one can't matter.
  */

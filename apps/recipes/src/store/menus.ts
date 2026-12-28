@@ -34,7 +34,8 @@ export function mealOutRowId(weekStart: string, day: number, meal: Meal): string
   return `${menuIdForWeek(weekStart)}-${mealOutKey(day, meal)}`;
 }
 
-function validatePlacement({ day, servings, course, days }: DishPlacement): void {
+/** Throws if a dish can't be placed there. */
+export function validatePlacement({ day, servings, course, days }: DishPlacement): void {
   if (!Number.isInteger(day) || day < 0 || day >= DAYS_IN_WEEK) {
     throw new Error('Dish day must be a whole number from 0 (Monday) to 6 (Sunday)');
   }
