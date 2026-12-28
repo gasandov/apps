@@ -73,7 +73,6 @@ export async function applyRestore({
   }
 
   let plan = planRestore(store, data);
-  const replaced = new Set<string>();
   try {
     for (const planned of plan.recipes.filter(({ takesPhoto }) => takesPhoto)) {
       await keepPhoto(planned);
@@ -87,9 +86,6 @@ export async function applyRestore({
           return uri === undefined ? [] : [[id, uri] as const];
         }),
       );
-      for (const id of uris.keys()) {
-        replaced.add(store.getCell('recipes', id, 'photoUri') ?? '');
-      }
       await mergeChanges(store, changesToRestore(store, plan, data, uris, now()));
     });
   } catch (error) {
@@ -97,9 +93,8 @@ export async function applyRestore({
     return { status: 'failed', error };
   }
 
-  replaced.delete('');
-  for (const uri of [...replaced, ...newPhotos]) {
-    // Does nothing to those in use, which should be all the new ones.
+  for (const uri of newPhotos) {
+    // Only one that turned out not to be needed. No photo that was here is ever deleted.
     removePhotoOnceSaved(uri, store, storage.whenSaved, removePhoto);
   }
   return { status: (await storage.save()) ? 'done' : 'notSaved', plan, problems };

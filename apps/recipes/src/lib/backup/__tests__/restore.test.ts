@@ -9,8 +9,10 @@ import {
   updateRecipe,
 } from '@/store/recipes';
 import { addSampleRecipes } from '@/store/sample-recipes';
-import { orphansIn, pastaInput, SAMPLE_IDS } from '@/store/__tests__/helpers';
+import { MOCK_ID_PREFIX } from '@/store/synced-data';
+import { orphansIn, pastaInput, randomFrom, SAMPLE_IDS } from '@/store/__tests__/helpers';
 import {
+  createRandomPerson,
   deps,
   type Device,
   expectEqualContent,
@@ -25,10 +27,12 @@ import {
   WEEK,
 } from '@/store/__tests__/sync-helpers';
 import type { AppStore } from '@/store/create-store';
+import { createDeletionKeeper } from '@/store/keep-deletions';
 
 import { applyRestore } from '../apply-restore';
+import type { BackupRecipe } from '../backup-json';
 import type { OpenBackup } from '../read-backup';
-import { idToRestore, planRestore } from '../restore-plan';
+import { idInRecipe, planRestore } from '../restore-plan';
 import { backupOf, fakePhoto, openBackup, openDevice } from './backup-helpers';
 
 jest.mock('@/lib/uuid', () => ({}));
@@ -51,7 +55,7 @@ const actionsOf = (store: AppStore, { data }: OpenBackup) =>
 async function restoreOn({ store }: Device, backup: OpenBackup) {
   const { restorePhoto, removePhoto } = await openDevice();
   const storage = {
-    merge: async <Merged>(merge: () => Promise<Merged>) => merge(),
+    merge: createDeletionKeeper(store).merge,
     save: async () => true,
     whenSaved: (action: () => void) => action(),
   };
@@ -153,7 +157,8 @@ describe('a recipe that is in both places', () => {
       ...edited,
       updatedAt: device.store.getCell('recipes', id, 'updatedAt'),
     });
-    expect([...old.photos.values()]).toEqual([fakePhoto(1)]);
+    // Nothing says which photo is newer, and this may be its only copy.
+    expect([...old.photos.values()]).toEqual([fakePhoto(5)]);
     expect(actionsOf(old.store, backup)).toEqual(['same']);
   });
 
@@ -496,11 +501,311 @@ it('never takes the lines of another recipe that have the same ids', async () =>
   }
 });
 
-it('finds the next id that was never deleted', () => {
-  const taken = new Set(['a-1', 'restored-1-a-1']);
-  expect(idToRestore('b-1', (id) => taken.has(id))).toBe('b-1');
-  expect(idToRestore('a-1', (id) => taken.has(id))).toBe('restored-2-a-1');
-  expect(idToRestore('restored-1-a-1', (id) => taken.has(id))).toBe('restored-2-a-1');
+it('gives what goes to another recipe an id of its own, the same on every device', () => {
+  const ids = (id: string, from: string, to: string) => idInRecipe(id, { from, to }, () => false);
+  expect(ids('x-1', 'a-1', 'a-1')).toBe('x-1');
+  expect(ids('x-1', 'a-1', 'restored-1-a-1')).toBe('restored-1-x-1');
+  expect(ids('restored-1-x-1', 'restored-1-a-1', 'restored-2-a-1')).toBe('restored-2-x-1');
+  expect(ids('restored-1-x-1', 'restored-1-a-1', 'a-1')).toBe('x-1');
+  // Added to the recipe that came back, so the first one never had it.
+  expect(ids('x-1', 'restored-1-a-1', 'a-1')).toBe('restored-0-x-1');
+});
+
+it('does not let a date from the future win over real edits when joining', async () => {
+  const [a, b, server] = [newDevice(), newDevice(), newServer()];
+  const ahead = { newId: deps.newId, now: () => Date.UTC(2090, 0) };
+  const id = addRecipe(a.store, pastaInput({ title: 'Vieja' }), ahead);
+  const backup = await openBackup(await backupOf(a.store));
+  await restoreOn(b, backup);
+  updateRecipe(b.store, id, pastaInput({ title: 'Editada de verdad' }), deps);
+  syncAll(server, b);
+  const phone = newDevice();
+  await restoreOn(phone, backup);
+  syncAll(server, phone, b);
+  expect(titles(phone.store)).toEqual(['Editada de verdad']);
+  expect(titles(b.store)).toEqual(['Editada de verdad']);
+});
+
+it('takes the whole recipe of the file, also over times from a wrong clock', async () => {
+  const device = await openDevice();
+  const id = addRecipe(device.store, pastaInput(), deps);
+  const backup = await takeBackup(device);
+  const [saved] = backup.data.recipes;
+  // The clock was ahead only for the times of the store, so the date looks older.
+  setTime(Date.UTC(2090, 0));
+  updateRecipe(device.store, id, pastaInput({ title: 'Otra', steps: ['Otro.'] }), deps);
+  device.store.setCell('recipes', id, 'updatedAt', 1);
+  setTime(Date.UTC(2026, 0));
+  await restore(device, backup);
+  expect(getRecipe(device.store, id)).toMatchObject({
+    ...pastaInput(),
+    updatedAt: saved?.updatedAt,
+  });
+});
+
+describe('lines and steps that the space never saw', () => {
+  const line = (ingredientName: string) => ({
+    quantity: 1,
+    unit: null,
+    ingredientName,
+    note: '',
+    scalable: true,
+  });
+  const full = pastaInput({
+    title: 'Completa',
+    ingredients: ['x', 'y', 'ajo', 'sal'].map(line),
+    steps: ['1', '2', '3', '4', '5'],
+  });
+
+  /** The space deleted a recipe that B had made longer without connection, in its backup. */
+  async function longerInTheFile() {
+    const [a, b, server] = [newDevice(), newDevice(), newServer()];
+    const id = addRecipe(a.store, pastaInput({ ingredients: ['x', 'y'].map(line) }), deps);
+    syncAll(server, a, b);
+    updateRecipe(b.store, id, full, deps);
+    const dish = { weekStart: WEEK, recipeId: id, ...PLACEMENT };
+    addDish(b.store, dish, deps);
+    toggleFavorite(b.store, id, deps);
+    const backup = await openBackup(await backupOf(b.store));
+    deleteRecipe(a.store, id);
+    sync(server, a);
+    return { a, b, server, id, backup };
+  }
+
+  function expectWhole(...devices: Device[]) {
+    for (const { store } of devices) {
+      const [newId = '', ...others] = store.getRowIds('recipes');
+      expect(others).toEqual([]);
+      expect(getRecipe(store, newId)).toMatchObject(full);
+      expect(isFavorite(store, newId)).toBe(true);
+      expect(Object.values(store.getTable('menuItems'))).toMatchObject([
+        { ...PLACEMENT, recipeId: newId },
+      ]);
+      expect(orphansIn(store)).toEqual([]);
+    }
+  }
+
+  it('are still there after the device that has them syncs', async () => {
+    const { a, b, server, backup } = await longerInTheFile();
+    await restoreOn(a, backup);
+    syncAll(server, a);
+    syncAll(server, b, a);
+    expectWhole(a, b);
+  });
+
+  it('are still there after a device outside the space restores the same file and joins', async () => {
+    const { a, b, server, backup } = await longerInTheFile();
+    await restoreOn(a, backup);
+    syncAll(server, a);
+    const phone = newDevice();
+    await restoreOn(phone, backup);
+    syncAll(server, phone, a);
+    syncAll(server, b, phone, a);
+    expectWhole(a, b, phone);
+  });
+
+  it('come back too if a device joins first and restores later', async () => {
+    const { a, b, server, backup } = await longerInTheFile();
+    const phone = newDevice();
+    await restoreOn(phone, backup);
+    syncAll(server, phone, a);
+    expect(titles(phone.store)).toEqual([]);
+    expect(orphansIn(phone.store)).toEqual([]);
+    await restoreOn(phone, backup);
+    syncAll(server, phone, a, b);
+    for (const { store } of [phone, a, b]) {
+      const [newId = ''] = store.getRowIds('recipes');
+      expect(getRecipe(store, newId)).toMatchObject(full);
+    }
+  });
+});
+
+describe('a recipe that lost lines when two edits met', () => {
+  async function broken() {
+    const [a, b, server] = [newDevice(), newDevice(), newServer()];
+    const id = addRecipe(a.store, pastaInput({ steps: ['1', '2', '3'] }), deps);
+    syncAll(server, a, b);
+    updateRecipe(b.store, id, pastaInput({ steps: ['uno'], ingredients: [] }), deps);
+    const whole = pastaInput({ title: 'Completa', steps: ['a', 'b', 'c'] });
+    updateRecipe(a.store, id, whole, deps);
+    const backup = await openBackup(await backupOf(a.store));
+    syncAll(server, a, b);
+    expect(getRecipe(a.store, id)?.steps).toEqual(['a']);
+    return { a, b, server, id, whole, backup };
+  }
+
+  it('gets them back, here and on the other device, only once', async () => {
+    const { a, b, server, id, whole, backup } = await broken();
+    expect(actionsOf(a.store, backup)).toEqual(['repaired']);
+    await restoreOn(a, backup);
+    expect(actionsOf(a.store, backup)).toEqual(['same']);
+    await restoreOn(a, backup);
+    syncAll(server, a, b);
+    for (const { store } of [a, b]) {
+      expect(getRecipe(store, id)).toMatchObject(whole);
+    }
+  });
+
+  it('keeps what it has that the file does not', async () => {
+    const { a, id, backup } = await broken();
+    const row = { recipeId: id, position: 9 };
+    a.store.setRow('recipeSteps', 'mine-1', { ...row, text: 'Mío' });
+    const [first = ''] = a.store.getRowIds('recipeSteps');
+    a.store.setCell('recipeSteps', first, 'text', 'Cambiado');
+    await restoreOn(a, backup);
+    expect(getRecipe(a.store, id)?.steps).toEqual(['Cambiado', 'b', 'c', 'Mío']);
+  });
+});
+
+describe('a backup from before a deletion and one from after it came back', () => {
+  async function twoBackups() {
+    const device = await fullDevice();
+    const first = await takeBackup(device);
+    deleteRecipe(device.store, device.id);
+    await restore(device, first);
+    const [newId = ''] = device.store.getRowIds('recipes');
+    const last = pastaInput({ title: 'La última', steps: ['Uno.', 'Dos.', 'Tres.'] });
+    updateRecipe(device.store, newId, last, deps);
+    return { first, second: await takeBackup(device), last };
+  }
+
+  it.each([
+    ['in order', [0, 1]],
+    ['the other way round', [1, 0]],
+    ['more than once', [0, 1, 0, 1]],
+  ])('give the recipe once, as it was last: %s', async (_name, order) => {
+    const { first, second, last } = await twoBackups();
+    const phone = await openDevice();
+    for (const index of order) {
+      await restore(phone, index === 0 ? first : second);
+    }
+    const [id = '', ...others] = phone.store.getRowIds('recipes');
+    expect(others).toEqual([]);
+    expect(getRecipe(phone.store, id)).toMatchObject(last);
+  });
+
+  it('give both if the file has both, each with its own edits', async () => {
+    const { first, second } = await twoBackups();
+    const recipes = [...first.data.recipes, ...second.data.recipes];
+    const both = { ...second, data: { ...second.data, recipes } };
+    const old = await openDevice();
+    await restore(old, second); // Here only the one that came back.
+    const { store } = old;
+    await restore(old, both);
+    await restore(old, both);
+    expect(titles(store).sort()).toEqual(['La última', 'Pasta con jitomate']);
+  });
+});
+
+it('does not bring back half a dish that was taken off the menu', async () => {
+  const [a, b, server] = [newDevice(), newDevice(), newServer()];
+  const id = addRecipe(a.store, pastaInput(), deps);
+  addDish(a.store, { weekStart: WEEK, recipeId: id, ...PLACEMENT }, deps);
+  syncAll(server, a, b);
+  a.store.getRowIds('menuItems').forEach((dishId) => removeDish(a.store, dishId));
+  // Made later by a device that doesn't know it yet.
+  const backup = await openBackup(await backupOf(b.store));
+  await restoreOn(a, backup);
+  expect(a.store.getRowIds('menuItems')).toEqual([]);
+});
+
+it('does not plan again the dish of a recipe that was deleted here and comes back', async () => {
+  const device = await openDevice();
+  const id = addRecipe(device.store, pastaInput(), deps);
+  addDish(device.store, { weekStart: WEEK, recipeId: id, ...PLACEMENT }, deps);
+  const backup = await takeBackup(device);
+  deleteRecipe(device.store, id);
+  await restore(device, backup);
+  expect(titles(device.store)).toEqual(['Pasta con jitomate']);
+  expect(device.store.getRowIds('menuItems')).toEqual([]);
+});
+
+it('never deletes nor replaces a photo of this device', async () => {
+  const old = await fullDevice();
+  await old.storage.save();
+  const device = await openDevice(old.disk);
+  device.photos.set('photo:new', fakePhoto(9));
+  updateRecipe(device.store, old.id, pastaInput({ photoUri: 'photo:new' }), deps);
+  updateRecipe(old.store, old.id, pastaInput({ title: 'Otra', photoUri: 'photo:a' }), deps);
+  await restore(device, await takeBackup(old));
+  expect(getRecipe(device.store, old.id)).toMatchObject({ title: 'Otra', photoUri: 'photo:new' });
+  expect([...device.photos.values()]).toEqual([fakePhoto(9)]);
+});
+
+/**
+ * Three devices of people who do anything, and make and restore backups. A recipe that
+ * came back must keep all that it had until somebody edits or deletes it.
+ */
+it('keeps every line of what came back, whatever others do', async () => {
+  let cameBack = 0;
+  for (let seed = 1; seed <= 50; seed++) {
+    resetClock();
+    const random = randomFrom(seed);
+    const person = createRandomPerson(random);
+    const server = newServer();
+    const devices = [newDevice(), newDevice(), newDevice()];
+    const backups: OpenBackup[] = [];
+    const restored = new Map<string, BackupRecipe>();
+    for (let step = 0; step < 60; step++) {
+      const device = devices[random(3)] ?? newDevice();
+      const action = random(12);
+      const backup = action === 11 ? backups.at(-1) : backups[random(backups.length)];
+      if (action < 7) {
+        person.act(device);
+      } else if (action === 7) {
+        sync(server, device);
+      } else if (action === 8) {
+        // With something new, which the others don't know until this device syncs.
+        const ids = device.store
+          .getRowIds('recipes')
+          .filter((id) => !id.startsWith(MOCK_ID_PREFIX));
+        const input = pastaInput({ title: `s${step}`, steps: ['1', '2', '3', '4', '5'] });
+        updateRecipe(device.store, ids[random(ids.length)] ?? '', input, deps);
+        backups.push(await openBackup(await backupOf(device.store)));
+      } else if (action === 9) {
+        await reopen(device);
+      } else if (backup !== undefined) {
+        if (action === 11) {
+          // What backups are for: something is deleted, everywhere, and then missed.
+          const [last] = [...backup.data.recipes]
+            .filter((recipe) => device.store.hasRow('recipes', recipe.id))
+            .sort((a, b) => b.updatedAt - a.updatedAt);
+          const id = last?.id ?? '';
+          deleteRecipe(device.store, id);
+          person.deletedRecipes.add(id);
+          sync(server, device);
+        }
+        const { recipes } = planRestore(device.store, backup.data);
+        const before = device.store.getRowIds('recipes');
+        await restoreOn(device, backup);
+        expect(device.store.getRowIds('recipes')).toEqual(expect.arrayContaining(before));
+        recipes
+          .filter((planned) => planned.action === 'comesBack')
+          .forEach(({ id, recipe }) => restored.set(id, recipe));
+      }
+    }
+    syncAll(server, ...devices);
+    syncAll(server, ...devices);
+    expectEqualContent(...devices.map(({ relay }) => relay));
+    for (const { store } of devices) {
+      expect(orphansIn(store)).toEqual([]);
+      expect(titles(store)).not.toContain('');
+      for (const [id, { updatedAt, steps, ingredients }] of restored) {
+        const recipe = getRecipe(store, id);
+        if (recipe === undefined) {
+          expect(person.deletedRecipes).toContain(id);
+        } else if (recipe.updatedAt === updatedAt) {
+          cameBack++;
+          expect([seed, recipe.steps]).toEqual([
+            seed,
+            expect.arrayContaining(steps.map(({ text }) => text)),
+          ]);
+          expect(recipe.ingredients.length).toBeGreaterThanOrEqual(ingredients.length);
+        }
+      }
+    }
+  }
+  expect(cameBack).toBeGreaterThan(30); // Or it proves nothing.
 });
 
 it('restores what has a date from the future so that it syncs now', async () => {
