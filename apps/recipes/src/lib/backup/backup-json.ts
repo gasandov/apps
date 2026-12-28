@@ -32,6 +32,8 @@ export type BackupRecipe = Omit<Recipe, 'photoUri' | 'ingredients' | 'steps'> &
     photoUrl?: string;
     /** When it was marked as a favorite, if it is one. */
     favoriteAt?: number;
+    /** When it was deleted, if it is in «Eliminadas recientemente». */
+    deletedAt?: number;
     /** The lines and steps keep their ids, so that two devices don't end up with each one twice. */
     ingredients: readonly (IngredientLine & Readonly<{ id: string }>)[];
     steps: readonly Readonly<{ id: string; text: string }>[];
@@ -69,11 +71,10 @@ export type BackupProblem = Readonly<{
   /**
    * - `recipe`: it is damaged.
    * - `duplicate`: the file has it twice, and the most recent one counts.
-   * - `recentlyDeleted`: it was in «Eliminadas recientemente» (task D7), so it isn't one of the recipes.
    * - `photo`: missing or damaged. The recipe itself is fine.
    * - `week`: something in the menu of the week that starts on `name`.
    */
-  kind: 'recipe' | 'duplicate' | 'recentlyDeleted' | 'photo' | 'week';
+  kind: 'recipe' | 'duplicate' | 'photo' | 'week';
   /** The recipe's title, or '' if not even that can be read. */
   name: string;
 }>;
@@ -109,6 +110,7 @@ export function backupToJson({ createdAt, recipes, weeks }: BackupData): string 
       createdAt: dateText(recipe.createdAt),
       updatedAt: dateText(recipe.updatedAt),
       favoriteAt: recipe.favoriteAt === undefined ? undefined : dateText(recipe.favoriteAt),
+      deletedAt: recipe.deletedAt === undefined ? undefined : dateText(recipe.deletedAt),
     })),
     weeks,
   };
@@ -175,7 +177,7 @@ function parseIngredient(fields: Fields) {
 
 /** Throws if anything in it is wrong. */
 function parseRecipe(fields: Fields): BackupRecipe {
-  const { photo, photoUrl, favoriteAt } = fields;
+  const { photo, photoUrl, favoriteAt, deletedAt } = fields;
   const text = (id: string) => check(fields[id] ?? '', isText);
   const updatedAt = parseDateOrOldest(fields.updatedAt);
   const recipe: BackupRecipe = {
@@ -200,6 +202,9 @@ function parseRecipe(fields: Fields): BackupRecipe {
     ...(typeof photo === 'string' && { photo }),
     ...(typeof photoUrl === 'string' && isWebUrl(photoUrl) && { photoUrl }),
     ...(favoriteAt !== undefined && { favoriteAt: parseDateOrOldest(favoriteAt) }),
+    // Whatever it says, the recipe was deleted: it must never show as a normal one. 0 is no date.
+    ...(deletedAt !== undefined &&
+      deletedAt !== null && { deletedAt: Math.max(1, parseDateOrOldest(deletedAt)) }),
   };
   validateRecipe({ ...recipe, ingredients: [...recipe.ingredients], steps: [] });
   return recipe;
@@ -252,7 +257,13 @@ function attempt<Result>(parse: () => Result): Result | undefined {
 
 /** Whether a recipe of this device could be read back from a backup. */
 export function canRestoreRecipe(recipe: BackupRecipe): boolean {
-  const { createdAt, updatedAt, favoriteAt: _favoriteAt, ...fields } = recipe;
+  const {
+    createdAt,
+    updatedAt,
+    favoriteAt: _favoriteAt,
+    deletedAt: _deletedAt,
+    ...fields
+  } = recipe;
   const dates = { createdAt: dateText(createdAt), updatedAt: dateText(updatedAt) };
   return attempt(() => parseRecipe({ ...fields, ...dates })) !== undefined;
 }
@@ -262,10 +273,6 @@ function parseRecipes(values: readonly unknown[], report: (problem: BackupProble
   for (const value of values) {
     const fields = isRecord(value) ? value : {};
     const name = typeof fields.title === 'string' ? fields.title : '';
-    if (fields.deletedAt !== undefined && fields.deletedAt !== null) {
-      report({ kind: 'recentlyDeleted', name });
-      continue;
-    }
     const recipe = attempt(() => parseRecipe(fields));
     if (recipe === undefined) {
       report({ kind: 'recipe', name });
@@ -275,7 +282,11 @@ function parseRecipes(values: readonly unknown[], report: (problem: BackupProble
     if (other !== undefined) {
       report({ kind: 'duplicate', name });
     }
-    if (other === undefined || recipe.updatedAt > other.updatedAt) {
+    const isBetter =
+      recipe.updatedAt === other?.updatedAt
+        ? other.deletedAt !== undefined && recipe.deletedAt === undefined
+        : recipe.updatedAt > (other?.updatedAt ?? -1);
+    if (isBetter) {
       recipes.set(recipe.id, recipe);
     }
   }

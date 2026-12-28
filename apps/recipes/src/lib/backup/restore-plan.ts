@@ -1,5 +1,6 @@
 import type { AppSchemas, AppStore } from '@/store/create-store';
 import { menuIdForWeek } from '@/store/menus';
+import { isRecentlyDeleted } from '@/store/recently-deleted';
 import { SAMPLE_ID_PREFIX } from '@/store/sample-recipes';
 
 import type { BackupData, BackupRecipe, BackupWeek } from './backup-json';
@@ -11,7 +12,7 @@ import type { BackupData, BackupRecipe, BackupWeek } from './backup-json';
  * - `repaired`: as `same`, but it has fewer lines or steps here, as when two devices
  *   edited it at the same time. Those that it doesn't have are added, each in its place.
  * - `newerHere`: it is here with a later edit, so it stays as it is.
- * - `comesBack`: it was deleted here, or on a device that syncs with this one.
+ * - `comesBack`: it was deleted for good here, or on a device that syncs with this one.
  * - `deletedSample`: a sample recipe that nobody edited and was deleted here. It stays deleted.
  */
 export type RestoreAction =
@@ -28,6 +29,13 @@ export type PlannedRecipe = Readonly<{
    * of two photos is newer, and the one here may be the only copy.
    */
   takesPhoto: boolean;
+  /** It is recently deleted here and not in the file, so it is recovered, whatever the action. */
+  isRecovered: boolean;
+  /**
+   * It is recently deleted in the file, and here if it is here, and that is how it ends. One
+   * that isn't deleted here is never deleted because of the file.
+   */
+  endsDeleted: boolean;
 }>;
 
 /** What restoring a backup would do. Nothing in it deletes anything. */
@@ -243,12 +251,21 @@ function planRecipe(
   const isHere = store.hasRow('recipes', id);
   const hasPhoto = recipe.photo !== undefined || recipe.photoUrl !== undefined;
   const hasPhotoHere = isHere && store.getCell('recipes', id, 'photoUri') !== '';
-  const planned = { recipe, id, takesPhoto: hasPhoto && !hasPhotoHere };
+  const isDeletedHere = isRecentlyDeleted(store, id);
+  const isDeletedInFile = recipe.deletedAt !== undefined;
+  const planned = {
+    recipe,
+    id,
+    takesPhoto: hasPhoto && !hasPhotoHere,
+    isRecovered: isDeletedHere && !isDeletedInFile,
+    endsDeleted: isDeletedInFile && (!isHere || isDeletedHere),
+  };
+  const wasDeletedForGood = !isHere && id !== recipe.id;
+  if ((wasDeletedForGood || planned.isRecovered) && isUntouchedSample(recipe)) {
+    return { ...planned, action: 'deletedSample', takesPhoto: false, isRecovered: false };
+  }
   if (!isHere) {
-    const wasDeleted = id !== recipe.id;
-    return wasDeleted && isUntouchedSample(recipe)
-      ? { ...planned, action: 'deletedSample', takesPhoto: false }
-      : { ...planned, action: wasDeleted ? 'comesBack' : 'new' };
+    return { ...planned, action: wasDeletedForGood ? 'comesBack' : 'new' };
   }
   const updatedHere = store.getCell('recipes', id, 'updatedAt') ?? 0;
   if (recipe.updatedAt !== updatedHere) {
@@ -274,7 +291,10 @@ export function planRestore(store: AppStore, { recipes, weeks }: BackupData): Re
   };
   const usedWeeks = new Set(
     [
-      ...Object.values(store.getTable('menuItems')),
+      // One of a deleted recipe doesn't show, so the week looks empty.
+      ...Object.values(store.getTable('menuItems')).filter(
+        ({ recipeId }) => !isRecentlyDeleted(store, recipeId),
+      ),
       ...Object.values(store.getTable('mealsOut')),
       ...Object.values(store.getTable('groceryItems')),
     ].map(({ menuId }) => menuId),

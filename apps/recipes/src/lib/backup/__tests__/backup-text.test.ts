@@ -17,13 +17,14 @@ const NONE = {
   newerHere: 0,
   comesBack: 0,
   deletedSample: 0,
+  recentlyDeleted: 0,
   photos: 0,
   weeks: 0,
   favorites: 0,
 };
 const MADE = {
   step: 'made',
-  written: { recipes: 3, photos: 0, problems: [] },
+  written: { recipes: 3, recentlyDeleted: 0, photos: 0, problems: [] },
   fileName: '',
   sharing: 'shared',
   wasShared: true,
@@ -57,8 +58,16 @@ it('names a few of the recipes with a problem', () => {
 });
 
 it('does not count as saved a recipe that can not be restored', () => {
-  const written = { recipes: 3, photos: 1, problems: [{ kind: 'recipe', name: 'Mole' } as const] };
+  const written = {
+    recipes: 2,
+    recentlyDeleted: 0,
+    photos: 1,
+    problems: [{ kind: 'recipe', name: 'Mole' } as const],
+  };
   expect(contentsText({ ...MADE, written })).toBe('Tiene 2 recetas y 1 foto.');
+  expect(contentsText({ ...MADE, written: { ...written, recentlyDeleted: 1 } })).toBe(
+    'Tiene 2 recetas y 1 foto. También guarda 1 receta de «Eliminadas recientemente».',
+  );
 });
 
 it('says which photos are not in a copy', () => {

@@ -109,6 +109,7 @@ function editedCells({
   photo: _photo,
   photoUrl: _photoUrl,
   favoriteAt: _favoriteAt,
+  deletedAt: _deletedAt,
   ingredients: _ingredients,
   steps: _steps,
   ...cells
@@ -185,21 +186,18 @@ export function changesToRestore(
       : timeOf(Math.min(Math.max(1, ms), now), JSON.stringify(content));
 
   function restoreRecipe(planned: PlannedRecipe) {
-    const { recipe, id, action } = planned;
+    const { recipe, id, action, isRecovered, endsDeleted } = planned;
     const time = timeAt(recipe.updatedAt, recipe);
     const photoUri = photoUris.get(id);
     const photo = photoUri === undefined ? {} : { photoUri };
     if (action === 'new' || action === 'comesBack') {
-      const { createdAt: created } = recipe;
-      const cells = { ...editedCells(recipe), ...photo };
+      const { createdAt: created, deletedAt } = recipe;
+      const cells = { ...editedCells(recipe), ...photo, ...(endsDeleted && { deletedAt }) };
       writer.addRow('recipes', id, { createdAt: created }, cells, time);
     } else {
-      writer.updateRow(
-        'recipes',
-        id,
-        action === 'update' ? { ...editedCells(recipe), ...photo } : photo,
-        time,
-      );
+      const edited = action === 'update' ? editedCells(recipe) : {};
+      const recovered = isRecovered ? { deletedAt: null } : {};
+      writer.updateRow('recipes', id, { ...edited, ...photo, ...recovered }, time);
     }
     if (action !== 'same' && action !== 'newerHere') {
       writeLines(planned, recipe.ingredients, time);

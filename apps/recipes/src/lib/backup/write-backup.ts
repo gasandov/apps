@@ -16,7 +16,10 @@ import { BACKUP_LIMITS, type BackupLimits } from './limits';
 import { createZipWriter, type WriteBytes } from './zip-writer';
 
 export type WrittenBackup = Readonly<{
+  /** Those that can be restored, without the next ones. */
   recipes: number;
+  /** Those of «Eliminadas recientemente» that can be restored. */
+  recentlyDeleted: number;
   photos: number;
   /** What isn't in the backup, or could not be restored from it. */
   problems: readonly BackupProblem[];
@@ -60,9 +63,13 @@ export async function writeBackup({
   ) {
     throw new Error('There are more recipes than a backup can hold');
   }
-  const problems: BackupProblem[] = data.recipes
-    .filter((recipe) => !canRestoreRecipe(recipe))
-    .map(({ title }) => ({ kind: 'recipe', name: title }));
+  const damaged = new Set(data.recipes.filter((recipe) => !canRestoreRecipe(recipe)));
+  const problems: BackupProblem[] = [...damaged].map(({ title }) => ({
+    kind: 'recipe',
+    name: title,
+  }));
+  const restorable = data.recipes.filter((recipe) => !damaged.has(recipe));
+  const recentlyDeleted = restorable.filter(({ deletedAt }) => deletedAt !== undefined).length;
 
   const zip = createZipWriter(write, new Date(time));
   await zip.add(RECIPES_PATH, new Uint8Array(json), true);
@@ -81,5 +88,10 @@ export async function writeBackup({
     packed++;
   }
   await zip.finish();
-  return { recipes: data.recipes.length, photos: packed, problems };
+  return {
+    recipes: restorable.length - recentlyDeleted,
+    recentlyDeleted,
+    photos: packed,
+    problems,
+  };
 }
