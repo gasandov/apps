@@ -40,6 +40,11 @@ export type SyncClient = Readonly<{
   /** Removes this device from the space. `revoked` if it was no longer there. */
   disconnect: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
   /**
+   * Deletes all that the cloud has of the space, for all its devices. Asking again does no harm, but
+   * once it is done the answer is `revoked`, as for a device that was removed.
+   */
+  deleteSpace: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
+  /**
    * See `SyncAccess`. `code` is the one that this device keeps, to learn whether it is still its
    * space's.
    */
@@ -147,6 +152,10 @@ export function createSyncClient({
     },
     async disconnect(token) {
       const reply = await send('device', { ...asDevice(token), method: 'DELETE' });
+      return 'error' in reply ? reply : { done: true };
+    },
+    async deleteSpace(token) {
+      const reply = await send('space', { ...asDevice(token), method: 'DELETE' });
       return 'error' in reply ? reply : { done: true };
     },
     async getTicket(token, signal, code) {

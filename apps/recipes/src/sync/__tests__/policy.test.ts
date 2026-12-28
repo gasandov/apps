@@ -40,6 +40,7 @@ it.each([
   [4005, 'unchecked'],
   [4006, 'partTooLarge'],
   [4007, 'invalid'],
+  [4008, 'spaceDeleted'],
   [1007, 'invalid'],
   [1000, 'noConnection'],
   [1006, 'noConnection'],
@@ -63,7 +64,7 @@ it.each([
   expect(eventOfError(error)).toBe(event);
 });
 
-it.each(['revoked', 'spaceFull', 'tooManyConnections', 'mockRecipes'] as const)(
+it.each(['revoked', 'spaceDeleted', 'spaceFull', 'tooManyConnections', 'mockRecipes'] as const)(
   'stops at once after "%s"',
   (event) => {
     expect(after([event])).toMatchObject([{ next: 'stop', reason: event, needsNewRelay: true }]);
@@ -272,6 +273,7 @@ describe('coming back to the app', () => {
     ['invalid', ['wasAway']],
     ['mockRecipes', ['wasAway']],
     ['revoked', []],
+    ['spaceDeleted', []],
     ['serverBusy', []],
     ['adjusting', []],
     ['dailyChanges', []],

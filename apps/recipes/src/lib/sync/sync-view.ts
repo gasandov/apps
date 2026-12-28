@@ -1,6 +1,6 @@
 import { es } from '@/i18n/es';
 import type { MembershipErrorKind } from '@/lib/sync/membership';
-import { titleOfTooLarge } from '@/lib/sync/sync-problem';
+import { isOut, titleOfTooLarge } from '@/lib/sync/sync-problem';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { StorageStatus } from '@/store/device-storage';
 import type { StopReason } from '@/sync/policy';
@@ -142,6 +142,25 @@ export function textOfReplaceError(
   return `${text} ${codeMayBeOld ? inDoubt : unchanged}`;
 }
 
+/** Why the data in the cloud may still be there. `notAsked`: there is no network, so nothing was asked. */
+export type DeletionError = MembershipErrorKind | 'notAsked';
+
+export function textOfDeletionError(error: DeletionError, isWeb: boolean): string {
+  const { notAsked, unknown, notFinished, revoked } = es.sync.deleteDialog.errors;
+  switch (error) {
+    case 'notAsked':
+      return notAsked;
+    case 'offline':
+      return unknown;
+    case 'unavailable':
+      return notFinished;
+    case 'revoked':
+      return revoked;
+    default:
+      return textOfSyncError(error, isWeb);
+  }
+}
+
 /** Why this device can't start to sync, if it can't: what it joins would be lost on closing. */
 export function whyCannotStart(storageStatus: StorageStatus, isWeb: boolean): string | undefined {
   const { memoryOnly, refused } = es.sync.cannotStart;
@@ -192,7 +211,7 @@ export function viewOfSync(
     }
     case 'stopped':
       return view('warning', textOfStop(state.reason, isWeb, tooLarge), {
-        canRetry: state.reason !== 'revoked',
+        canRetry: !isOut(state),
       });
   }
 }

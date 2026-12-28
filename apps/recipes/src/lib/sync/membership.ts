@@ -126,6 +126,14 @@ export type MembershipStore = Readonly<{
   disconnect: () => Promise<
     Readonly<{ toldServer: boolean }> | Readonly<{ error: 'storage' | 'busy' }>
   >;
+  /**
+   * Deletes all that the cloud has of the space, for all its devices, and then leaves it. The recipes
+   * stay here. After `offline` or `unavailable` it may have been done, and asking again finds out:
+   * `revoked` means that this device has no place there any more, for that or another reason.
+   */
+  deleteCloudData: () => Promise<
+    Readonly<{ deleted: true }> | Readonly<{ error: MembershipErrorKind }>
+  >;
 }>;
 
 export type MembershipDeps = Readonly<{
@@ -499,6 +507,30 @@ export function createMembershipStore({
         }
         const answer = await client.disconnect(token);
         return { toldServer: !('error' in answer) || answer.error === 'revoked' };
+      }),
+    deleteCloudData: () =>
+      alone(async () => {
+        const { status } = refresh();
+        const before = membership;
+        if (before === undefined) {
+          return { error: status === 'unreadable' ? 'storage' : 'not_member' };
+        }
+        // Forgotten only once it is surely done: until then the token is the only way to ask again.
+        const answer = await client.deleteSpace(before.token);
+        if ('error' in answer) {
+          return answer;
+        }
+        refresh();
+        // Another tab may have left meanwhile, and be in another space.
+        if (membership?.id === before.id) {
+          try {
+            await storage.removeItem(MEMBERSHIP_KEY);
+            take(null);
+          } catch {
+            // It stays with a token that is good for nothing: the card says so, and offers to leave.
+          }
+        }
+        return { deleted: true };
       }),
   };
 }

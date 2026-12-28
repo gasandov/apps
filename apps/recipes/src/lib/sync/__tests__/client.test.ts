@@ -55,14 +55,16 @@ it('refuses what cannot be a code without a bot check or a request', async () =>
   expect(calls).toEqual([]);
 });
 
-it('replaces the code and disconnects with the token', async () => {
+it('replaces the code, disconnects and deletes the space with the token', async () => {
   const replacing = setUp(reply(200, { code: SHOWN }));
   expect(await replacing.client.replaceCode(TOKEN)).toEqual({ code: CODE });
   const leaving = setUp(() => new Response(null, { status: 204 }));
   expect(await leaving.client.disconnect(TOKEN)).toEqual({ done: true });
+  expect(await leaving.client.deleteSpace(TOKEN)).toEqual({ done: true });
   expect([...replacing.calls, ...leaving.calls]).toMatchObject([
     { url: 'https://api.test/sync/code', init: { method: 'POST' } },
     { url: 'https://api.test/sync/device', init: { method: 'DELETE' } },
+    { url: 'https://api.test/sync/space', init: { method: 'DELETE' } },
   ]);
   for (const { init } of [...replacing.calls, ...leaving.calls]) {
     expect(init?.headers).toEqual({ Authorization: `Bearer ${TOKEN}` });
@@ -86,6 +88,7 @@ it.each([
   expect(await client.joinSpace(CODE)).toEqual({ error: kind });
   expect(await client.replaceCode(TOKEN)).toEqual({ error: kind });
   expect(await client.disconnect(TOKEN)).toEqual({ error: kind });
+  expect(await client.deleteSpace(TOKEN)).toEqual({ error: kind });
 });
 
 it('says when there is no network, no bot check or no device ID', async () => {

@@ -53,10 +53,14 @@ const after = (...states: readonly AppSyncState[]) =>
   );
 
 describe('the problem that needs the person', () => {
-  it.each(['revoked', 'spaceFull', 'partTooLarge', 'tooManyConnections', 'invalid'] as const)(
-    'is a stop: %s',
-    (reason) => expect(after(stopped(reason))?.kind).toBe(reason),
-  );
+  it.each([
+    'revoked',
+    'spaceDeleted',
+    'spaceFull',
+    'partTooLarge',
+    'tooManyConnections',
+    'invalid',
+  ] as const)('is a stop: %s', (reason) => expect(after(stopped(reason))?.kind).toBe(reason));
 
   it('is a wrong clock, or a page to reload', () => {
     expect(after(waiting('wrongClock'))?.kind).toBe('wrongClock');

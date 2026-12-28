@@ -7,6 +7,7 @@ import { Icon, type IconName } from '@/components/icon';
 import { Announcer, useSpokenText } from '@/components/sync/announcer';
 import { useSyncNotices } from '@/components/sync/app-sync';
 import { CreateSpaceDialog } from '@/components/sync/create-space-dialog';
+import { DeleteDataDialog, type DeletionRequest } from '@/components/sync/delete-data-dialog';
 import { DisconnectDialog } from '@/components/sync/disconnect-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
 import { ReplaceCodeDialog } from '@/components/sync/replace-code-dialog';
@@ -19,10 +20,12 @@ import { VStack } from '@/components/ui/vstack';
 import { useMembership } from '@/hooks/use-membership';
 import { useSpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
+import { appBackup } from '@/lib/backup/app-backup';
 import { focusOn } from '@/lib/focus-on';
 import { appMembership } from '@/lib/sync/app-membership';
+import { isOut } from '@/lib/sync/sync-problem';
 import { type SyncView, viewOfSync, whyCannotStart } from '@/lib/sync/sync-view';
-import { useStorageStatus } from '@/store/store-provider';
+import { useAppStore, useStorageStatus } from '@/store/store-provider';
 import { isOnline, watchIsOnline } from '@/sync/online';
 import { useSync } from '@/sync/sync-provider';
 
@@ -112,7 +115,7 @@ function CodeSection({ code, isOld, isReplacing, onReplace }: CodeSectionProps) 
   );
 }
 
-type OpenDialog = 'create' | 'join' | 'replace' | 'disconnect';
+type OpenDialog = 'create' | 'join' | 'replace' | 'disconnect' | 'delete';
 
 /** A link that was opened: another object each time. */
 export type SyncLink = Readonly<{ code: string }>;
@@ -127,13 +130,14 @@ type SyncCardProps = Readonly<{
 /** The Ajustes card that connects this device to the others, says how it goes, and disconnects it. */
 export function SyncCard({ heading, link }: SyncCardProps) {
   const strings = es.sync;
+  const store = useAppStore();
   const membership = useMembership();
   const { state, retry } = useSync();
   const storageStatus = useStorageStatus();
   const { tooLarge } = useSyncNotices();
   const [dialog, setDialog] = useState<OpenDialog>();
   /** It opens once the one before is off the screen: iOS doesn't show two at once. */
-  const [nextDialog, setNextDialog] = useState<OpenDialog>();
+  const [nextDialog, setNextDialog] = useState<OpenDialog | 'backup'>();
   /** The last dialog is still fading out. */
   const [isClosing, setIsClosing] = useState(false);
   /**
@@ -148,7 +152,9 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const [seenLink, setSeenLink] = useState<SyncLink>();
   /** Why the last link did nothing. */
   const [unusedLink, setUnusedLink] = useState<keyof typeof strings.linkNotUsed>();
-  const [hasLeft, setHasLeft] = useState(false);
+  /** How this device left its space, if it was just now. */
+  const [leftBy, setLeftBy] = useState<'left' | 'deleted'>();
+  const [deletion, setDeletion] = useState<DeletionRequest>({ status: 'idle' });
   const [hasRetriedReading, setHasRetriedReading] = useState(false);
   /** The buttons that the card had when one of them opened the dialog. */
   const [openedFrom, setOpenedFrom] = useState<typeof buttons>();
@@ -160,15 +166,17 @@ export function SyncCard({ heading, link }: SyncCardProps) {
 
   const isWeb = Platform.OS === 'web';
   const isMember = membership.status === 'member';
-  const isRevoked = isMember && state.status === 'stopped' && state.reason === 'revoked';
+  /** Removed, or its space was deleted. */
+  const isRemoved = isMember && isOut(state);
+  const isSpaceDeleted = isRemoved && state.status === 'stopped' && state.reason === 'spaceDeleted';
   const codeMayBeOld = isMember && membership.codeMayBeOld;
   const codeIsOld = isMember && membership.codeIsOld;
   const hasNewerRequest =
     isMember &&
     keptAtAnswer.status === 'member' &&
     (membership.code !== keptAtAnswer.code || membership.askedAt !== keptAtAnswer.askedAt);
-  const goodCode = isMember && !isRevoked && !codeMayBeOld ? membership.code : undefined;
-  const buttons = isRevoked ? 'revoked' : membership.status;
+  const goodCode = isMember && !isRemoved && !codeMayBeOld ? membership.code : undefined;
+  const buttons = isRemoved ? 'removed' : membership.status;
   const view = viewOfSync(state, {
     storageStatus,
     isOnline: useSyncExternalStore(watchIsOnline, isOnline, isOnline),
@@ -183,7 +191,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
 
   // A removed device has its own text, which says how to join again.
   const linkText =
-    unusedLink === undefined || !isMember || isRevoked
+    unusedLink === undefined || !isMember || isRemoved
       ? undefined
       : strings.linkNotUsed[unusedLink];
 
@@ -194,7 +202,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       case 'unreadable':
         return isBlocked ? cannotStart : `${unreadable.title}. ${unreadableMessage}`;
       case 'none':
-        return hasLeft ? strings.left : '';
+        return leftBy === undefined ? '' : strings[leftBy];
     }
   }
   const [spoken, setSpoken] = useSpokenText(textToRead());
@@ -203,7 +211,10 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   /** The dialog gives the focus back to the button that opened it, unless that one is gone. */
   function onDialogClosed() {
     setIsClosing(false);
-    if (nextDialog !== undefined) {
+    if (nextDialog === 'backup') {
+      setNextDialog(undefined);
+      void appBackup.make(store); // Its own dialog is in the storage card.
+    } else if (nextDialog !== undefined) {
       setNextDialog(undefined);
       open(nextDialog);
     } else if (dialog === undefined && openedFrom !== buttons) {
@@ -214,13 +225,16 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   function open(next: OpenDialog, linkedCode?: string) {
     setOpenedFrom(buttons);
     setIsClosing(false); // A press always opens it.
-    setHasLeft(false);
+    setLeftBy(undefined);
     setUnusedLink(undefined);
     if (next === 'join') {
       setJoining(({ number }) => ({ number: number + 1, linkedCode }));
     }
     if (next === 'replace') {
       replacement.reset(); // Unless it is still being asked.
+    }
+    if (next === 'delete') {
+      setDeletion((now) => (now.status === 'pending' ? now : { status: 'idle' }));
     }
     setDialog(next);
   }
@@ -241,6 +255,26 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     );
     // Also if it was closed meanwhile: the person must know which code works.
     setDialog('replace');
+  }
+  async function deleteData() {
+    if (!isOnline()) {
+      setDeletion({ status: 'failed', error: 'notAsked' });
+      return;
+    }
+    setDeletion({ status: 'pending' });
+    const answer = await appMembership.deleteCloudData();
+    if ('deleted' in answer) {
+      setDeletion({ status: 'idle' });
+      setLeftBy('deleted');
+      close();
+      return;
+    }
+    if (answer.error === 'revoked') {
+      retry(); // The connection may not know it yet, and then the card says it.
+    }
+    setDeletion({ status: 'failed', error: answer.error });
+    // Also if it was closed meanwhile: the person must know that it may not be done.
+    setDialog('delete');
   }
   function close() {
     setDialog(undefined);
@@ -265,7 +299,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       <Announcer text={spoken} />
       {membership.status === 'none' ? (
         <>
-          {hasLeft ? <Text bold>{strings.left}</Text> : null}
+          {leftBy === undefined ? null : <Text bold>{strings[leftBy]}</Text>}
           <Text>{strings.intro}</Text>
           <Text className="text-muted-foreground">{strings.staysHere}</Text>
           {cannotStart === undefined ? (
@@ -322,7 +356,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
               />
             </HStack>
           ) : null}
-          {isRevoked ? null : (
+          {isRemoved ? null : (
             <CodeSection
               code={goodCode}
               isOld={codeIsOld}
@@ -331,12 +365,18 @@ export function SyncCard({ heading, link }: SyncCardProps) {
             />
           )}
           <Text className="text-muted-foreground">{strings.staysHere}</Text>
-          <HStack>
+          <HStack space="md" className="flex-wrap">
             <CardButton
-              label={isRevoked ? strings.leaveToJoin : strings.disconnect}
+              label={isRemoved && !isSpaceDeleted ? strings.leaveToJoin : strings.disconnect}
               // It can't leave until the new code comes, or the code could be lost.
               onPress={() => open(isReplacing ? 'replace' : 'disconnect')}
             />
+            {isRemoved ? null : (
+              <CardButton
+                label={strings.deleteData}
+                onPress={() => open(isReplacing ? 'replace' : 'delete')}
+              />
+            )}
           </HStack>
         </>
       ) : null}
@@ -361,26 +401,42 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         codeMayBeOld={codeMayBeOld}
         codeIsOld={codeIsOld}
         hasNewerRequest={hasNewerRequest}
-        isRevoked={isRevoked}
+        isRevoked={isRemoved}
         onReplace={() => void replaceCode()}
+        onClose={close}
+        onClosed={onDialogClosed}
+      />
+      <DeleteDataDialog
+        visible={dialog === 'delete' && mayOpenAlone}
+        request={deletion}
+        isSpaceDeleted={isSpaceDeleted}
+        isBehind={view.look !== 'good'}
+        isKept={storageStatus === 'ok'}
+        onDelete={() => void deleteData()}
+        onBackup={() => {
+          setNextDialog('backup');
+          close();
+        }}
         onClose={close}
         onClosed={onDialogClosed}
       />
       <DisconnectDialog
         visible={dialog === 'disconnect'}
         leaving={{
-          reason: isRevoked
-            ? 'revoked'
-            : membership.status === 'unreadable'
-              ? 'unreadable'
-              : codeMayBeOld
-                ? 'codeInDoubt'
-                : 'member',
+          reason: isSpaceDeleted
+            ? 'spaceDeleted'
+            : isRemoved
+              ? 'revoked'
+              : membership.status === 'unreadable'
+                ? 'unreadable'
+                : codeMayBeOld
+                  ? 'codeInDoubt'
+                  : 'member',
           code: goodCode,
         }}
         onReplaceCode={() => setNextDialog('replace')}
         onLeft={() => {
-          setHasLeft(true);
+          setLeftBy('left');
           setHasRetriedReading(false);
           close();
         }}
