@@ -52,17 +52,23 @@ function findRecipes({ entries }: Zip): ZipEntry | undefined {
     .sort((a, b) => a.path.length - b.path.length)[0];
 }
 
+/** How much of a file is read to see if it is text of a backup (bytes). */
+const START_BYTES = 1024;
+
+/** Without what editors may add before the text: blank lines, or the mark of the encoding (BOM). */
+const textOf = (bytes: Uint8Array) => strFromU8(bytes).trimStart();
+
 /**
  * A `recetas.json` by itself: Safari on a Mac may unpack what it downloads, and then
  * that is the file people find. It has every recipe, and its photos count as missing.
  */
 async function readBareText(source: ByteSource, limits: BackupLimits): Promise<BackupReading> {
   // Only a backup starts like this, so another file, maybe a huge one, isn't read whole.
-  const start = strFromU8(await source.read(0, 1));
-  if (start !== '{' || source.size > limits.textBytes) {
+  const start = textOf(await source.read(0, Math.min(START_BYTES, source.size)));
+  if (!start.startsWith('{') || source.size > limits.textBytes) {
     return { ok: false, problem: 'notBackup' };
   }
-  const text = strFromU8(await source.read(0, source.size));
+  const text = textOf(await source.read(0, source.size));
   return checkBackup(text, source.size, async () => undefined, limits);
 }
 
@@ -81,7 +87,7 @@ async function readChecked(source: ByteSource, limits: BackupLimits): Promise<Ba
   if (recipesEntry === undefined) {
     return { ok: false, problem: isCut ? 'damaged' : 'notBackup' };
   }
-  const text = strFromU8(await readEntry(source, recipesEntry, limits.textBytes));
+  const text = textOf(await readEntry(source, recipesEntry, limits.textBytes));
   const folder = recipesEntry.path.slice(0, -RECIPES_PATH.length);
   async function loadPhoto(path: string) {
     // Only looks up names in the ZIP: a path never reaches the device's own files.

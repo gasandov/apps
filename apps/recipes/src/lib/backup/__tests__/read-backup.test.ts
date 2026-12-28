@@ -262,6 +262,20 @@ describe('a backup packed by another program', () => {
   });
 });
 
+describe('a recetas.json saved by an editor', () => {
+  const json = jsonOf({ recipes: [recipe('id-1')] });
+  it.each([
+    ['the mark of its encoding', '\uFEFF'],
+    ['blank lines', '\r\n\n  \t'],
+    ['both', '\uFEFF\n\n'],
+  ])('may start with %s, by itself or in the ZIP', async (_name, start) => {
+    const bytes = new Uint8Array(Buffer.from(start + json));
+    for (const reading of [await readBackup(sourceOf(bytes)), await readJson(start + json)]) {
+      expect(reading).toMatchObject({ ok: true, backup: { data: { recipes: [{ id: 'id-1' }] } } });
+    }
+  });
+});
+
 describe('the limits', () => {
   /** Two recipes with a photo of 5,000 bytes each. */
   function twoRecipes() {
