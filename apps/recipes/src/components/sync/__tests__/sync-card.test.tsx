@@ -260,12 +260,18 @@ function later<Answer>(ask: jest.Mock) {
   };
 }
 
+function endFirstSync() {
+  const state = appMembership.getState();
+  if (state.status === 'member') state.access.markFirstSyncDone();
+}
+
 /** Opens the app again on a device that is in the space, or not. */
 async function start({ isMember = false, codeMayBeOld = false, code = CODE } = {}) {
   mockDevice.canWrite = true;
   mockDevice.isOnline = true;
   mockDevice.kept = isMember ? JSON.stringify({ ...ENTRY, code, id: 'id', codeMayBeOld }) : null;
   await act(async () => appMembership.refresh());
+  endFirstSync();
   await draw();
 }
 
@@ -538,6 +544,22 @@ describe('deleting the data in the cloud', () => {
     await ask();
     expect(mockScreen.texts).toContain(deleteDialog.notKept);
     expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+  });
+
+  it('is not offered until the first sync is done, even if it stopped, and then it is', async () => {
+    mockSync.state = { status: 'waiting', reason: 'noConnection' };
+    await start({ isMember: true });
+    mockDevice.kept = JSON.stringify({ ...ENTRY, id: 'new here' });
+    await act(async () => appMembership.refresh());
+    await draw();
+    await press(deleteData);
+    expect(mockScreen.texts).toContain(deleteDialog.firstSync);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(false);
+    endFirstSync();
+    mockSync.state = SYNCED;
+    await draw();
+    expect(mockScreen.texts).not.toContain(deleteDialog.firstSync);
+    expect(mockScreen.buttons.has(deleteDialog.confirm)).toBe(true);
   });
 
   it('makes a backup first if asked, once the dialog is off the screen', async () => {

@@ -225,6 +225,7 @@ it('never says that the data was deleted, or not, when nobody knows', () => {
   expect(textOfDeletionError('offline', true)).toBe(errors.unknown);
   expect(textOfDeletionError('unavailable', true)).toBe(errors.notFinished);
   expect(textOfDeletionError('revoked', true)).toBe(errors.revoked);
+  expect(textOfDeletionError('first_sync', true)).toBe(es.sync.deleteDialog.firstSync);
   expect(textOfDeletionError('busy', true)).toBe(es.sync.errors.busy);
 });
 

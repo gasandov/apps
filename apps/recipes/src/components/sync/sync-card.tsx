@@ -115,6 +115,8 @@ function CodeSection({ code, isOld, isReplacing, onReplace }: CodeSectionProps) 
   );
 }
 
+const noWatch = () => () => undefined;
+
 type OpenDialog = 'create' | 'join' | 'replace' | 'disconnect' | 'delete';
 
 /** A link that was opened: another object each time. */
@@ -183,6 +185,9 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     isWeb,
     tooLarge,
   });
+  /** Read again each time that the state of sync changes, as the mark has no watchers of its own. */
+  const readFirstSync = () => isMember && membership.access.firstSyncDone();
+  const isFirstSyncDone = useSyncExternalStore(noWatch, readFirstSync, readFirstSync);
   const cannotStart = whyCannotStart(storageStatus, isWeb);
   /** The browser blocks everything, so there may never have been anything to read. */
   const isBlocked = membership.status === 'unreadable' && storageStatus === 'refused';
@@ -411,7 +416,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         request={deletion}
         isSpaceDeleted={isSpaceDeleted}
         isBehind={view.look !== 'good'}
-        isKept={storageStatus === 'ok'}
+        blockedBy={storageStatus !== 'ok' ? 'notKept' : isFirstSyncDone ? undefined : 'firstSync'}
         onDelete={() => void deleteData()}
         onBackup={() => {
           setNextDialog('backup');

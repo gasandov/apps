@@ -1,5 +1,5 @@
 import { es } from '@/i18n/es';
-import type { MembershipErrorKind } from '@/lib/sync/membership';
+import type { CloudDeletionErrorKind, MembershipErrorKind } from '@/lib/sync/membership';
 import { isOut, titleOfTooLarge } from '@/lib/sync/sync-problem';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { StorageStatus } from '@/store/device-storage';
@@ -143,13 +143,15 @@ export function textOfReplaceError(
 }
 
 /** Why the data in the cloud may still be there. `notAsked`: there is no network, so nothing was asked. */
-export type DeletionError = MembershipErrorKind | 'notAsked';
+export type DeletionError = CloudDeletionErrorKind | 'notAsked';
 
 export function textOfDeletionError(error: DeletionError, isWeb: boolean): string {
   const { notAsked, unknown, notFinished, revoked } = es.sync.deleteDialog.errors;
   switch (error) {
     case 'notAsked':
       return notAsked;
+    case 'first_sync':
+      return es.sync.deleteDialog.firstSync;
     case 'offline':
       return unknown;
     case 'unavailable':

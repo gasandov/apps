@@ -98,6 +98,12 @@ export type MembershipAnswer =
   | Readonly<{ error: 'cancelled' }>
   | Readonly<{ error: MembershipErrorKind }>;
 
+/** Why the data in the cloud wasn't deleted, or may not be. */
+export type CloudDeletionErrorKind =
+  | MembershipErrorKind
+  /** Nothing was asked: this device doesn't have yet all that the cloud has, which may be the only copy. */
+  | 'first_sync';
+
 export type MembershipStore = Readonly<{
   /** The same object until something changes. */
   getState: () => MembershipState;
@@ -129,10 +135,11 @@ export type MembershipStore = Readonly<{
   /**
    * Deletes all that the cloud has of the space, for all its devices, and then leaves it. The recipes
    * stay here. After `offline` or `unavailable` it may have been done, and asking again finds out:
-   * `revoked` means that this device has no place there any more, for that or another reason.
+   * `revoked` means that this device has no place there any more, for that or another reason. Refused
+   * until this device's first sync with the space is done.
    */
   deleteCloudData: () => Promise<
-    Readonly<{ deleted: true }> | Readonly<{ error: MembershipErrorKind }>
+    Readonly<{ deleted: true }> | Readonly<{ error: CloudDeletionErrorKind }>
   >;
 }>;
 
@@ -514,6 +521,9 @@ export function createMembershipStore({
         const before = membership;
         if (before === undefined) {
           return { error: status === 'unreadable' ? 'storage' : 'not_member' };
+        }
+        if (!firstSync.isDone(before.id)) {
+          return { error: 'first_sync' };
         }
         // Forgotten only once it is surely done: until then the token is the only way to ask again.
         const answer = await client.deleteSpace(before.token);

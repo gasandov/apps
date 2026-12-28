@@ -20,8 +20,11 @@ type DeleteDataDialogProps = Readonly<{
   isSpaceDeleted: boolean;
   /** Something may be missing on this device. */
   isBehind: boolean;
-  /** False while nothing is saved on this device: then the cloud may have the only copy. */
-  isKept: boolean;
+  /**
+   * Why it can't be done from here now, if so: nothing is saved on this device, or its first sync
+   * isn't done. The cloud may have the only copy then.
+   */
+  blockedBy?: 'notKept' | 'firstSync';
   onDelete: () => void;
   /** Instead, the person wants a copy in a file first. */
   onBackup: () => void;
@@ -35,7 +38,7 @@ export function DeleteDataDialog({
   request,
   isSpaceDeleted,
   isBehind,
-  isKept,
+  blockedBy,
   onDelete,
   onBackup,
   onClose,
@@ -49,10 +52,10 @@ export function DeleteDataDialog({
   const isDone = isSpaceDeleted && !isPending;
   const isRemoved = request.status === 'failed' && request.error === 'revoked';
   const failure =
-    request.status === 'failed' && !isDone
+    request.status === 'failed' && !isDone && blockedBy === undefined
       ? textOfDeletionError(request.error, Platform.OS === 'web')
       : '';
-  const canAsk = isKept && !isDone && !isRemoved;
+  const canAsk = blockedBy === undefined && !isDone && !isRemoved;
 
   return (
     <AppDialog
@@ -83,7 +86,7 @@ export function DeleteDataDialog({
       {/* First, so that it is in view on any screen. Read aloud by the announcer. */}
       {failure === '' ? null : <Text className="text-destructive">{failure}</Text>}
       {isDone ? <Text>{spaceDeleted.detail}</Text> : null}
-      {isKept || isDone ? null : <Text bold>{texts.notKept}</Text>}
+      {blockedBy === undefined || isDone ? null : <Text bold>{texts[blockedBy]}</Text>}
       {canAsk ? (
         <>
           {isBehind ? <Text bold>{texts.behind}</Text> : null}

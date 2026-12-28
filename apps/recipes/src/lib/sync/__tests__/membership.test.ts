@@ -506,12 +506,26 @@ describe('deleting the data in the cloud', () => {
     });
     const { membership, client } = device.open({ deleteSpace });
     await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
     expect(await membership.deleteCloudData()).toEqual({ deleted: true });
     expect(deleteSpace).toHaveBeenCalledWith(A.token);
     expect(client.disconnect).not.toHaveBeenCalled(); // There is nothing left to leave.
     expect(device.kept).toBeNull();
     expect(membership.getState()).toEqual({ status: 'none' });
     expect(await membership.createSpace()).toEqual({ code: shown('A') });
+  });
+
+  it('asks nothing until the first sync is done, as the cloud may have the only copy', async () => {
+    const { membership, client } = createDevice().open();
+    await membership.joinSpace('b');
+    expect(await membership.deleteCloudData()).toEqual({ error: 'first_sync' });
+    expect(client.deleteSpace).not.toHaveBeenCalled();
+    expect(membership.getState()).toEqual(member('B'));
+    accessOf(membership).markFirstSyncDone();
+    expect(await membership.deleteCloudData()).toEqual({ deleted: true });
+    // The mark is of that space only.
+    await membership.joinSpace('b');
+    expect(await membership.deleteCloudData()).toEqual({ error: 'first_sync' });
   });
 
   it.each(['offline', 'unavailable', 'revoked'] as const)(
@@ -523,6 +537,7 @@ describe('deleting the data in the cloud', () => {
         .mockResolvedValueOnce({ done: true });
       const { membership } = createDevice().open({ deleteSpace });
       await membership.createSpace();
+      accessOf(membership).markFirstSyncDone();
       expect(await membership.deleteCloudData()).toEqual({ error });
       expect(membership.getState()).toEqual(member('A'));
       expect(await membership.deleteCloudData()).toEqual({ deleted: true });
@@ -535,6 +550,7 @@ describe('deleting the data in the cloud', () => {
     expect(await membership.deleteCloudData()).toEqual({ error: 'not_member' });
     expect(client.deleteSpace).not.toHaveBeenCalled();
     await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
     const both = [membership.deleteCloudData(), membership.deleteCloudData()];
     expect(await Promise.all(both)).toEqual([{ deleted: true }, { error: 'busy' }]);
     expect(client.deleteSpace).toHaveBeenCalledTimes(1);
@@ -544,6 +560,7 @@ describe('deleting the data in the cloud', () => {
     const device = createDevice();
     const { membership } = device.open();
     await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
     device.canWrite = false;
     expect(await membership.deleteCloudData()).toEqual({ deleted: true });
     expect(membership.getState()).toEqual(member('A'));
@@ -560,6 +577,7 @@ describe('deleting the data in the cloud', () => {
       },
     });
     await membership.createSpace();
+    accessOf(membership).markFirstSyncDone();
     expect(await membership.deleteCloudData()).toEqual({ deleted: true });
     expect(membership.getState()).toEqual(member('B'));
   });

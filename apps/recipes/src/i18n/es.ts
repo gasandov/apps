@@ -894,6 +894,9 @@ export const es = {
       /** Instead of all that, while nothing is saved here: the cloud may have the only copy. */
       notKept:
         'Ahora este dispositivo no está guardando tus recetas, así que podrías perderlas. Elimina los datos desde otro dispositivo, o inténtalo aquí cuando se resuelva.',
+      /** The same, until this device has got all that the cloud has. */
+      firstSync:
+        'Este dispositivo todavía no termina su primera sincronización, así que algunas recetas podrían estar solo en la nube. Espera a que diga «Sincronizado», o elimina los datos desde otro dispositivo.',
       confirm: 'Eliminar de la nube',
       pendingLabel: 'Eliminando…',
       errors: {
