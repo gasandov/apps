@@ -59,7 +59,7 @@ export type ChatRecipe = Readonly<{
   steps: readonly string[];
 }>;
 
-export type ChatReply = Readonly<{ reply: string; remaining: number | undefined }>;
+export type ChatReply = Readonly<{ reply: string; remaining?: number }>;
 
 export type Usage = Readonly<{ remaining: number; limit: number }>;
 

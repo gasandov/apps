@@ -236,6 +236,7 @@ Rules: [0025](../decisions/0025-web-storage-indexeddb.md), [0008](../decisions/0
   2. A skeleton shown before any JavaScript runs, instead of an empty page.
   3. Smaller downloads (JavaScript and fonts), cached for repeat visits.
   4. List and startup tuning. Search and filter results stay the same.
+- [ ] **D6. Fewer refs.** For later (owner, 2026-12-27). Replace the refs that don't hold an element, about 25, following the `react-practices` skill. No visible change. One by one, as several guard against pressing twice or against late answers: each of those needs a test before it is changed. *Tests:* pressing save, add or delete twice; an answer that comes after closing.
 
 ### App polish, second round (owner, 2026-12-24)
 Each task is one PR, in order.

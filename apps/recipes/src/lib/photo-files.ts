@@ -83,7 +83,7 @@ export function photoToDelete(previous: string, next: string): string | undefine
  */
 export function photoToKeep(
   uri: string,
-  { isUsed, shown }: Readonly<{ isUsed: boolean; shown: string | undefined }>,
+  { isUsed, shown }: Readonly<{ isUsed: boolean; shown?: string }>,
 ): string {
   const isGone = keptPhotoKey(uri) !== undefined && !isUsed;
   return isGone && shown !== undefined && shown !== '' ? shown : uri;

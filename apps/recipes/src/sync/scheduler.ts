@@ -26,7 +26,7 @@ export type SyncProgress = Readonly<{
   /** Recipes still to upload. May count some that have nothing new. */
   recipesLeft: number;
   /** Set if some changes wait because their time is too far ahead: a clock is or was wrong. */
-  heldUntil: number | undefined;
+  heldUntil?: number;
   /** Why the last exchange failed. It is tried again by itself. */
   error: unknown;
 }>;

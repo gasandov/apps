@@ -21,7 +21,7 @@ async function readPhoto(key: string, size: PhotoSize): Promise<Blob | undefined
 export function usePhotoSource(uri: string, size: PhotoSize = 'full'): string | undefined {
   const key = keptPhotoKey(uri);
   const wanted = key === undefined ? undefined : `${size}:${key}`;
-  const [loaded, setLoaded] = useState<Readonly<{ wanted: string; url: string | undefined }>>();
+  const [loaded, setLoaded] = useState<Readonly<{ wanted: string; url?: string }>>();
 
   useEffect(() => {
     if (key === undefined || wanted === undefined) {
