@@ -12,7 +12,7 @@ import { forgetRecipeChat } from './use-recipe-chat';
 import { useMembership } from './use-membership';
 
 /**
- * Deletes for good the recently deleted recipes whose 30 days are over. Use it once, in the
+ * Deletes for good the recently deleted recipes whose 60 days are over. Use it once, in the
  * layout.
  *
  * In a space it only looks when the server has just said that this device has everything, once

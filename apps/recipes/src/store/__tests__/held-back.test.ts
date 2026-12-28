@@ -62,7 +62,7 @@ const tick = (store: AppStore, weekStart: string, id: string) =>
 const mondayBefore = (weeks: number) =>
   new Date(CREATED - weeks * 7 * DAY).toISOString().slice(0, 10);
 
-/** What the person deletes for good, or the end of its 30 days. */
+/** What the person deletes for good, or the end of its days. */
 function deleteForGood(store: AppStore, id: string) {
   moveToRecentlyDeleted(store, id, now);
   applyStamped(store, deleteMarkedRecipes(store, [id]));
@@ -277,7 +277,7 @@ describe('a device that was offline', () => {
     const [one, two, server] = [joins(knows), joins(late), newServer()];
     syncAll(server, one, two);
     expect(two.store.getCell('recipes', 'mole', 'deletedAt')).toBeTruthy();
-    // The app opens again, so its relay has nothing when the 30 days end.
+    // The app opens again, so its relay has nothing when its days end.
     one.relay = createRelay(CREATED);
     applyStamped(one.store, deleteMarkedRecipes(one.store, ['mole']));
     finishDeletions(one.store);
