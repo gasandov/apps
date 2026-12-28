@@ -17,6 +17,8 @@ export const es = {
     message:
       'Puede que no tengas conexión o que haya una versión nueva. Tus recetas guardadas no se borran.',
     reload: 'Volver a cargar',
+    /** For a browser that doesn't run the app at all. */
+    noScript: 'Para usar Recetas, activa JavaScript en tu navegador.',
   },
   backup: {
     /** Name of the backup file. `date` is "2026-12-27" and `hour` is "1432". */
