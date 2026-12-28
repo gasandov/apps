@@ -38,6 +38,7 @@ export function summarizeRestore(
       new: count('new'),
       update: count('update'),
       same: count('same'),
+      repaired: count('repaired'),
       newerHere: count('newerHere'),
       comesBack: count('comesBack'),
       deletedSample: count('deletedSample'),

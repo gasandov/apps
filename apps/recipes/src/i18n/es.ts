@@ -122,6 +122,10 @@ export const es = {
         count === 1
           ? '1 receta que en la copia es más reciente'
           : `${count} recetas que en la copia son más recientes`,
+      repaired: (count: number) =>
+        count === 1
+          ? '1 receta que recupera ingredientes o pasos que le faltan'
+          : `${count} recetas que recuperan ingredientes o pasos que les faltan`,
       comesBack: (count: number) =>
         count === 1
           ? '1 receta eliminada que se recupera'

@@ -4,6 +4,7 @@ const NONE = {
   new: 0,
   update: 0,
   same: 0,
+  repaired: 0,
   newerHere: 0,
   comesBack: 0,
   deletedSample: 0,

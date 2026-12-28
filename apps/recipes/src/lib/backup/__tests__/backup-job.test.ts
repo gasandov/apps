@@ -388,6 +388,23 @@ describe('restoring a backup', () => {
     expect(file.close).toHaveBeenCalledTimes(2);
   });
 
+  it('says when a recipe gets back the steps that it lost', async () => {
+    const device = await deviceWith('Mole');
+    const [id = ''] = device.ids;
+    const steps = getRecipe(device.store, id)?.steps.length;
+    const { job } = setUp(device, picked(await backupOf(device.store, device.readPhoto)));
+    device.store.delRow('recipeSteps', device.store.getRowIds('recipeSteps')[0] ?? '');
+    job.startRestore();
+    await job.pick(device);
+    expect(inStep(job, 'summary')).toMatchObject({
+      hasChanges: true,
+      counts: { same: 0, repaired: 1, photos: 0 },
+    });
+    await job.restore();
+    expect(inStep(job, 'restored').counts.repaired).toBe(1);
+    expect(getRecipe(device.store, id)?.steps).toHaveLength(steps ?? 0);
+  });
+
   it('brings only the photos to recipes that came without them, as from sync', async () => {
     const device = await deviceWith('Mole');
     const [id = ''] = device.ids;
