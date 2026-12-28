@@ -83,6 +83,8 @@ What the app does after each code is in `apps/recipes/src/sync/policy.ts`. It co
 
 It forgets lost connections once one works for a minute after a finished exchange. It forgets refusals (4002, 4005, 4006, 4007), and goes back to parts of the usual size, after half an hour of such good time since the last one, in one connection or several, or after a day.
 
+If the room answers but never has the same as the device, as when both have another value with the same time, the app connects once more with nothing and downloads the whole space: at most once a day while it stays open, and once each time it opens. It writes no rows. If that doesn't help, it tries again after the usual waits, up to 30 minutes, without that download.
+
 In a full space, deleting and small edits still work (large deletions in parts too, like uploads), but deleting a recipe frees only about a fifth of its room: every deleted record leaves a mark, so that an older device can't bring it back. The size limit is closer to recipes ever created than to recipes at one time, and deleting what was refused may not be enough to add recipes again.
 
 **Way out of a full space**, also when a removed device filled it: on a device that has the recipes, delete any that don't belong, disconnect (`DELETE /sync/device`), copy only the visible recipes into a new local store, without the marks of deleted ones, and create a new space (`POST /sync/spaces`). Every other device must join it with the new code and an empty local store: its old one still holds what filled the space, and would bring it back or be refused. The old space's data stays in its room, unused.

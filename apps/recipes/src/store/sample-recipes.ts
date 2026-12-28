@@ -10,6 +10,8 @@ import { addRecipe } from './recipes';
  * When two devices disagree about a value, the newest stamp wins. This time is
  * one millisecond after 1970, so anything a person does is newer: a device that
  * adds the samples late can't undo edits or deletions made elsewhere.
+ *
+ * The rest of each stamp depends on what the sample says (see `createSampleStore`).
  */
 export const SAMPLE_STAMP_TIME = 1;
 
@@ -29,9 +31,14 @@ function sampleRowIds({ key, ingredients, steps }: SampleRecipe): string[] {
 /**
  * A store of its own with only this sample in it. The store's clock stands
  * still, which is how the sample gets its old time stamps.
+ *
+ * Its content takes the place of the store's id, as in `timeOf`. Two versions of
+ * the app with different texts for one sample must never give them the same time:
+ * nothing would settle it. Which text wins is chance, and it may be a mix of both,
+ * so a released sample still never changes (decision 0024).
  */
 function createSampleStore(sample: SampleRecipe): AppStore {
-  const store = createAppStore('samples', () => SAMPLE_STAMP_TIME);
+  const store = createAppStore(JSON.stringify(sample), () => SAMPLE_STAMP_TIME);
   const ids = sampleRowIds(sample).values();
   const newId = () => {
     const { value } = ids.next();

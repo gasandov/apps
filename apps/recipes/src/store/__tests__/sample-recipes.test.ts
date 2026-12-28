@@ -1,7 +1,9 @@
 import { sampleRecipes } from '@/i18n/sample-recipes';
 
+import { timeOf } from '../change-times';
 import { type AppStore, createAppStore } from '../create-store';
 import { contentHash, exportContent, mergeContent } from '../mergeable-content';
+import { allCells, applyStamped, type Cells, mapIds, type Stamp } from '../mergeable-stamps';
 import { addRecipe, deleteRecipe, getRecipe, listRecipeIds, updateRecipe } from '../recipes';
 import { addSampleRecipes } from '../sample-recipes';
 import { expectSame, pastaInput, SAMPLE_IDS, testDeps } from './helpers';
@@ -94,6 +96,41 @@ describe('addSampleRecipes', () => {
     expect(stampsOn('one', true)).not.toEqual(stampsOn('two', true));
   });
 
+  /** Every cell by where it is, with its value and time. */
+  const stampsOf = (store: AppStore) => {
+    const stamps = new Map<string, Stamp<unknown>>();
+    mapIds(allCells(store, store.getTables()), (rows, tableId) =>
+      mapIds(rows, (cells, rowId) =>
+        mapIds(cells, (stamp, cellId) => {
+          stamps.set(`${tableId}/${rowId}/${cellId}`, stamp);
+        }),
+      ),
+    );
+    return stamps;
+  };
+
+  it.each<[string, (sample: (typeof sampleRecipes)[number]) => Partial<typeof sample>]>([
+    ['title', ({ title }) => ({ title: `${title}.` })],
+    ['notes', () => ({ notes: 'Otra nota' })],
+    ['step', ({ steps }) => ({ steps: steps.map((step) => `${step} Bien.`) })],
+    ['number of steps', ({ steps }) => ({ steps: ['Lava todo.', ...steps] })],
+    ['ingredient', ({ ingredients }) => ({ ingredients: ingredients.slice(1) })],
+    ['date', ({ createdAt }) => ({ createdAt: createdAt + 1 })],
+  ])('never gives one time to two texts, if a new app corrects the %s', async (_name, correct) => {
+    const [old, corrected] = [newDevice(), createAppStore()];
+    addSampleRecipes(
+      corrected,
+      sampleRecipes.map((sample) => ({ ...sample, ...correct(sample) })),
+    );
+    const others = stampsOf(corrected);
+    const changed = [...stampsOf(old)].filter(([id, [value]]) => others.get(id)?.[0] !== value);
+    expect(changed.length).toBeGreaterThan(0);
+    expect(changed.filter(([id, [, time]]) => others.get(id)?.[1] === time)).toEqual([]);
+    old.merge(corrected);
+    expectSame(old, corrected);
+    expect(contentHash(old)).toBe(contentHash(corrected));
+  });
+
   it('is saved and read back with its old time stamps', async () => {
     const store = newDevice();
     const reloaded = createAppStore();
@@ -137,6 +174,42 @@ describe.each([
     expect(getRecipe(b, RED_RICE)).toBeUndefined();
     expect(b.getRowIds('recipeSteps').filter((id) => id.startsWith(RED_RICE))).toEqual([]);
   });
+});
+
+/** As the app did it before 2026-12-28, when the times didn't depend on the content. */
+function oldDevice(): AppStore {
+  const store = newDevice();
+  const again = createAppStore();
+  const mark = timeOf(0, 'samples').slice(-5);
+  const retimed = mapIds(allCells(store, store.getTables()), (rows) =>
+    mapIds(rows, (cells) =>
+      // The same instant and counter, with the mark that they all had.
+      mapIds(cells, ([value, time = '']): Cells[string] => [value, `${time.slice(0, -5)}${mark}`]),
+    ),
+  );
+  applyStamped(again, retimed);
+  again.setValue('sampleRecipesAdded', true);
+  return again;
+}
+
+it.each([
+  ['the new device first', (a: AppStore, b: AppStore) => b.merge(a)],
+  ['the old device first', (a: AppStore, b: AppStore) => a.merge(b)],
+])('merges with samples that have the times of before, %s', (_name, merge) => {
+  const old = oldDevice();
+  expect(contentHash(old)).not.toBe(contentHash(newDevice()));
+  updateRecipe(old, PASTA, pastaInput({ title: 'Mi pasta', steps: ['Solo un paso.'] }));
+  deleteRecipe(old, RED_RICE);
+  const edited = getRecipe(old, PASTA);
+  const fresh = newDevice();
+  merge(old, fresh);
+  expectSame(old, fresh);
+  expect(contentHash(old)).toBe(contentHash(fresh));
+  expect(listRecipeIds(fresh)).toEqual(SAMPLE_IDS.filter((id) => id !== RED_RICE));
+  expect(getRecipe(fresh, PASTA)).toEqual(edited);
+  for (const tableId of ['recipeSteps', 'recipeIngredients'] as const) {
+    expect(fresh.getRowIds(tableId).filter((id) => id.startsWith(RED_RICE))).toEqual([]);
+  }
 });
 
 describe('sampleRecipes', () => {
