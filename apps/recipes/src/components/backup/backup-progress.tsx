@@ -10,6 +10,7 @@ export function BackupProgress({ label, percent }: BackupProgressProps) {
   return (
     <>
       <View
+        accessible // Phones skip a view that isn't.
         role="progressbar"
         aria-label={label}
         aria-valuemin={0}
