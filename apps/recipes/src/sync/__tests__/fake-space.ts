@@ -95,6 +95,8 @@ export type FakeDevice = {
   /** Everything that the scheduler asked for, in order. */
   steps: Step[];
   progress: SyncProgress[];
+  /** For each `onUpToDate`, whether all was copied when it was called. */
+  upToDate: boolean[];
   /** The recipes reported as lost to a deletion. */
   lost: LostRecipe[];
   /** Called at each step, before it happens. It may throw. */
@@ -154,6 +156,7 @@ export function createFakeDevice(space: FakeSpace, fill?: (store: AppStore) => v
       },
       onRecipesLost: (recipes) => device.lost.push(...recipes),
       onProgress: (progress) => device.progress.push(progress),
+      onUpToDate: (isAllCopied) => device.upToDate.push(isAllCopied()),
     });
   }
   const device: FakeDevice = {
@@ -162,6 +165,7 @@ export function createFakeDevice(space: FakeSpace, fill?: (store: AppStore) => v
     joined: false,
     steps: [],
     progress: [],
+    upToDate: [],
     lost: [],
     onStep: () => undefined,
     relay: createRelay(),

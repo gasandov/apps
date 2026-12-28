@@ -69,14 +69,15 @@ export type ExpiryOptions = Readonly<{
   memory: KeyValueStorage;
   /**
    * The clock to go by, or undefined if now is not the moment. For a device in a space,
-   * that is while anything from the others may still be missing.
+   * that is while anything from the others may still be missing. It is asked again just
+   * before deleting.
    */
   readClock: () => ClockReading | undefined;
 }>;
 
 /**
  * Looks at the clock, and deletes for good the recipes whose 30 days are over (see
- * `deletion-clock.ts`). Returns their ids. Never rejects: it is tried again another time.
+ * `deletion-clock.ts`). Returns the ids of those deleted. Never rejects: it is tried again another time.
  */
 export async function deleteExpired({
   store,
@@ -93,6 +94,7 @@ export async function deleteExpired({
     if (!(await storage.save())) {
       return [];
     }
+    // From here to the deletion nothing waits for an event, so nothing can arrive in between.
     const reading = readClock();
     if (reading === undefined) {
       return [];
@@ -104,7 +106,8 @@ export async function deleteExpired({
     if (expired.length > 0) {
       await deleteForGood(store, storage, expired);
     }
-    return expired;
+    // A merge may have recovered one while others were deleted.
+    return expired.filter((id) => !store.hasRow('recipes', id));
   } catch (error) {
     console.error('The recently deleted recipes could not be checked', error);
     return [];
@@ -120,16 +123,22 @@ function isTimeToLook(
     return false;
   }
   const marks = deletedRecipesFromTable(store.getTable('recipes'));
-  if (marks.length === 0 && !reading.isServer) {
+  const isServer = reading.space !== undefined;
+  if (marks.length === 0 && !isServer) {
     return false;
   }
   const { last, hasSynced, seen } = parseClock(memory.getItem(DELETION_CLOCK_KEY));
-  if (reading.isServer && !hasSynced) {
+  if (isServer && !hasSynced) {
     return true;
   }
   if (marks.length === 0) {
     return false;
   }
   const isNew = marks.some(({ id, deletedAt }) => seen.get(id)?.deletedAt !== deletedAt);
-  return isNew || last === undefined || Math.abs(reading.now - last.now) >= LOOK_EVERY_MS;
+  return (
+    isNew ||
+    last === undefined ||
+    last.space !== reading.space ||
+    Math.abs(reading.now - last.now) >= LOOK_EVERY_MS
+  );
 }

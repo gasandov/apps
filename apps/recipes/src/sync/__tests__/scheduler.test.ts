@@ -117,6 +117,46 @@ describe('when an exchange happens', () => {
   });
 });
 
+describe('saying that this device has all that the server has', () => {
+  it('is once for each connection, whatever changes later', async () => {
+    const [device, other] = [await settledDevice(fillWith(1)), await settledDevice()];
+    expect(device.upToDate).toEqual([true]);
+    addRecipe(device.store, pastaInput());
+    await pass(10_000);
+    addRecipe(other.store, pastaInput());
+    await pass(10_000);
+    expect(device.upToDate).toEqual([true]);
+    device.connect();
+    await pass(10_000);
+    expect(device.upToDate).toEqual([true, true]);
+  });
+
+  it('is once what came with the answer is in the saved store', async () => {
+    const [device, other] = [await settledDevice(), await settledDevice()];
+    device.disconnect();
+    addRecipe(other.store, pastaInput({ title: 'Nueva' }));
+    await pass(10_000);
+    device.connect();
+    await pass(10_000);
+    expect(titlesOf(device)).toEqual(['Nueva']);
+    expect(device.upToDate).toEqual([true, true]);
+  });
+
+  it('is after asking the server again, if something had to wait', async () => {
+    const ahead = createAppStore(undefined, () => Date.now() + 30 * MINUTE);
+    addRecipe(ahead, pastaInput());
+    const device = newDevice();
+    await mergeContent(device.store, exportContent(ahead).text);
+    device.connect();
+    await pass(10 * MINUTE);
+    expect(device.upToDate).toEqual([]);
+    device.steps.length = 0;
+    await pass(30 * MINUTE);
+    expect(device.upToDate).toEqual([true]);
+    expect(count(device, 'loaded')).toBeGreaterThan(0);
+  });
+});
+
 it('lets a deletion win over an edit made meanwhile, on every device and in the server', async () => {
   const [one, two] = [await settledDevice(fillWith(2)), await settledDevice()];
   const [id = ''] = listRecipeIds(one.store);

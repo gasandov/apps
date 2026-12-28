@@ -175,6 +175,20 @@ describe('a recipe recently deleted elsewhere', () => {
     expect([...one.lost, ...two.lost]).toEqual([]);
   });
 
+  it('is not named if the deletion arrives when it was already recovered here', async () => {
+    const one = await connected((store) => addRecipe(store, pastaInput({ title: 'Mole' })));
+    const two = await connected();
+    const [id = ''] = listRecipeIds(one.store);
+    moveToRecentlyDeleted(two.store, id);
+    // Before the deletion gets here, and before the next exchange.
+    await pass(900);
+    moveToRecentlyDeleted(one.store, id);
+    recoverRecipe(one.store, id);
+    await pass(10_000);
+    expect([one, two].map(({ store }) => hasRecipe(store, id))).toEqual([true, true]);
+    expect([...one.lost, ...two.lost]).toEqual([]);
+  });
+
   it.each([
     ['edited', (store: AppStore, id: string) => updateRecipe(store, id, pastaInput())],
     ['recovered', recoverRecipe],

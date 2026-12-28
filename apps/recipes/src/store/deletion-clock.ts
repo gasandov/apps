@@ -9,9 +9,11 @@ import type { DeletedRecipe } from './recently-deleted';
  * - The date in the recipe comes from the clock of the device that deleted it, which may
  *   be wrong. So each device also counts how long it has itself seen the recipe deleted,
  *   and needs 30 days of both.
- * - A device that syncs counts with the server's clock. One that never has can only look at
- *   its own: more than a week without opening the app may as well be a clock that jumped,
- *   and doesn't count.
+ * - A device that syncs counts with the server's clock, and starts from zero each time that it
+ *   joins a space: until then, nobody there could see the recipe deleted and recover it.
+ * - One that never has synced can only look at its own clock: more than a week without opening
+ *   the app may as well be a clock that jumped, and doesn't count. Nor does a time that it had
+ *   already reached before going back.
  * - One that synced before and no longer does deletes nothing: another device may have
  *   recovered the recipe, and this one could not know.
  */
@@ -22,11 +24,15 @@ const LIMIT_MS = DAYS_TO_RECOVER * DAY_MS;
 /** By its own clock, a longer time between two looks doesn't count. */
 export const LONGEST_STEP_MS = 7 * DAY_MS;
 
-/** What a clock says (ms), and whether it is the server's. */
-export type ClockReading = Readonly<{ now: number; isServer: boolean }>;
+/**
+ * What a clock says (ms): the server's of a space, or this device's own. `space` is another one
+ * each time that the device joins, also the same space (the `id` of `MembershipState`).
+ */
+export type ClockReading = Readonly<{ now: number; space?: string }>;
 
 /** What this device remembers between looks. It never syncs. */
 export type DeletionClock = Readonly<{
+  /** By its own clock, the highest time that it has seen. */
   last?: ClockReading;
   /** Whether it ever saw the server's clock, so others may have these recipes. */
   hasSynced: boolean;
@@ -40,9 +46,10 @@ export const NEW_CLOCK: DeletionClock = { hasSynced: false, counted: 0, seen: ne
 
 type Marks = readonly Pick<DeletedRecipe, 'id' | 'deletedAt'>[];
 
-function timePassed(last: ClockReading | undefined, { now, isServer }: ClockReading): number {
-  const passed = last === undefined ? 0 : Math.max(0, now - last.now);
-  return (last?.isServer && isServer) || passed <= LONGEST_STEP_MS ? passed : 0;
+/** Between two looks at the same clock. */
+function timePassed(last: ClockReading, { now, space }: ClockReading): number {
+  const passed = Math.max(0, now - last.now);
+  return space !== undefined || passed <= LONGEST_STEP_MS ? passed : 0;
 }
 
 /** The clock after looking at it now, with these recipes deleted. */
@@ -51,14 +58,18 @@ export function lookAtClock(
   marks: Marks,
   reading: ClockReading,
 ): DeletionClock {
-  const counted = clock.counted + timePassed(clock.last, reading);
+  const { last } = clock;
+  const isSameClock = last !== undefined && last.space === reading.space;
+  const counted = clock.counted + (isSameClock ? timePassed(last, reading) : 0);
+  const isServer = reading.space !== undefined;
+  const hasJoined = isServer && !isSameClock;
   return {
-    last: reading,
-    hasSynced: clock.hasSynced || reading.isServer,
+    last: isSameClock && last.now > reading.now ? last : reading,
+    hasSynced: clock.hasSynced || isServer,
     counted,
     seen: new Map(
       marks.map(({ id, deletedAt }) => {
-        const before = clock.seen.get(id);
+        const before = hasJoined ? undefined : clock.seen.get(id);
         // Recovered and deleted again, it starts from zero.
         return [id, before?.deletedAt === deletedAt ? before : { deletedAt, from: counted }];
       }),
@@ -68,7 +79,7 @@ export function lookAtClock(
 
 /** The recipes whose 30 days are over for sure, just after `lookAtClock`. */
 export function expiredRecipes({ last, hasSynced, counted, seen }: DeletionClock): string[] {
-  if (last === undefined || (hasSynced && !last.isServer)) {
+  if (last === undefined || (hasSynced && last.space === undefined)) {
     return [];
   }
   return [...seen].flatMap(([id, { deletedAt, from }]) => {
@@ -121,7 +132,7 @@ export function parseClock(text: string | null): DeletionClock {
     return DAMAGED;
   }
   return {
-    last: { now: last.now, isServer: last.isServer === true },
+    last: { now: last.now, ...(typeof last.space === 'string' && { space: last.space }) },
     hasSynced: hasSynced !== false,
     counted,
     seen: new Map(

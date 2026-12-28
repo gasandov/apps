@@ -78,6 +78,12 @@ export type ConnectionOptions = Readonly<{
   surroundings: Surroundings;
   /** See `ExchangeAccess`. */
   onRecipesLost: (recipes: readonly LostRecipe[]) => void;
+  /**
+   * Called once for each connection, when the server has just said that this device has all that
+   * it has. That isn't true for long, so ask `isStillUpToDate` again right before anything that
+   * depends on it. `synced` is not enough: later exchanges don't wait for the server's answer.
+   */
+  onUpToDate?: (isStillUpToDate: () => boolean) => void;
 }>;
 
 /**
@@ -91,6 +97,7 @@ export function createSyncConnection({
   access,
   surroundings,
   onRecipesLost,
+  onUpToDate,
 }: ConnectionOptions): SyncConnection {
   const { now, monotonicNow, setTimer, isVisible } = surroundings;
   const attempts = createDailyAttempts(surroundings.storage, now);
@@ -220,6 +227,7 @@ export function createSyncConnection({
       merge: storage.merge,
       saveToDisk: storage.save,
       onRecipesLost,
+      onUpToDate,
       onProgress: showProgress,
       onOpen() {
         if (isFirstSync) {

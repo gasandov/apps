@@ -32,6 +32,8 @@ export type Exchange = Readonly<{
    * Call `receive` next, which makes deletions win over what was just copied.
    */
   send: (size: number) => PartResult;
+  /** Whether the saved store has all that the relay has, with nothing left out here or there. */
+  isAllCopied: () => boolean;
   /** How long (ms) until the first change that was left out can go; undefined if none was. */
   heldFor: () => number | undefined;
 }>;
@@ -115,6 +117,8 @@ export function createExchange(
       heldThere = result.heldUntil;
       return result;
     },
+    isAllCopied: () =>
+      heldHere === undefined && heldThere === undefined && hashOf(relay) === received,
     heldFor() {
       const waits = [
         ...(heldHere === undefined ? [] : [heldHere - now()]),
