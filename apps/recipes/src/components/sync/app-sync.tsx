@@ -14,6 +14,7 @@ import type { MembershipStore } from '@/lib/sync/membership';
 import { membershipStorage } from '@/lib/sync/membership-storage';
 import {
   addDismissed,
+  CODE_IN_DOUBT,
   delayOf,
   isOfOneTab,
   NONE_DISMISSED,
@@ -81,9 +82,11 @@ function useLasting(problem?: SyncProblem): SyncProblem | undefined {
   return lasting === problem ? problem : undefined;
 }
 
-type SyncNoticesProviderProps = Readonly<PropsWithChildren<{ membershipId?: string }>>;
+type SyncNoticesProviderProps = Readonly<
+  PropsWithChildren<{ membershipId?: string; codeMayBeOld: boolean }>
+>;
 
-function SyncNoticesProvider({ membershipId, children }: SyncNoticesProviderProps) {
+function SyncNoticesProvider({ membershipId, codeMayBeOld, children }: SyncNoticesProviderProps) {
   const store = useAppStore();
   const { state } = useSync();
   const find = () => findTooLarge(store);
@@ -95,16 +98,24 @@ function SyncNoticesProvider({ membershipId, children }: SyncNoticesProviderProp
   const { tooLarge, dismissedHere } = seen;
   const recipes = useKept(keptLost, NONE_LOST, membershipId);
   const dismissed = useKept(keptDismissed, NONE_DISMISSED, membershipId);
-  const lasting = useLasting(seen.problem);
-  const isDismissed =
-    lasting !== undefined && [...dismissed, ...dismissedHere].includes(lasting.key);
-  const problem = membershipId === undefined || isDismissed ? undefined : lasting;
+  // A removed device can't ask for a new code.
+  const isRevoked = state.status === 'stopped' && state.reason === 'revoked';
+  const lasting = [
+    useLasting(seen.problem),
+    useLasting(codeMayBeOld && !isRevoked ? CODE_IN_DOUBT : undefined),
+  ];
+  const problem =
+    membershipId === undefined
+      ? undefined
+      : lasting.find(
+          (one) => one !== undefined && ![...dismissed, ...dismissedHere].includes(one.key),
+        );
 
   useEffect(() => {
     if (membershipId !== undefined) {
-      keptDismissed.update(membershipId, (before) => stillDismissed(before, state));
+      keptDismissed.update(membershipId, (before) => stillDismissed(before, state, codeMayBeOld));
     }
-  }, [membershipId, state]);
+  }, [membershipId, state, codeMayBeOld]);
 
   function dismissLost() {
     if (membershipId !== undefined) {
@@ -149,7 +160,12 @@ export function AppSync({
         }
       }}
     >
-      <SyncNoticesProvider membershipId={membershipId}>{children}</SyncNoticesProvider>
+      <SyncNoticesProvider
+        membershipId={membershipId}
+        codeMayBeOld={state.status === 'member' && state.codeMayBeOld}
+      >
+        {children}
+      </SyncNoticesProvider>
     </SyncProvider>
   );
 }

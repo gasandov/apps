@@ -8,6 +8,8 @@ type ConfirmActionsProps = Readonly<{
   cancelLabel: string;
   /** Shows the confirm button in the destructive style, for deletes. */
   destructive?: boolean;
+  /** Instead of the confirm label while it is being done. Presses on it do nothing then. */
+  busyLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }>;
@@ -20,20 +22,25 @@ export function ConfirmActions({
   confirmLabel,
   cancelLabel,
   destructive = false,
+  busyLabel,
   onConfirm,
   onCancel,
 }: ConfirmActionsProps) {
+  const isBusy = busyLabel !== undefined;
   return (
     <HStack space="md" className="flex-wrap justify-end">
-      <Button variant="outline" className="min-h-11" onPress={onCancel}>
-        <ButtonText>{cancelLabel}</ButtonText>
+      <Button variant="outline" className="min-h-12" onPress={onCancel}>
+        <ButtonText className="shrink text-center">{cancelLabel}</ButtonText>
       </Button>
       <Button
         variant={destructive ? 'destructive' : 'default'}
-        className="min-h-11"
-        onPress={onConfirm}
+        className={`min-h-12 ${isBusy ? 'opacity-40' : ''}`}
+        // Not really disabled while busy: it would lose the focus.
+        aria-disabled={isBusy}
+        aria-busy={isBusy}
+        onPress={isBusy ? undefined : onConfirm}
       >
-        <ButtonText>{confirmLabel}</ButtonText>
+        <ButtonText className="shrink text-center">{busyLabel ?? confirmLabel}</ButtonText>
       </Button>
     </HStack>
   );

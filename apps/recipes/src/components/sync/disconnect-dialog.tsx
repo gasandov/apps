@@ -4,15 +4,20 @@ import { Platform } from 'react-native';
 import { AppDialog } from '@/components/app-dialog';
 import { ConfirmActions } from '@/components/confirm-dialog';
 import { FieldError } from '@/components/recipes/form-field';
+import { DialogButton } from '@/components/sync/dialog-button';
 import { SyncCode } from '@/components/sync/sync-code';
 import { Text } from '@/components/ui/text';
+import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
 import { appMembership } from '@/lib/sync/app-membership';
 import { textOfSyncError } from '@/lib/sync/sync-view';
 
 export type Leaving = Readonly<{
-  /** `member` shows the code, as it may be the only copy. */
-  reason: 'member' | 'revoked' | 'unreadable';
+  /**
+   * `member` shows the code, as it may be the only copy. `codeInDoubt` is a member that may have no
+   * code that works, so it offers a new one first.
+   */
+  reason: 'member' | 'codeInDoubt' | 'revoked' | 'unreadable';
   /** The code to save first, if it is known to be good. */
   code?: string;
 }>;
@@ -20,6 +25,8 @@ export type Leaving = Readonly<{
 type DisconnectDialogProps = Readonly<{
   visible: boolean;
   leaving: Leaving;
+  /** Instead of leaving, the person wants a new code. */
+  onReplaceCode: () => void;
   /** This device has left. */
   onLeft: () => void;
   onClose: () => void;
@@ -30,6 +37,7 @@ type DisconnectDialogProps = Readonly<{
 export function DisconnectDialog({
   visible,
   leaving,
+  onReplaceCode,
   onLeft,
   onClose,
   onClosed,
@@ -42,6 +50,7 @@ export function DisconnectDialog({
     setShown(leaving);
   }
   const { reason, code } = shown;
+  const isConnected = reason === 'member' || reason === 'codeInDoubt';
   const [error, setError] = useState<'storage' | 'busy'>();
 
   async function disconnect() {
@@ -77,17 +86,30 @@ export function DisconnectDialog({
       onBackdropPress={close}
       onClosed={onClosed}
       footer={
-        <ConfirmActions
-          confirmLabel={texts.confirm}
-          cancelLabel={strings.cancel}
-          destructive
-          onConfirm={() => void disconnect()}
-          onCancel={close}
-        />
+        <VStack space="md">
+          {reason === 'codeInDoubt' ? (
+            <DialogButton
+              label={strings.replaceCode}
+              onPress={() => {
+                close();
+                onReplaceCode();
+              }}
+            />
+          ) : null}
+          <ConfirmActions
+            confirmLabel={texts.confirm}
+            cancelLabel={strings.cancel}
+            destructive
+            onConfirm={() => void disconnect()}
+            onCancel={close}
+          />
+        </VStack>
       }
     >
-      <Text>{reason === 'member' ? texts.message : texts[reason]}</Text>
-      {reason === 'member' ? <Text bold>{texts.saveCode}</Text> : null}
+      <Text>{isConnected ? texts.message : texts[reason]}</Text>
+      {isConnected ? (
+        <Text bold>{reason === 'member' ? texts.saveCode : texts.codeInDoubt}</Text>
+      ) : null}
       {code === undefined ? null : <SyncCode code={code} />}
       <FieldError
         message={error === undefined ? undefined : textOfSyncError(error, Platform.OS === 'web')}

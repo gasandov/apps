@@ -9,7 +9,8 @@ import type { TooLarge } from './too-large';
  * nor the mock recipes of development: the card in Ajustes says those.
  *
  * Each is about what the space refused after it let the device in (`content`), about the whole
- * device, or only about one tab, while another one may sync well.
+ * device, or only about one tab, while another one may sync well. The one about the code has nothing
+ * to do with the connection: see `codeMayBeOld` in `MembershipState`.
  */
 const KINDS = {
   spaceFull: 'content',
@@ -20,6 +21,7 @@ const KINDS = {
   wrongClock: 'device',
   tooManyConnections: 'tab',
   notLoaded: 'tab',
+  codeInDoubt: 'code',
 } as const;
 
 export type SyncProblem = Readonly<{
@@ -37,6 +39,9 @@ export const delayOf = ({ kind }: SyncProblem) =>
   kind === 'notLoaded' ? NOT_LOADED_DELAY_MS : DELAY_MS;
 
 const problem = (kind: SyncProblem['kind']): SyncProblem => ({ kind, key: kind });
+
+/** Without a code that works, losing this device could mean losing the recipes in the cloud. */
+export const CODE_IN_DOUBT = problem('codeInDoubt');
 
 function problemOf(state: AppSyncState, tooLarge: TooLarge | undefined): SyncProblem | undefined {
   if (state.status === 'waiting') {
@@ -92,21 +97,21 @@ export function parseDismissed(saved: unknown): Dismissed {
 /**
  * Without the ones that are solved, whose notice may show again if they come back. Only a finished
  * exchange solves everything. A space that refuses what it gets has let the device in, so
- * nothing was wrong with the connection.
+ * nothing was wrong with the connection. Only a new code settles a doubt about the code.
  */
-export function stillDismissed(before: Dismissed, state: AppSyncState): Dismissed {
-  if (state.status === 'synced' && !state.isWorking && !state.hasProblem) {
-    return NONE_DISMISSED;
-  }
-  if (
-    state.status !== 'stopped' ||
-    (state.reason !== 'spaceFull' && state.reason !== 'partTooLarge')
-  ) {
-    return before;
-  }
+export function stillDismissed(
+  before: Dismissed,
+  state: AppSyncState,
+  codeMayBeOld = false,
+): Dismissed {
+  const isDone = state.status === 'synced' && !state.isWorking && !state.hasProblem;
+  const isLetIn =
+    state.status === 'stopped' && (state.reason === 'spaceFull' || state.reason === 'partTooLarge');
   const isConnection = (key: string) =>
     Object.entries(KINDS).some(([kind, about]) => kind === key && about !== 'content');
-  const left = before.filter((key) => !isConnection(key));
+  const isSolved = (key: string) =>
+    key === CODE_IN_DOUBT.key ? !codeMayBeOld : isDone || (isLetIn && isConnection(key));
+  const left = before.filter((key) => !isSolved(key));
   return left.length === before.length ? before : left.length === 0 ? NONE_DISMISSED : left;
 }
 
@@ -163,6 +168,8 @@ export function textOfProblem(
       const { browser, phone } = notices.notLoaded;
       return { title: status.notLoaded.title, message: isWeb ? browser : phone };
     }
+    case 'codeInDoubt':
+      return notices.codeInDoubt;
     case 'revoked':
     case 'spaceFull':
     case 'partTooLarge':

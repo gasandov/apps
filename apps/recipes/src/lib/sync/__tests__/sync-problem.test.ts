@@ -7,6 +7,7 @@ import type { AppSyncState } from '@/sync/sync-switch';
 
 import {
   addDismissed,
+  CODE_IN_DOUBT,
   nextProblem,
   NONE_DISMISSED,
   parseDismissed,
@@ -128,6 +129,13 @@ describe('a dismissed notice', () => {
     expect(stillDismissed(['wrongClock'], stopped('spaceFull'))).toBe(NONE_DISMISSED);
     const longText = ['longText:a'];
     expect(stillDismissed(longText, stopped('spaceFull'))).toBe(longText);
+  });
+
+  it('about the code ends only with a new code', () => {
+    const dismissed = addDismissed([clock.key], CODE_IN_DOUBT);
+    expect(stillDismissed(dismissed, synced(), true)).toEqual([CODE_IN_DOUBT.key]);
+    expect(stillDismissed(dismissed, waiting('noConnection'), true)).toBe(dismissed);
+    expect(stillDismissed(dismissed, waiting('noConnection'))).toEqual([clock.key]);
   });
 
   it('is kept once, and not many of them', () => {

@@ -271,6 +271,36 @@ describe('a problem that needs the person', () => {
     expect(problem()).toBeUndefined();
   });
 
+  it('is a code that may not work, although all is synced, until there is a new one', async () => {
+    const setCode = async (codeMayBeOld: boolean) => {
+      const kept = { id: 'one', code: 'A', token: 'secret', codeMayBeOld };
+      mockKept.set(MEMBERSHIP_KEY, JSON.stringify(kept));
+      await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
+    };
+    const { become } = await openMember(SYNCED);
+    await setCode(true); // As the app finds it if it was closed before the answer.
+    await wait(6_000);
+    expect(problem()).toBe('codeInDoubt');
+    await become(WRONG_CLOCK);
+    await wait(6_000);
+    expect(problem()).toBe('wrongClock');
+    await act(async () => seen.at(-1)?.dismissProblem());
+    expect(problem()).toBe('codeInDoubt');
+    await act(async () => seen.at(-1)?.dismissProblem());
+    await become(SYNCED);
+    await wait(6_000);
+    expect(problem()).toBeUndefined();
+    await setCode(false);
+    await setCode(true);
+    await wait(6_000);
+    expect(problem()).toBe('codeInDoubt');
+    await become({ status: 'stopped', reason: 'revoked' });
+    await wait(6_000);
+    expect(problem()).toBe('revoked');
+    await act(async () => seen.at(-1)?.dismissProblem());
+    expect(problem()).toBeUndefined();
+  });
+
   it('ends with the space', async () => {
     await openMember({ status: 'stopped', reason: 'revoked' });
     await wait(6_000);

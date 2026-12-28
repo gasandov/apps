@@ -116,6 +116,22 @@ export function textOfSyncError(error: MembershipErrorKind, isWeb: boolean): str
   return error === 'storage' ? forPlace(errors.storage, isWeb) : errors[error];
 }
 
+/** Why there is no new code, and whether the one before is still good. */
+export function textOfReplaceError(
+  error: MembershipErrorKind,
+  { codeMayBeOld, isWeb }: Readonly<{ codeMayBeOld: boolean; isWeb: boolean }>,
+): string {
+  if (error === 'revoked') {
+    return texts.stopped.revoked.detail;
+  }
+  const text = textOfSyncError(error, isWeb);
+  if (error === 'code_in_doubt' || error === 'not_member') {
+    return text; // It already says it all.
+  }
+  const { inDoubt, unchanged } = es.sync.replaceDialog;
+  return `${text} ${codeMayBeOld ? inDoubt : unchanged}`;
+}
+
 /** Why this device can't start to sync, if it can't: what it joins would be lost on closing. */
 export function whyCannotStart(storageStatus: StorageStatus, isWeb: boolean): string | undefined {
   const { memoryOnly, refused } = es.sync.cannotStart;
