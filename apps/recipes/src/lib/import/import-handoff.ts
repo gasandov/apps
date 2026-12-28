@@ -3,6 +3,9 @@ import type { MissingField } from '@apps/shared';
 import type { RecipeDraft } from '../recipe-draft';
 import type { SourceType } from '@/store/recipes';
 
+import { parseImportedDraft } from './parse-imported-draft';
+import { waitingDraft } from './waiting-draft';
+
 /** An imported draft waiting to be reviewed in "Nueva receta". */
 export type ImportedDraft = Readonly<{
   draft: RecipeDraft;
@@ -13,19 +16,29 @@ export type ImportedDraft = Readonly<{
 
 let pending: ImportedDraft | undefined;
 
-/** Leaves an imported draft for "Nueva receta" to pick up on the next screen. */
+/**
+ * Leaves an imported draft for "Nueva receta" to pick up on the next screen. On web that screen may
+ * fail to load, after a deploy or with no network, and it takes loading the page again to open it.
+ * So the draft is also kept in the tab until the form has it.
+ */
 export function setImportedDraft(imported: ImportedDraft): void {
   pending = imported;
+  waitingDraft.write(JSON.stringify(imported));
 }
 
 /** The draft that is waiting, if any. It stays: React may render a screen more than once while it opens. */
 export function peekImportedDraft(): ImportedDraft | undefined {
+  if (pending === undefined) {
+    const text = waitingDraft.read();
+    pending = text === null ? undefined : parseImportedDraft(text);
+  }
   return pending;
 }
 
 /** Takes the imported draft, if any; it is handed over once. */
 export function takeImportedDraft(): ImportedDraft | undefined {
-  const imported = pending;
+  const imported = peekImportedDraft();
   pending = undefined;
+  waitingDraft.clear();
   return imported;
 }
