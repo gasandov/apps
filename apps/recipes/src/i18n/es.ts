@@ -16,6 +16,8 @@ export const es = {
     screenTitle: 'No se pudo abrir esta pantalla',
     message:
       'Puede que no tengas conexión o que haya una versión nueva. Tus recetas guardadas no se borran.',
+    offline:
+      'No tienes conexión a internet. Cuando vuelva, aquí podrás cargarla de nuevo. Tus recetas guardadas no se borran.',
     reload: 'Volver a cargar',
   },
   backup: {
