@@ -65,6 +65,13 @@ export type MembershipState =
        * arrived. `settleDoubt` and each connection find out; if it is old, ask for another.
        */
       codeMayBeOld: boolean;
+      /** The server said so. Known only while the app is open: each connection finds out again. */
+      codeIsOld: boolean;
+      /**
+       * When the last request for a new code that has no answer was noted (ms), however long ago.
+       * See `msUntilSettled`.
+       */
+      askedAt?: number;
       /** The same object until the device leaves the space, also with a new code. */
       access: SyncAccess;
     }>;
@@ -132,7 +139,17 @@ export type MembershipDeps = Readonly<{
 /** After these, the server may have replaced the code, or another device did. */
 const CODE_IN_DOUBT: ReadonlySet<SyncErrorKind> = new Set(['offline', 'unavailable', 'revoked']);
 
-const isRunning = ({ at }: Asking) => Math.abs(Date.now() - at) < ASKING_LIMIT_MS;
+const isRunning = ({ at }: Pick<Asking, 'at'>) => Math.abs(Date.now() - at) < ASKING_LIMIT_MS;
+
+/** How long a request noted at `askedAt` may still change the code, so nobody can know it yet. */
+export function msUntilSettled(askedAt?: number): number {
+  return askedAt !== undefined && isRunning({ at: askedAt })
+    ? askedAt + ASKING_LIMIT_MS - Date.now()
+    : 0;
+}
+
+const lastOf = (asking: readonly Asking[]) =>
+  asking.length === 0 ? undefined : Math.max(...asking.map(({ at }) => at));
 
 /** None in what an earlier version of the app kept. */
 function parseAsking(saved: unknown): readonly Asking[] {
@@ -188,16 +205,36 @@ export function createMembershipStore({
   let knownText: string | null | undefined;
   let membership: Membership | undefined;
   let state: MembershipState | undefined;
-  /** The server has said all that it can of this code: that it is old, or nothing (older API). */
-  let answeredCode: string | undefined;
+  /** The server said that this one no longer works. It never will again. */
+  let oldCode: string | undefined;
+  /** An older server, which can't say it, was asked about this one. */
+  let unknownCode: string | undefined;
 
   function toState(next: Membership): MembershipState {
     const access =
       state?.status === 'member' && membership?.id === next.id
         ? state.access
         : createSyncAccess(next.id, (signal) => getTicket(next, signal), firstSync);
-    const { code, codeMayBeOld } = next;
-    return { status: 'member', id: next.id, code: formatSyncCode(code), codeMayBeOld, access };
+    const codeIsOld = next.code === oldCode;
+    return {
+      status: 'member',
+      id: next.id,
+      code: formatSyncCode(next.code),
+      codeMayBeOld: next.codeMayBeOld || codeIsOld, // Also if that couldn't be written.
+      codeIsOld,
+      askedAt: lastOf(next.asking),
+      access,
+    };
+  }
+
+  function tellWatchers() {
+    for (const watcher of [...watchers]) {
+      try {
+        watcher();
+      } catch (error) {
+        console.error('The sync membership could not be shown', error);
+      }
+    }
   }
 
   function take(text: string | null): MembershipState {
@@ -212,13 +249,7 @@ export function createMembershipStore({
     knownText = text;
     membership = next;
     if (!isFirst) {
-      for (const watcher of [...watchers]) {
-        try {
-          watcher();
-        } catch (error) {
-          console.error('The sync membership could not be shown', error);
-        }
-      }
+      tellWatchers();
     }
     return current;
   }
@@ -249,11 +280,12 @@ export function createMembershipStore({
 
   /** Notes what the server said of the code in `asked`, unless another one is kept by now. */
   function learn(asked: Membership, wasSettled: boolean, codeIsCurrent?: boolean) {
-    if (codeIsCurrent !== true) {
-      answeredCode = asked.code;
-    }
     if (codeIsCurrent === undefined) {
+      unknownCode = asked.code;
       return;
+    }
+    if (!codeIsCurrent) {
+      oldCode = asked.code;
     }
     try {
       take(storage.getItem(MEMBERSHIP_KEY));
@@ -267,9 +299,15 @@ export function createMembershipStore({
     // A code that was replaced never works again. One that works may still be replaced by a request
     // that was running then, or that was noted since.
     const hasNewRequest = now.asking.some(({ id }) => asked.asking.every((one) => one.id !== id));
-    if (!codeIsCurrent && !now.codeMayBeOld) {
-      save({ ...now, codeMayBeOld: true });
-    } else if (codeIsCurrent && now.codeMayBeOld && wasSettled && !hasNewRequest) {
+    if (!codeIsCurrent) {
+      if (!now.codeMayBeOld) {
+        save({ ...now, codeMayBeOld: true });
+      }
+      if (state?.status === 'member' && !state.codeIsOld) {
+        state = toState(now);
+        tellWatchers();
+      }
+    } else if (now.codeMayBeOld && wasSettled && !hasNewRequest) {
       save({ ...now, codeMayBeOld: false, asking: [] });
     }
   }
@@ -419,12 +457,12 @@ export function createMembershipStore({
       }
       async function check(againMs: number) {
         const asked = membership;
-        if (!asked?.codeMayBeOld || asked.code === answeredCode) {
+        if (!asked?.codeMayBeOld || [oldCode, unknownCode].includes(asked.code)) {
           return;
         }
         const running = asked.asking.filter(isRunning);
         if (running.length > 0) {
-          plan(Math.max(...running.map(({ at }) => at)) + ASKING_LIMIT_MS - Date.now(), againMs);
+          plan(msUntilSettled(lastOf(running)), againMs);
           return;
         }
         // Nobody uses the ticket. If it is refused, the next connection says what is wrong.

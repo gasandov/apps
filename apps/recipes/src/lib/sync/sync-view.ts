@@ -119,16 +119,26 @@ export function textOfSyncError(error: MembershipErrorKind, isWeb: boolean): str
 /** Why there is no new code, and whether the one before is still good. */
 export function textOfReplaceError(
   error: MembershipErrorKind,
-  { codeMayBeOld, isWeb }: Readonly<{ codeMayBeOld: boolean; isWeb: boolean }>,
+  {
+    codeMayBeOld,
+    codeIsOld,
+    isWeb,
+  }: Readonly<{ codeMayBeOld: boolean; codeIsOld: boolean; isWeb: boolean }>,
 ): string {
   if (error === 'revoked') {
     return texts.stopped.revoked.detail;
+  }
+  const { inDoubt, isOld, unchanged } = es.sync.replaceDialog;
+  if (error === 'code_in_doubt' && codeIsOld) {
+    return isOld; // The server has answered: there is nothing to wait for.
   }
   const text = textOfSyncError(error, isWeb);
   if (error === 'code_in_doubt' || error === 'not_member') {
     return text; // It already says it all.
   }
-  const { inDoubt, unchanged } = es.sync.replaceDialog;
+  if (codeIsOld) {
+    return `${text} ${isOld}`;
+  }
   return `${text} ${codeMayBeOld ? inDoubt : unchanged}`;
 }
 

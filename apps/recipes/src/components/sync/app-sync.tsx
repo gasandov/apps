@@ -14,11 +14,13 @@ import type { MembershipState, MembershipStore } from '@/lib/sync/membership';
 import { membershipStorage } from '@/lib/sync/membership-storage';
 import {
   addDismissed,
-  CODE_IN_DOUBT,
+  type CodeState,
   delayOf,
+  isDismissed,
   isOfOneTab,
   NONE_DISMISSED,
   parseDismissed,
+  problemOfCode,
   seeSync,
   stillDismissed,
   type SyncProblem,
@@ -69,27 +71,28 @@ function useKept<Value>(kept: Kept<Value>, empty: Value, id?: string): Value {
   return useSyncExternalStore(id === undefined ? noWatch : kept.watch, getState, getState);
 }
 
-/** The same problem, once it has lasted a while. */
-function useLasting(problem?: SyncProblem): SyncProblem | undefined {
+/** The same problem, once it has lasted a while. `askedAt`: see `delayOf`. */
+function useLasting(problem?: SyncProblem, askedAt?: number): SyncProblem | undefined {
   const [lasting, setLasting] = useState<SyncProblem>();
   useEffect(() => {
     if (problem === undefined) {
       return undefined;
     }
-    const timer = setTimeout(() => setLasting(problem), delayOf(problem));
+    const timer = setTimeout(() => setLasting(problem), delayOf(problem, askedAt));
     return () => {
       clearTimeout(timer);
       setLasting(undefined); // The same object may come back later, and has to last again.
     };
-  }, [problem]);
+  }, [problem, askedAt]);
   return lasting === problem ? problem : undefined;
 }
 
+/** Without `code`, this device isn't in a space. */
 type SyncNoticesProviderProps = Readonly<
-  PropsWithChildren<{ membershipId?: string; codeMayBeOld: boolean }>
+  PropsWithChildren<{ membershipId?: string; code?: CodeState }>
 >;
 
-function SyncNoticesProvider({ membershipId, codeMayBeOld, children }: SyncNoticesProviderProps) {
+function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProviderProps) {
   const store = useAppStore();
   const { state } = useSync();
   const find = () => findTooLarge(store);
@@ -105,20 +108,20 @@ function SyncNoticesProvider({ membershipId, codeMayBeOld, children }: SyncNotic
   const isRevoked = state.status === 'stopped' && state.reason === 'revoked';
   const lasting = [
     useLasting(seen.problem),
-    useLasting(codeMayBeOld && !isRevoked ? CODE_IN_DOUBT : undefined),
+    useLasting(isRevoked ? undefined : problemOfCode(code), code?.askedAt),
   ];
   const problem =
     membershipId === undefined
       ? undefined
       : lasting.find(
-          (one) => one !== undefined && ![...dismissed, ...dismissedHere].includes(one.key),
+          (one) => one !== undefined && !isDismissed([...dismissed, ...dismissedHere], one),
         );
 
   useEffect(() => {
     if (membershipId !== undefined) {
-      keptDismissed.update(membershipId, (before) => stillDismissed(before, state, codeMayBeOld));
+      keptDismissed.update(membershipId, (before) => stillDismissed(before, state, code));
     }
-  }, [membershipId, state, codeMayBeOld]);
+  }, [membershipId, state, code]);
 
   function dismissLost() {
     if (membershipId !== undefined) {
@@ -182,7 +185,7 @@ export function AppSync({
       <CodeCheck membership={membership} current={state} />
       <SyncNoticesProvider
         membershipId={membershipId}
-        codeMayBeOld={state.status === 'member' && state.codeMayBeOld}
+        code={state.status === 'member' ? state : undefined}
       >
         {children}
       </SyncNoticesProvider>

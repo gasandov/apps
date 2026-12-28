@@ -5,6 +5,7 @@ import {
   type MembershipState,
   type MembershipStorage,
   type MembershipStore,
+  msUntilSettled,
 } from '../membership';
 import { FIRST_SYNC_KEY } from '../sync-access';
 
@@ -91,13 +92,15 @@ function accessOf(membership: MembershipStore) {
   return state.access;
 }
 
-const member = (letter: string, codeMayBeOld = false): MembershipState => ({
-  status: 'member',
-  id: expect.any(String),
-  code: shown(letter),
-  codeMayBeOld,
-  access: expect.any(Object),
-});
+const member = (letter: string, codeMayBeOld = false, codeIsOld = false): MembershipState =>
+  expect.objectContaining({
+    status: 'member',
+    id: expect.any(String),
+    code: shown(letter),
+    codeMayBeOld,
+    codeIsOld,
+    access: expect.any(Object),
+  });
 
 it('creates a space and keeps it', async () => {
   const device = createDevice();
@@ -430,6 +433,33 @@ describe('joining, when nobody waits for the answer any more', () => {
   });
 });
 
+it('says when the last request was noted, for as long as its answer does not come', async () => {
+  jest.useFakeTimers();
+  const device = createDevice();
+  let answer = {};
+  const { membership } = device.open({
+    replaceCode: async () => {
+      answer = { ...membership.getState() };
+      return { error: 'offline' };
+    },
+  });
+  await membership.createSpace();
+  expect(membership.getState()).toHaveProperty('askedAt', undefined);
+  const at = Date.now();
+  await membership.replaceCode();
+  expect(answer).toMatchObject({ askedAt: at });
+  expect(msUntilSettled(at)).toBe(60_000);
+  jest.advanceTimersByTime(59_000);
+  expect(msUntilSettled(at)).toBe(1_000);
+  jest.advanceTimersByTime(1_000);
+  expect(msUntilSettled(at)).toBe(0);
+  expect(msUntilSettled(Date.now() + 10 * 60_000)).toBe(0); // The clock was set back.
+  expect(msUntilSettled()).toBe(0);
+  // When the app opens again it is still there, although it no longer counts.
+  expect(device.open().membership.getState()).toMatchObject({ askedAt: at });
+  jest.useRealTimers();
+});
+
 describe('disconnecting', () => {
   it('forgets first, and then tells the server', async () => {
     const device = createDevice();
@@ -674,8 +704,15 @@ describe('what the server says of the kept code with each ticket', () => {
     const device = createKept({ codeMayBeOld: before });
     const { membership } = device.open(saying(codeIsCurrent));
     const access = accessOf(membership);
+    const onChange = jest.fn();
+    membership.watch(onChange);
     expect(await access.getTicket(signal)).toMatchObject(ticket);
-    expect(membership.getState()).toEqual(member('A', after));
+    expect(membership.getState()).toEqual(member('A', after, codeIsCurrent === false));
+    // Also if the doubt was there already, now that it is sure.
+    expect(onChange).toHaveBeenCalledTimes(before !== after || codeIsCurrent === false ? 1 : 0);
+    onChange.mockClear();
+    await access.getTicket(signal);
+    expect(onChange).not.toHaveBeenCalled();
     expect(device.open().membership.getState()).toEqual(member('A', after));
     expect(accessOf(membership)).toBe(access);
   });
@@ -741,7 +778,7 @@ describe('what the server says of the kept code with each ticket', () => {
       }),
     );
     await accessOf(membership).getTicket(signal);
-    expect(membership.getState()).toEqual({ ...member('A', true), id: 'two' });
+    expect(membership.getState()).toMatchObject({ id: 'two', codeMayBeOld: true });
   });
 
   it.each(['canRead', 'canWrite'] as const)('never stops the connection: no %s', async (can) => {
@@ -751,6 +788,10 @@ describe('what the server says of the kept code with each ticket', () => {
     const { membership } = device.open(saying(false, async () => void (device[can] = works)));
     expect(await accessOf(membership).getTicket(signal)).toMatchObject(ticket);
     expect(device.kept).toBe(kept);
+    // Without a way to write it, the open app still knows.
+    expect(membership.getState()).toEqual(
+      can === 'canWrite' ? member('A', true, true) : member('A'),
+    );
     [works, device[can]] = [true, true];
     await accessOf(membership).getTicket(signal);
     expect(device.kept).not.toBe(kept);
@@ -779,7 +820,7 @@ describe('what the server says of the kept code with each ticket', () => {
       membership.settleDoubt();
       await jest.advanceTimersByTimeAsync(60 * 60_000);
       expect(client.getTicket).toHaveBeenCalledTimes(1);
-      expect(membership.getState()).toEqual(member('A', true));
+      expect(membership.getState()).toEqual(member('A', true, isCurrent === false));
     });
 
     it('is asked again later and later if there is no answer, until it is stopped', async () => {

@@ -311,23 +311,92 @@ describe('a problem that needs the person', () => {
     expect(problem()).toBeUndefined();
   });
 
-  it('is a code that may not work only until the server says that it does', async () => {
-    const reply = Response.json({}, { status: 201 });
-    // Its real one takes longer than the clock of the test.
-    reply.json = async () => ({ ticket: 't', serverTime: 1, codeIsCurrent: true });
-    mockFetch.mockResolvedValue(reply);
-    const { become } = await openMember();
-    const kept = { id: 'one', code: 'A', token: 'secret', codeMayBeOld: true };
-    mockKept.set(MEMBERSHIP_KEY, JSON.stringify(kept));
-    await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
-    await wait(6_000);
-    expect(problem()).toBe('codeInDoubt');
-    expect(mockFetch).not.toHaveBeenCalled(); // Not without a connection.
-    await become(SYNCED);
-    await wait(100);
-    expect(problem()).toBeUndefined();
-    await wait(60 * 60_000);
-    expect(mockFetch).toHaveBeenCalledTimes(1);
+  describe('about a code in doubt', () => {
+    /** Another code each time, as the app remembers which ones are old. */
+    let codes = 0;
+    function serverSays(codeIsCurrent: boolean) {
+      const reply = Response.json({}, { status: 201 });
+      // Its real one takes longer than the clock of the test.
+      reply.json = async () => ({ ticket: 't', serverTime: 1, codeIsCurrent });
+      mockFetch.mockResolvedValue(reply);
+    }
+    /** What a lost answer leaves on the device, `ago` (ms). */
+    async function keepDoubt(ago: number) {
+      const asking = [{ id: 'lost', at: Date.now() - ago, isMixed: false }];
+      const code = `CODE${++codes}`;
+      const kept = { id: 'one', code, token: 'secret', codeMayBeOld: true, asking };
+      mockKept.set(MEMBERSHIP_KEY, JSON.stringify(kept));
+      await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
+    }
+    const dismiss = () => act(async () => seen.at(-1)?.dismissProblem());
+
+    it.each([
+      ['synced', SYNCED],
+      ['firstSync', { status: 'firstSync', done: 0, total: 0, hasProblem: false }],
+    ] as const)('ends if the server says that it works, once %s', async (_status, connected) => {
+      serverSays(true);
+      const { become } = await openMember();
+      await keepDoubt(60_000);
+      await wait(6_000);
+      expect(problem()).toBe('codeInDoubt');
+      expect(mockFetch).not.toHaveBeenCalled(); // Not without a connection.
+      await become(connected);
+      await wait(100);
+      expect(problem()).toBeUndefined();
+      await wait(60 * 60_000);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('never shows if the check of the first minute settles it', async () => {
+      serverSays(true);
+      await openMember(SYNCED);
+      await keepDoubt(0);
+      for (let second = 0; second < 70; second++) {
+        await wait(1_000);
+        expect(problem()).toBeUndefined();
+      }
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the request without a connection too, but not a minute more', async () => {
+      await openMember();
+      await keepDoubt(20_000);
+      await wait(44_000);
+      expect(problem()).toBeUndefined();
+      await wait(2_000);
+      expect(problem()).toBe('codeInDoubt');
+    });
+
+    it('shows at once when the server says that the code is old, although it was dismissed', async () => {
+      serverSays(false);
+      const { become } = await openMember();
+      await keepDoubt(60_000);
+      await wait(6_000);
+      await dismiss();
+      expect(problem()).toBeUndefined();
+      await become(SYNCED);
+      await wait(100);
+      expect(problem()).toBe('codeOld');
+      // Dismissed again, it stays so.
+      await dismiss();
+      await wait(60_000);
+      expect(problem()).toBeUndefined();
+    });
+
+    it('stays dismissed when the app opens again and knows only of a doubt', async () => {
+      serverSays(false);
+      await openMember(SYNCED);
+      await keepDoubt(60_000);
+      await wait(100);
+      expect(problem()).toBe('codeOld');
+      await dismiss();
+      await act(async () => root.unmount());
+      root = createTestRoot();
+      await open();
+      await keepDoubt(60_000);
+      await wait(6_000);
+      expect(problem()).toBeUndefined();
+    });
   });
 
   it('ends with the space', async () => {

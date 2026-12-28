@@ -78,6 +78,8 @@ function StatusRow({ look, title, detail, extra }: Omit<SyncView, 'canRetry' | '
 type CodeSectionProps = Readonly<{
   /** Only one that works, as far as this device knows. */
   code?: string;
+  /** Without `code`: the server said that the kept one doesn't work, so there is nothing to wait for. */
+  isOld: boolean;
   isReplacing: boolean;
   onReplace: () => void;
 }>;
@@ -86,9 +88,10 @@ type CodeSectionProps = Readonly<{
  * Shows or hides the code, hidden at first: whoever sees it can change the recipes. Without one that
  * surely works, asking for another is the way to get it.
  */
-function CodeSection({ code, isReplacing, onReplace }: CodeSectionProps) {
+function CodeSection({ code, isOld, isReplacing, onReplace }: CodeSectionProps) {
   const [isShown, setIsShown] = useState(false);
   const strings = es.sync;
+  const whyNoCode = isOld ? strings.codeIsOld : strings.codeMayBeOld;
   useFocusEffect(
     useCallback(() => {
       const hide = () => setIsShown(false);
@@ -104,7 +107,7 @@ function CodeSection({ code, isReplacing, onReplace }: CodeSectionProps) {
   return (
     <>
       {code === undefined ? (
-        <Text bold>{isReplacing ? strings.replaceDialog.pending : strings.codeMayBeOld}</Text>
+        <Text bold>{isReplacing ? strings.replaceDialog.pending : whyNoCode}</Text>
       ) : null}
       <HStack space="md" className="flex-wrap">
         {code === undefined ? null : (
@@ -172,7 +175,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const [openedFrom, setOpenedFrom] = useState<typeof buttons>();
   const creation = useSpaceRequest();
   const replacement = useSpaceRequest();
-  /** What the device kept when the last new code came: another object if it changed since. */
+  /** What the device kept when the last new code came. */
   const [keptAtAnswer, setKeptAtAnswer] = useState(membership);
   const isReplacing = replacement.request.status === 'pending';
 
@@ -180,6 +183,11 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const isMember = membership.status === 'member';
   const isRevoked = isMember && state.status === 'stopped' && state.reason === 'revoked';
   const codeMayBeOld = isMember && membership.codeMayBeOld;
+  const codeIsOld = isMember && membership.codeIsOld;
+  const hasNewerRequest =
+    isMember &&
+    keptAtAnswer.status === 'member' &&
+    (membership.code !== keptAtAnswer.code || membership.askedAt !== keptAtAnswer.askedAt);
   const goodCode = isMember && !isRevoked && !codeMayBeOld ? membership.code : undefined;
   const buttons = isRevoked ? 'revoked' : membership.status;
   const view = viewOfSync(state, {
@@ -338,6 +346,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
           {isRevoked ? null : (
             <CodeSection
               code={goodCode}
+              isOld={codeIsOld}
               isReplacing={isReplacing}
               onReplace={() => open('replace')}
             />
@@ -371,8 +380,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         request={replacement.request}
         goodCode={goodCode}
         codeMayBeOld={codeMayBeOld}
-        // One that couldn't be kept comes with a doubt of its own: that of the one before.
-        isAnswerInDoubt={codeMayBeOld && membership !== keptAtAnswer}
+        codeIsOld={codeIsOld}
+        hasNewerRequest={hasNewerRequest}
         isRevoked={isRevoked}
         onReplace={() => void replaceCode()}
         onClose={close}

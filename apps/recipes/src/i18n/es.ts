@@ -657,6 +657,8 @@ export const es = {
       /** After an error, or if another tab asked too. The app checks it once nothing can change it. */
       inDoubt:
         'Tal vez tu código ya cambió, así que no uses el anterior por ahora. Espera un minuto mientras lo comprobamos. Si la duda sigue, genera otro.',
+      /** The same, once the server has said it. */
+      isOld: 'Tu código anterior ya no funciona. Genera otro y guárdalo.',
     },
     unreadable: {
       title: 'No pudimos leer los datos de sincronización',
@@ -676,7 +678,10 @@ export const es = {
     showCode: 'Mostrar código',
     hideCode: 'Ocultar código',
     codeMayBeOld:
-      'Tal vez tu código ya no funciona, así que no lo mostramos. Genera uno nuevo y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
+      'Tal vez tu código ya no funciona, así que no lo mostramos. Si acabas de pedir uno nuevo, espera un minuto con internet mientras lo comprobamos. Si este aviso sigue, genera otro y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
+    /** The server said so. */
+    codeIsOld:
+      'Tu código ya no funciona. Genera otro y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
     disconnect: 'Desconectar este dispositivo',
     leaveToJoin: 'Desconectar para volver a unirlo',
     retry: 'Reintentar',
@@ -809,6 +814,10 @@ export const es = {
         title: 'Tal vez tu código ya no funciona',
         message: 'Genera uno nuevo en Ajustes y guárdalo para no perder tus recetas de la nube.',
       },
+      codeOld: {
+        title: 'Tu código ya no funciona',
+        message: 'Genera uno nuevo en Ajustes y guárdalo para no perder tus recetas de la nube.',
+      },
       open: 'Ver en Ajustes',
     },
     errors: {
@@ -830,7 +839,7 @@ export const es = {
       not_member: 'Este dispositivo no está conectado.',
       /** Another one asked now would end the same way until the earlier request can't count. */
       code_in_doubt:
-        'Se pidieron dos códigos casi a la vez y todavía no sabemos cuál sirve. Espera un minuto: si el nuevo funciona, lo verás aquí. Si no aparece, genera otro.',
+        'El código nuevo ya se pidió, pero todavía no sabemos si es el último. Espera un minuto con internet: si funciona, lo verás aquí. Si no aparece, genera otro.',
     },
     /** True also for a sample used long ago, on a device that joins again (`findLostRecipes`). */
     lost: {
