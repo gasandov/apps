@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { consume, dayKey, parseLimit } from './limits';
 import { DeviceCounter } from './device-counter';
-import { guestGuard, type GuardBindings } from './middleware';
+import { countAll, guestGuard, type GuardBindings } from './middleware';
 
 describe('consume', () => {
   it('counts up to the limit then refuses without counting', () => {
@@ -109,5 +109,36 @@ describe('guestGuard', () => {
     expect((await call(app, env, { 'X-Device-Id': 'nope', 'X-Turnstile-Token': 't' })).status).toBe(
       400,
     );
+  });
+});
+
+describe('countAll', () => {
+  const steps = [
+    { name: 'network', limit: 2, peek: true },
+    { name: 'device', limit: 2, peek: false },
+  ];
+  const countersThat = (answer: () => Promise<Response>): GuardBindings['DEVICE_COUNTER'] => ({
+    idFromName: (name) => name,
+    get: () => ({ fetch: answer }),
+  });
+
+  // Going on would leave whoever asks without any limit.
+  it.each([
+    ['fails', () => Promise.reject(new Error('Unavailable'))],
+    ['says something else', async () => Response.json({ error: 'bad_request' }, { status: 400 })],
+    ['gives half an answer', async () => Response.json({ allowed: true })],
+    ['does not answer JSON', async () => new Response('Internal error', { status: 500 })],
+  ])('lets nobody go on when a counter %s', async (_, answer) => {
+    expect(await countAll(countersThat(answer), 'sync_create', steps)).toBe('counter_unavailable');
+  });
+
+  it('stops at the first that has none left, also if it only reads it', async () => {
+    let asked = 0;
+    const none = countersThat(async () => {
+      asked++;
+      return Response.json({ allowed: true, remaining: 0 });
+    });
+    expect(await countAll(none, 'sync_create', steps)).toBe('daily_limit');
+    expect(asked).toBe(1);
   });
 });

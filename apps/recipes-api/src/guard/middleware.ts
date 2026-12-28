@@ -70,7 +70,7 @@ export async function consumeDaily(
       body: JSON.stringify({ feature, limit, peek }),
     }),
   );
-  return parseConsumeReply(await res.json());
+  return parseConsumeReply(await res.json().catch(() => undefined));
 }
 
 /** Why a request may not go on, or `allowed`. */
@@ -86,7 +86,9 @@ export async function countAll(
   steps: readonly Readonly<{ name: string; limit: number; peek: boolean }>[],
 ): Promise<CountAnswer> {
   for (const { name, limit, peek } of steps) {
-    const reply = await consumeDaily(counters, name, feature, limit, { peek });
+    const reply = await consumeDaily(counters, name, feature, limit, { peek }).catch(
+      () => undefined,
+    );
     if (!reply) return 'counter_unavailable';
     if (!reply.allowed || (peek && reply.remaining === 0)) return 'daily_limit';
   }
