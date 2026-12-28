@@ -658,9 +658,11 @@ export const es = {
         'Este dispositivo no pudo guardar el código nuevo. Cópialo ahora, porque no podremos mostrarlo otra vez. El anterior ya no funciona.',
       /** After an error, when the server surely did nothing. */
       unchanged: 'Tu código no cambió.',
-      /** After an error, or if another tab asked too. */
+      /** After an error, or if another tab asked too. The app checks it once nothing can change it. */
       inDoubt:
-        'Tal vez tu código ya cambió, así que no uses el anterior. Genera otro para tener uno que funcione.',
+        'Tal vez tu código ya cambió, así que no uses el anterior por ahora. Espera un minuto mientras lo comprobamos. Si la duda sigue, genera otro.',
+      /** The same, once the server has said it. */
+      isOld: 'Tu código anterior ya no funciona. Genera otro y guárdalo.',
     },
     unreadable: {
       title: 'No pudimos leer los datos de sincronización',
@@ -680,7 +682,10 @@ export const es = {
     showCode: 'Mostrar código',
     hideCode: 'Ocultar código',
     codeMayBeOld:
-      'Tal vez tu código ya no funciona, así que no lo mostramos. Genera uno nuevo y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
+      'Tal vez tu código ya no funciona, así que no lo mostramos. Si acabas de pedir uno nuevo, espera un minuto con internet mientras lo comprobamos. Si este aviso sigue, genera otro y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
+    /** The server said so. */
+    codeIsOld:
+      'Tu código ya no funciona. Genera otro y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
     disconnect: 'Desconectar este dispositivo',
     leaveToJoin: 'Desconectar para volver a unirlo',
     retry: 'Reintentar',
@@ -813,6 +818,10 @@ export const es = {
         title: 'Tal vez tu código ya no funciona',
         message: 'Genera uno nuevo en Ajustes y guárdalo para no perder tus recetas de la nube.',
       },
+      codeOld: {
+        title: 'Tu código ya no funciona',
+        message: 'Genera uno nuevo en Ajustes y guárdalo para no perder tus recetas de la nube.',
+      },
       open: 'Ver en Ajustes',
     },
     errors: {
@@ -832,7 +841,9 @@ export const es = {
       busy: 'Todavía estamos terminando lo anterior. Espera un momento e inténtalo de nuevo.',
       already_member: 'Este dispositivo ya está conectado, quizá desde otra pestaña.',
       not_member: 'Este dispositivo no está conectado.',
-      code_in_doubt: 'El código cambió dos veces a la vez y no sabemos cuál sirve. Genera otro.',
+      /** Another one asked now would end the same way until the earlier request can't count. */
+      code_in_doubt:
+        'El código nuevo ya se pidió, pero todavía no sabemos si es el último. Espera un minuto con internet: si funciona, lo verás aquí. Si no aparece, genera otro.',
     },
     /** True also for a sample used long ago, on a device that joins again (`findLostRecipes`). */
     lost: {

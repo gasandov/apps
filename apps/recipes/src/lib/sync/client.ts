@@ -27,6 +27,9 @@ type Failure<Kind extends SyncErrorKind = SyncErrorKind> = Readonly<{ error: Kin
 /** The device's place in a space. Both are secrets: never log them nor put them in an error. */
 export type Entry = Readonly<{ code: string; token: string }>;
 
+/** `codeIsCurrent`: whether the code that was sent still works. Not there if the server can't tell. */
+export type CodeTicketAnswer = TicketAnswer & Readonly<{ codeIsCurrent?: boolean }>;
+
 /** Its answers never reject, except `getTicket`. Codes come without dashes (`formatSyncCode`). */
 export type SyncClient = Readonly<{
   createSpace: () => Promise<Entry | Failure>;
@@ -36,8 +39,11 @@ export type SyncClient = Readonly<{
   replaceCode: (token: string) => Promise<Readonly<{ code: string }> | Failure>;
   /** Removes this device from the space. `revoked` if it was no longer there. */
   disconnect: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
-  /** See `SyncAccess`. */
-  getTicket: (token: string, signal: AbortSignal) => Promise<TicketAnswer>;
+  /**
+   * See `SyncAccess`. `code` is the one that this device keeps, to learn whether it is still its
+   * space's.
+   */
+  getTicket: (token: string, signal: AbortSignal, code?: string) => Promise<CodeTicketAnswer>;
 }>;
 
 /** The server's own steps are short, and it waits 2 s at most for connections to close. */
@@ -51,6 +57,8 @@ const ERROR_KINDS: ReadonlyMap<string, SyncErrorKind> = new Map([
   ['404 code_not_found', 'code_not_found'],
   ['429 daily_limit', 'daily_limit'],
 ]);
+
+const JSON_BODY = { 'Content-Type': 'application/json' };
 
 type Reply = Readonly<{ fields: Readonly<Record<string, unknown>> }>;
 
@@ -100,7 +108,7 @@ export function createSyncClient({
     return guest === undefined
       ? { error: 'bot_check' }
       : send(path, {
-          headers: { ...guest, 'Content-Type': 'application/json' },
+          headers: { ...guest, ...JSON_BODY },
           body: JSON.stringify(body),
         });
   }
@@ -141,8 +149,13 @@ export function createSyncClient({
       const reply = await send('device', { ...asDevice(token), method: 'DELETE' });
       return 'error' in reply ? reply : { done: true };
     },
-    async getTicket(token, signal) {
-      const reply = await send('ticket', asDevice(token), signal);
+    async getTicket(token, signal, code) {
+      const { headers } = asDevice(token);
+      const init =
+        code === undefined
+          ? { headers }
+          : { headers: { ...headers, ...JSON_BODY }, body: JSON.stringify({ code }) };
+      const reply = await send('ticket', init, signal);
       if ('error' in reply) {
         const { error } = reply;
         if (error === 'revoked' || error === 'daily_limit') {
@@ -151,11 +164,13 @@ export function createSyncClient({
         throw new Error(`No ticket: ${error}`);
       }
       const ticket = readText(reply.fields.ticket);
-      const { serverTime } = reply.fields;
+      const { serverTime, codeIsCurrent } = reply.fields;
       if (ticket === undefined || typeof serverTime !== 'number') {
         throw new Error('No ticket: the answer has another shape');
       }
-      return { ticket, serverTime };
+      return typeof codeIsCurrent === 'boolean'
+        ? { ticket, serverTime, codeIsCurrent }
+        : { ticket, serverTime };
     },
   };
 }

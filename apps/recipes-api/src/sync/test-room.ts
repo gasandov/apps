@@ -1,3 +1,4 @@
+import './test-no-network'; // First, before the others can take `fetch`.
 import { isRecord } from '@apps/shared';
 import { Hono } from 'hono';
 import { createApp } from '../app';

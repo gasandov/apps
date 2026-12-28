@@ -2,8 +2,6 @@ import type { SyncAccess } from '@/sync/access';
 
 import type { KeyValueStorage } from '../chef/device-id';
 
-import type { SyncClient } from './client';
-
 /** Holds the id of the one membership whose first sync is done. */
 export const FIRST_SYNC_KEY = 'recipes.syncFirstDone';
 
@@ -42,12 +40,12 @@ export function createFirstSyncMark(storage: KeyValueStorage): FirstSyncMark {
 
 /** A membership's way into its space. */
 export function createSyncAccess(
-  { id, token }: Readonly<{ id: string; token: string }>,
-  client: Pick<SyncClient, 'getTicket'>,
+  id: string,
+  getTicket: SyncAccess['getTicket'],
   firstSync: FirstSyncMark,
 ): SyncAccess {
   return {
-    getTicket: (signal) => client.getTicket(token, signal),
+    getTicket,
     firstSyncDone: () => firstSync.isDone(id),
     markFirstSyncDone: () => firstSync.setDone(id),
   };
