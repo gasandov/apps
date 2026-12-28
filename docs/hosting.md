@@ -99,6 +99,8 @@ In a full space, deleting and small edits still work (large deletions in parts t
 
 **Wrong clocks:** `POST /sync/ticket` also replies `serverTime` (ms), so the app can check its own clock before it connects.
 
+**Old codes:** the app sends the code that it keeps to `POST /sync/ticket`, in the body, and gets `codeIsCurrent` too. It says only whether the code is of the device's own space, and is left out if no valid code came, as from older apps. It costs one more read row in D1 for each ticket, and no written ones: 200 a day per device at most, out of the 5 million of the free plan. While a code is in doubt, each open tab spends one of the device's daily tickets on checking it.
+
 **Removed devices** are disconnected right away (4001 `revoked`). If that fails, the access check does it within 30 minutes. If the check fails too, it is repeated for up to about 100 seconds and then every connection of the space closes (4005 `unchecked`); devices that still have access connect again.
 
 **Unreadable data:** if a stored bucket can't be read, the room logs it, keeps it under a negative ID in its `buckets` table and goes on. Devices send those records again.
