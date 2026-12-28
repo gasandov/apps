@@ -1,7 +1,10 @@
 /** What the server says when asked for a ticket (`POST /sync/ticket`). */
 export type TicketAnswer =
-  /** Good for one connection within 30 seconds. `serverTime` is the server's clock (ms). */
-  | Readonly<{ ticket: string; serverTime: number }>
+  /**
+   * Good for one connection within 30 seconds. `serverTime` is the server's clock (ms), and
+   * `spaceCreatedAt` when the space was created, by that same clock. An older server doesn't say it.
+   */
+  | Readonly<{ ticket: string; serverTime: number; spaceCreatedAt?: number }>
   /** `revoked`: this device is no longer in the space. `daily_limit`: no more tickets today (UTC). */
   | Readonly<{ error: 'revoked' | 'daily_limit' }>;
 

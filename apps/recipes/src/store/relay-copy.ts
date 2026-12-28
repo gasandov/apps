@@ -1,6 +1,7 @@
 import { acceptedFrom, firstTooFarAhead, timeJustAfter } from './change-times';
 import type { AppStore } from './create-store';
 import { hasMarker, recipeOfRow } from './deletion-rule';
+import { staysOut } from './held-back';
 import {
   allCells,
   applyStamped,
@@ -14,7 +15,7 @@ import {
   type StampedStore,
   type Values,
 } from './mergeable-stamps';
-import { assertCanUpload, type Relay } from './relay';
+import { assertCanUpload, type Relay, spaceDateOf } from './relay';
 import { cellSyncs, MOCK_ID_PREFIX, tableSyncs, valueSyncs } from './synced-data';
 
 /**
@@ -131,7 +132,9 @@ export function differingRows(from: StampedStore, to: StampedStore): RowHashes {
 
 /**
  * The cells of those rows that sync and are newer than in `to`. Rows with none
- * are left out.
+ * are left out, and so is what the space of `to` can do without (`held-back.ts`).
+ * That isn't pending: nothing waits for it, and it is looked at again only if the
+ * row changes on either side.
  *
  * TinyBase would skip changes from too far ahead too, but still change the hash
  * of the store on every copy, and the exchange with the server would never end.
@@ -147,6 +150,11 @@ export function newerCells(
 ): Changes {
   const others = allCells(to, rows);
   const { settled, asked } = settledBetween(from, to);
+  const spaceCreatedAt = spaceDateOf(to);
+  const staysHere = (tableId: string, rowId: string, cells: Cells) =>
+    spaceCreatedAt !== undefined &&
+    others[tableId]?.[rowId] === undefined &&
+    staysOut(tableId, rowId, cells, spaceCreatedAt);
   /** Recipes with something held, and when the last of it can go. */
   const waitingRecipes = new Map<string, string>();
 
@@ -180,7 +188,7 @@ export function newerCells(
           return undefined;
         }
       }
-      if (Object.keys(newer).length > 0) {
+      if (Object.keys(newer).length > 0 && !staysHere(tableId, rowId, newer)) {
         return newer;
       }
       const both = asked.get(rowKey(tableId, rowId));
