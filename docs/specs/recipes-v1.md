@@ -266,7 +266,7 @@ Rules: [0025](../decisions/0025-web-storage-indexeddb.md), [0008](../decisions/0
   From D4.2: the steps are in `backup-job.ts`, outside the screen and one at a time, and one dialog shows each of them. The backup's code loads on first use, so on web a tab open since before a deploy must be reloaded. On phones the backup is shared with a press and not by itself, as the sheet can't open over a dialog that is still appearing.
   - **Check on phones:** the share sheet and the picker over the dialog (iOS); a file that is only in iCloud or Drive; cancelling both; leaving the app while making and restoring; a full phone; VoiceOver and TalkBack reading the summary and the result; large text. A backup from the web in a phone, and the other way round. In Safari and Firefox: the download and the picker.
 - [ ] **D5. Speed.** Last, after sync and backup (owner, 2026-12-24). One PR per step, in order; steps 3 and 4 keep only what the numbers from step 1 justify.
-  1. Baseline: measure the production web build on a slow connection with 0, 100 and 1,000 recipes, and record the numbers in `docs/`.
+  1. Baseline: measure the production web build on a slow connection with 0, 100 and 1,000 recipes, and record the numbers in `docs/`. *Done (2026-12-28):* [speed-baseline.md](../speed-baseline.md), with what it justifies for steps 2 to 4.
   2. A skeleton shown before any JavaScript runs, instead of an empty page.
   3. Smaller downloads (JavaScript and fonts), cached for repeat visits.
   4. List and startup tuning. Search and filter results stay the same.
