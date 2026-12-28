@@ -1,5 +1,5 @@
 import type { RoomStorage } from 'cloudflare:workers';
-import { ACCESS_CHECK_MS, MAX_RETRIES } from './access-check';
+import { ACCESS_CHECK_MS } from './access-check';
 import type { Database } from './database';
 import { DATABASE_MS, within } from './time-limit';
 import { countRows } from './write-budget';
@@ -7,7 +7,7 @@ import { countRows } from './write-budget';
 /** Where a room notes that its space is being deleted, with the space's ID. */
 export const DELETION_KEY = 'deleting';
 
-/** When the room goes on by itself, if whoever asked never got to the end. */
+/** When the room goes on by itself, if whoever asked never got to the end. Then every `ACCESS_CHECK_MS`. */
 const GO_ON_MS = 60_000;
 
 /**
@@ -39,8 +39,19 @@ export function createSpaceDeletion(
 ) {
   /** Two devices may ask at once, and the alarm may come meanwhile. It stays once it is done. */
   let running: Promise<void> | undefined;
+  let isRinging = false;
 
   const notedSpace = () => storage.get<string>(DELETION_KEY);
+
+  async function planAlarm(ms: number): Promise<void> {
+    await storage.setAlarm(Date.now() + ms);
+    void countRows(db, 1);
+  }
+
+  /** While an alarm rings, the runtime says that there is none. */
+  async function planLostAlarm(): Promise<void> {
+    if (!isRinging && (await storage.getAlarm()) === null) await planAlarm(GO_ON_MS);
+  }
 
   async function note(spaceId: string): Promise<void> {
     if ((await notedSpace()) === undefined) {
@@ -50,8 +61,8 @@ export function createSpaceDeletion(
         storage.put(DELETION_KEY, spaceId),
       ]);
       void countRows(db, DELETION_ROWS);
-    } else if ((await storage.getAlarm()) === null) {
-      await storage.setAlarm(Date.now() + GO_ON_MS);
+    } else {
+      await planLostAlarm();
     }
   }
 
@@ -84,17 +95,24 @@ export function createSpaceDeletion(
       return running !== undefined || (await notedSpace()) !== undefined;
     },
 
+    /** Plans the alarm of a noted deletion again if it was lost. Costs nothing if there is one. */
+    async keepAlarm(): Promise<void> {
+      if (running === undefined && (await notedSpace()) !== undefined) await planLostAlarm();
+    },
+
     /** Goes on with a deletion that stopped halfway. Says whether there was one. For the alarm. */
-    async goOn(retryCount: number): Promise<boolean> {
+    async goOn(): Promise<boolean> {
       const spaceId = await notedSpace();
       if (spaceId === undefined) return false;
+      isRinging = true;
       try {
         await run(spaceId);
       } catch (error) {
-        if (retryCount < MAX_RETRIES) throw error;
-        // The runtime is about to give up, but this must end some day.
+        // Not thrown: the runtime would try again within seconds, and then give up for good.
         console.error('Could not delete a space yet', error);
-        await storage.setAlarm(Date.now() + ACCESS_CHECK_MS);
+        await planAlarm(ACCESS_CHECK_MS);
+      } finally {
+        isRinging = false;
       }
       return true;
     },

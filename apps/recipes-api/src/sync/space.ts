@@ -175,6 +175,10 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     // After the socket is listed: whichever starts first, the deletion sees the socket or this sees it.
     if (socket && (await this.deletion.hasStarted())) {
       cutOff(socket, 'space_deleted');
+      // Without its alarm, and if nobody asks again, nothing else would end it.
+      await this.deletion.keepAlarm().catch((error: unknown) => {
+        console.error('Could not plan to go on with a deletion', error);
+      });
       return response;
     }
     const syncDevice = request.headers.get(SYNC_DEVICE_HEADER) ?? '';
@@ -220,15 +224,14 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
    * if it throws.
    */
   async alarm(info?: { readonly retryCount: number }): Promise<void> {
-    const retryCount = info?.retryCount ?? 0;
-    if (await this.deletion.goOn(retryCount)) return;
+    if (await this.deletion.goOn()) return;
     const connections = {
       any: () => this.ctx.getWebSockets().length > 0,
       // The path of a room is its space ID (see `enterRoom`).
       closeRevoked: () => this.closeRevoked(this.getPathId()),
       closeAll: () => this.closeAll('unchecked'),
     };
-    await runAccessCheck(this.alarms(), connections, retryCount);
+    await runAccessCheck(this.alarms(), connections, info?.retryCount ?? 0);
   }
 
   /** The room's alarms. Each one planned is a written row, so it counts for the shared limit. */

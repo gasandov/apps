@@ -52,7 +52,7 @@ export class TestRoom extends SyncSpace {
     return JSON.stringify({
       tables: Object.fromEntries(tables),
       note: await this.ctx.storage.get(DELETION_KEY),
-      hasAlarm: (await this.ctx.storage.getAlarm()) !== null,
+      alarm: await this.ctx.storage.getAlarm(),
     });
   }
 

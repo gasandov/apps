@@ -40,7 +40,13 @@ interface Connection {
 function createTestRooms(db: Database) {
   const sockets = new Map<unknown, RoomSocket[]>();
   const connections: Connection[] = [];
-  const hooks = { beforeAccept: async () => {}, failCloses: 0, hangCloses: false, failDeletes: 0 };
+  const hooks = {
+    beforeAccept: async () => {},
+    failCloses: 0,
+    hangCloses: false,
+    failDeletes: 0,
+    beforeDelete: async () => {},
+  };
   const rooms: SpaceRooms = {
     idFromName: (name) => name,
     get: (id) => {
@@ -70,6 +76,7 @@ function createTestRooms(db: Database) {
           await cutOffRevoked(db, spaceId, [...inRoom]);
         },
         deleteSpace: async (spaceId) => {
+          await hooks.beforeDelete();
           if (hooks.failDeletes-- > 0) throw new Error('Room unavailable');
           await db.prepare('DELETE FROM sync_spaces WHERE id = ?').bind(spaceId).all();
         },
@@ -108,7 +115,10 @@ function setup(vars: Partial<SyncBindings> = {}, turnstileOk = true) {
     ...vars,
   };
   const routes = createSyncRoutes(async () => Response.json({ success: turnstileOk }));
-  const context = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} };
+  /** What the runtime was asked to finish also without the caller. */
+  const kept: Promise<unknown>[] = [];
+  const waitUntil = (work: Promise<unknown>) => void kept.push(work);
+  const context = { waitUntil, passThroughOnException: () => {}, props: {} };
   const request = (path: string, init: RequestInit) => routes.request(path, init, env, context);
 
   function open(path: string, body?: unknown, device = DEVICE, ip = '203.0.113.7') {
@@ -144,6 +154,7 @@ function setup(vars: Partial<SyncBindings> = {}, turnstileOk = true) {
     online,
     connections,
     hooks,
+    kept,
     request,
   };
 }
@@ -317,6 +328,22 @@ describe('deleting a space', () => {
     }
     expect(api.rows('SELECT * FROM sync_spaces')).toHaveLength(1);
     expect((await api.askTicket(first.token)).status).toBe(201);
+  });
+
+  it('goes on if the caller hangs up', async () => {
+    const api = setup();
+    const { token } = await secrets(await api.create());
+    let goOn = () => {};
+    const room = new Promise<void>((resolve) => (goOn = resolve));
+    const asked = new Promise<void>((resolve) => {
+      api.hooks.beforeDelete = () => (resolve(), room);
+    });
+    void api.deleteSpace(token); // Nobody waits for it.
+    await asked;
+    expect(api.kept).toHaveLength(1);
+    goOn();
+    await Promise.all(api.kept);
+    expect(api.rows('SELECT * FROM sync_spaces')).toEqual([]);
   });
 
   it('asks a room that failed once more, and then says that it is not done', async () => {

@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { getRecipe, updateRecipe } from '@/store/recipes';
 import { CLOSE } from '../src/sync/connections';
 import { SYNCED, until } from './device';
@@ -16,7 +16,16 @@ type Member = Awaited<ReturnType<typeof addDevice>>;
 const make = (title: string) => recipe({ title });
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const storedBy = async ({ room }: Member) => JSON.parse(await inspect(`stored/${room.name}`));
-const EMPTY = { tables: {}, hasAlarm: false };
+const EMPTY = { tables: {}, alarm: null };
+const MINUTE = 60_000;
+
+/** While this is there, D1 refuses to delete a space. */
+const BLOCK = 'CREATE TRIGGER stop BEFORE DELETE ON sync_spaces BEGIN SELECT RAISE(ABORT, 1); END';
+const UNBLOCK = 'DROP TRIGGER IF EXISTS stop';
+afterEach(async () => {
+  await run(UNBLOCK);
+  await inspect('clock/0', { method: 'POST' });
+});
 
 /** The rows that D1 has of a space: itself, its codes, its devices and their tickets. */
 async function rowsOf({ room, entryId }: Member) {
@@ -115,11 +124,11 @@ it('refuses a ticket that was given before', async () => {
   const { room } = one;
   const answer = await one.askTicket();
   // The room has noted it, and D1 doesn't know yet, as after a stop in the middle.
-  await run('CREATE TRIGGER stop BEFORE DELETE ON sync_spaces BEGIN SELECT RAISE(ABORT, 1); END');
+  await run(BLOCK);
   expect(await one.deleteSpace()).toEqual({ error: 'unavailable' });
   await until(() => expect(one.state).toEqual({ status: 'stopped', reason: 'spaceDeleted' }));
   expect(await rowsOf(one)).toEqual([1, 1, 1, 1]);
-  expect(await storedBy(one)).toMatchObject({ note: room.name, hasAlarm: true });
+  expect(await storedBy(one)).toMatchObject({ note: room.name, alarm: expect.any(Number) });
   expect('ticket' in answer).toBe(true);
 
   // Its tickets still work, but lead nowhere, also after the room starts again.
@@ -133,9 +142,46 @@ it('refuses a ticket that was given before', async () => {
   }
 
   // Nobody asks again: the alarm ends it.
-  await run('DROP TRIGGER stop');
+  await run(UNBLOCK);
   await inspect(`ring/${room.name}`, { method: 'POST' });
   expect(await rowsOf(one)).toEqual([0, 0, 0, 0]);
   expect(await storedBy(one)).toEqual(EMPTY);
   expect(one.state).not.toEqual(SYNCED);
+});
+
+describe('the alarm, when the runtime rings it', () => {
+  /** With the room's clock this far behind, the alarm that it plans in a minute rings in 2 s. */
+  const setBehind = () => inspect(`clock/${-(MINUTE - 2_000)}`, { method: 'POST' });
+
+  it('ends what the request could not', async () => {
+    const one = await addDevice({ fill: fillWith(3, make) });
+    await untilEqual(one);
+    await setBehind();
+    await run(BLOCK);
+    expect(await one.deleteSpace()).toEqual({ error: 'unavailable' });
+    expect((await storedBy(one)).note).toBe(one.room.name);
+    await run(UNBLOCK);
+    await until(async () => expect(await storedBy(one)).toEqual(EMPTY));
+    expect(await rowsOf(one)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('tries again after half an hour, and not each minute, while D1 fails', async () => {
+    const one = await addDevice({ fill: fillWith(3, make) });
+    await untilEqual(one);
+    await setBehind();
+    await run(BLOCK);
+    expect(await one.deleteSpace()).toEqual({ error: 'unavailable' });
+    const before = Date.now();
+    const alarm = await until(async () => {
+      const { alarm: time } = await storedBy(one);
+      expect(time - before).toBeGreaterThan(28 * MINUTE);
+      return Number(time);
+    });
+    expect(alarm - before).toBeLessThan(31 * MINUTE);
+    await pause(4_000); // The runtime's own retry comes after 2 s, and the next minute as well.
+    expect((await storedBy(one)).alarm).toBe(alarm);
+    await run(UNBLOCK);
+    expect(await one.deleteSpace()).toEqual({ done: true });
+    expect(await storedBy(one)).toEqual(EMPTY);
+  });
 });

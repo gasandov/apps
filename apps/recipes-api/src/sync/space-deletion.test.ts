@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACCESS_CHECK_MS, MAX_RETRIES } from './access-check';
+import { ACCESS_CHECK_MS } from './access-check';
 import type { Database } from './database';
 import { createSpaceDeletion, DELETION_KEY } from './space-deletion';
 import { createTestDatabase } from './test-database';
@@ -137,11 +137,13 @@ describe.each(STEPS)('when it stops at %s', (failsAt) => {
     await expect(start().run('mine')).rejects.toThrow(failsAt);
     const again = start();
     room.alarm = null; // It rings.
-    await expect(again.goOn(0)).rejects.toThrow(failsAt); // The runtime tries again.
-    expect(await again.goOn(MAX_RETRIES)).toBe(true); // Its last try: another one is planned.
+    room.log = [];
+    expect(await again.goOn()).toBe(true);
+    // One alarm, much later: neither the runtime nor the note bring it sooner.
+    expect(room.log.filter((step) => step === 'setAlarm')).toHaveLength(1);
     expect(Number(room.alarm) - Date.now()).toBeGreaterThan(ACCESS_CHECK_MS - 60_000);
     room.failsAt = undefined;
-    expect(await start().goOn(0)).toBe(true);
+    expect(await start().goOn()).toBe(true);
     expect(left()).toEqual(ONLY_THE_OTHER);
     expect(stored).toEqual(new Map());
   });
@@ -166,6 +168,13 @@ it('plans an alarm again if a noted deletion has none, without writing the note 
   await expect(start().run('mine')).rejects.toThrow('D1');
   expect(room.log).toEqual(['get', 'setAlarm', 'closeAll']);
   expect(room.alarm).not.toBeNull();
+  // The same when a device only tries to connect, and nothing if the alarm is there.
+  room.alarm = null;
+  await start().keepAlarm();
+  expect(room.alarm).not.toBeNull();
+  room.log = [];
+  await start().keepAlarm();
+  expect(room.log).toEqual(['get']);
 });
 
 it('counts its rows once in the limit that all rooms share', async () => {
@@ -180,6 +189,6 @@ it('counts its rows once in the limit that all rooms share', async () => {
 
 it('leaves the other alarms of the room alone', async () => {
   const { start } = await setup();
-  expect(await start().goOn(0)).toBe(false);
+  expect(await start().goOn()).toBe(false);
   expect(await start().hasStarted()).toBe(false);
 });

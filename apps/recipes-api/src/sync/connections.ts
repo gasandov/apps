@@ -30,7 +30,10 @@ export const CLOSE = {
   message_too_large: 4006,
   /** Something TinyBase's own client never sends, such as a value that it could not load again. */
   invalid: 4007,
-  /** Someone deleted the space, with all that the cloud had of it. The devices keep their own data. */
+  /**
+   * Someone asked to delete the space, with all that the cloud has of it. It is done, or surely will be.
+   * The devices keep their own data.
+   */
   space_deleted: 4008,
 } as const;
 
