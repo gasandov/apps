@@ -7,9 +7,9 @@ import type { BackupData, BackupRecipe, BackupWeek } from './backup-json';
 /**
  * - `new`: this device never had it.
  * - `update`: it is here, and the file has a later edit.
- * - `same`: it is here, with the same date and all its lines and steps.
- * - `repaired`: as `same`, but some lines or steps are missing here, as when two
- *   devices edited it at the same time. They are added, and nothing else changes.
+ * - `same`: it is here, with the same date and as many lines and steps.
+ * - `repaired`: as `same`, but it has fewer lines or steps here, as when two devices
+ *   edited it at the same time. Those that it doesn't have are added, each in its place.
  * - `newerHere`: it is here with a later edit, so it stays as it is.
  * - `comesBack`: it was deleted here, or on a device that syncs with this one.
  * - `deletedSample`: a sample recipe that nobody edited and was deleted here. It stays deleted.
@@ -104,37 +104,106 @@ export function idInRecipe(
 
 export type LineTable = 'recipeIngredients' | 'recipeSteps';
 
+type Line = Readonly<{ id: string }>;
+
 export type FoundLine = Readonly<{ rowId: string; isHere: boolean }>;
+
+/** The lines or steps of each recipe that the store has, by recipe and in order. */
+function lineIdsByRecipe(store: AppStore, tableId: LineTable): ReadonlyMap<string, string[]> {
+  const ids = new Map<string, string[]>();
+  const rows = Object.entries(store.getTable(tableId));
+  for (const [rowId, { recipeId }] of rows.sort(([, a], [, b]) => a.position - b.position)) {
+    const ofRecipe = ids.get(recipeId) ?? [];
+    ofRecipe.push(rowId);
+    ids.set(recipeId, ofRecipe);
+  }
+  return ids;
+}
+
+/** What a line or step says, whatever its id and its place. */
+function contentOf(line: object): string {
+  const {
+    id: _id,
+    recipeId: _recipeId,
+    position: _position,
+    ...cells
+  }: Record<string, unknown> = {
+    ...line,
+  };
+  return JSON.stringify(Object.entries(cells).sort(([a], [b]) => (a < b ? -1 : 1)));
+}
 
 /**
  * Finds the row of this device for each line or step of a planned recipe, or an id for
  * a new one. An id that was deleted, or belongs to another recipe, is never used.
  */
 export function createLineFinder(store: AppStore, history: RowHistory, tableId: LineTable) {
+  type Recipe = Readonly<{ from: string; to: string }>;
   const wasEverHere = (rowId: string) => history.wasEverHere(tableId, rowId);
+  const idsHere = lineIdsByRecipe(store, tableId);
   const used = new Set<string>();
-  return (id: string, recipe: Readonly<{ from: string; to: string }>): FoundLine => {
+
+  /** The first id for this line that is free, or that `canReuse` accepts. */
+  function claim(id: string, recipe: Recipe, canReuse: (rowId: string) => boolean): string {
     const first = idInRecipe(id, recipe, wasEverHere);
-    const isInRecipe = (rowId: string) => store.getCell(tableId, rowId, 'recipeId') === recipe.to;
     let rowId = first;
-    for (let next = 2; used.has(rowId) || (wasEverHere(rowId) && !isInRecipe(rowId)); next++) {
+    for (let next = 2; used.has(rowId) || (wasEverHere(rowId) && !canReuse(rowId)); next++) {
       rowId = `${first}-r${next}`;
     }
     used.add(rowId);
-    return { rowId, isHere: isInRecipe(rowId) };
+    return rowId;
+  }
+
+  return {
+    idsHere: (recipeId: string): readonly string[] => idsHere.get(recipeId) ?? [],
+    /** The same row for the same id, to write in it what the file says. */
+    byId(lines: readonly Line[], recipe: Recipe): FoundLine[] {
+      const isHere = (rowId: string) => store.getCell(tableId, rowId, 'recipeId') === recipe.to;
+      return lines.map(({ id }) => {
+        const rowId = claim(id, recipe, isHere);
+        return { rowId, isHere: isHere(rowId) };
+      });
+    },
+    /**
+     * A row that says the same, whatever its id, to add only what is missing. An edit
+     * writes each line in the row that had its place, so if the first of three is removed
+     * it is the id of the last that goes, and the others now say something else.
+     */
+    byContent(lines: readonly Line[], recipe: Recipe): FoundLine[] {
+      const left = new Map<string, string[]>();
+      for (const rowId of idsHere.get(recipe.to) ?? []) {
+        const content = contentOf(store.getRow(tableId, rowId));
+        left.set(content, [...(left.get(content) ?? []), rowId]);
+      }
+      return lines.map((line) => {
+        const same = left.get(contentOf(line))?.shift();
+        return same === undefined
+          ? { rowId: claim(line.id, recipe, () => false), isHere: false }
+          : { rowId: same, isHere: true };
+      });
+    },
   };
 }
+
+export type LineFinder = ReturnType<typeof createLineFinder>;
+
+/**
+ * If a recipe with the same date lost some of these here. By how many there are: two
+ * edits that met may also have mixed the texts, and those stay as they are.
+ */
+export const hasLostLines = (find: LineFinder, recipeId: string, lines: readonly Line[]) =>
+  find.idsHere(recipeId).length < lines.length;
 
 function isUntouchedSample({ id, createdAt, updatedAt, favoriteAt }: BackupRecipe): boolean {
   return id.startsWith(SAMPLE_ID_PREFIX) && updatedAt === createdAt && favoriteAt === undefined;
 }
 
-/** Finds the recipe of this device that each one of the file is. */
-function createRecipeFinder(
+/** Finds the recipe of this device that each one of the file is, by its id in the file. */
+function findRecipes(
   store: AppStore,
   history: RowHistory,
   recipes: readonly BackupRecipe[],
-): (id: string) => string {
+): ReadonlyMap<string, string> {
   const isHere = (id: string) => store.hasRow('recipes', id);
   const wasEverHere = (id: string) => history.wasEverHere('recipes', id);
   // Those with the same id go first, so that two of the file are never the same one here.
@@ -146,7 +215,7 @@ function createRecipeFinder(
   }
   const lastEdit = (id: string) => store.getCell('recipes', id, 'updatedAt') ?? 0;
 
-  return (id) => {
+  function find(id: string): string {
     if (isHere(id)) {
       return id;
     }
@@ -158,12 +227,16 @@ function createRecipeFinder(
       other ?? (wasEverHere(id) ? nextId(id, (next) => taken.has(next) || wasEverHere(next)) : id);
     taken.add(found);
     return found;
-  };
+  }
+  // The latest first, on both sides. If the file has two versions of a recipe that were
+  // deleted here, restoring again must not swap them: one would be written over the other.
+  const latestFirst = [...recipes].sort((a, b) => b.updatedAt - a.updatedAt);
+  return new Map(latestFirst.map(({ id }) => [id, find(id)]));
 }
 
 function planRecipe(
   store: AppStore,
-  history: RowHistory,
+  { findLine, findStep }: Readonly<{ findLine: LineFinder; findStep: LineFinder }>,
   recipe: BackupRecipe,
   id: string,
 ): PlannedRecipe {
@@ -181,12 +254,8 @@ function planRecipe(
   if (recipe.updatedAt !== updatedHere) {
     return { ...planned, action: recipe.updatedAt > updatedHere ? 'update' : 'newerHere' };
   }
-  const isMissing = (tableId: LineTable, lines: readonly Readonly<{ id: string }>[]) => {
-    const find = createLineFinder(store, history, tableId);
-    return lines.some((line) => !find(line.id, { from: recipe.id, to: id }).isHere);
-  };
   const isBroken =
-    isMissing('recipeIngredients', recipe.ingredients) || isMissing('recipeSteps', recipe.steps);
+    hasLostLines(findLine, id, recipe.ingredients) || hasLostLines(findStep, id, recipe.steps);
   return { ...planned, action: isBroken ? 'repaired' : 'same' };
 }
 
@@ -198,7 +267,11 @@ function planRecipe(
  */
 export function planRestore(store: AppStore, { recipes, weeks }: BackupData): RestorePlan {
   const history = createRowHistory(store);
-  const findRecipe = createRecipeFinder(store, history, recipes);
+  const ids = findRecipes(store, history, recipes);
+  const finders = {
+    findLine: createLineFinder(store, history, 'recipeIngredients'),
+    findStep: createLineFinder(store, history, 'recipeSteps'),
+  };
   const usedWeeks = new Set(
     [
       ...Object.values(store.getTable('menuItems')),
@@ -207,7 +280,9 @@ export function planRestore(store: AppStore, { recipes, weeks }: BackupData): Re
     ].map(({ menuId }) => menuId),
   );
   return {
-    recipes: recipes.map((recipe) => planRecipe(store, history, recipe, findRecipe(recipe.id))),
+    recipes: recipes.map((recipe) =>
+      planRecipe(store, finders, recipe, ids.get(recipe.id) ?? recipe.id),
+    ),
     weeks: weeks.filter(({ weekStart }) => !usedWeeks.has(menuIdForWeek(weekStart))),
   };
 }

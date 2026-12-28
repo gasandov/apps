@@ -37,11 +37,15 @@ async function thenCloseRevoked<T extends { spaceId: string }>(
   return result;
 }
 
+/** The code in the body, if there is a well-formed one. Never fails. */
+async function codeInBody({ req }: Context): Promise<string | undefined> {
+  const body: unknown = await req.json().catch(() => undefined);
+  return isRecord(body) && typeof body.code === 'string' ? parseSyncCode(body.code) : undefined;
+}
+
 /** Reads the code from the body. It runs before the guard, so a typo doesn't use up an attempt. */
 const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, next) => {
-  const body: unknown = await c.req.json().catch(() => undefined);
-  const code =
-    isRecord(body) && typeof body.code === 'string' ? parseSyncCode(body.code) : undefined;
+  const code = await codeInBody(c);
   if (!code) return c.json({ error: 'invalid_code' }, 400);
   c.set('code', code);
   return next();
@@ -53,7 +57,8 @@ const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, nex
  * - POST /sync/devices `{ code }`: joins a space, replies `{ token }`.
  * - POST /sync/code: new code, disconnects the other devices, replies `{ code }`.
  * - DELETE /sync/device: disconnects this device.
- * - POST /sync/ticket: replies `{ ticket, serverTime }`, good for one connection within 30 seconds.
+ * - POST /sync/ticket `{ code? }`: replies `{ ticket, serverTime, codeIsCurrent? }`. The ticket is good
+ *   for one connection within 30 seconds. `codeIsCurrent` comes only if a well-formed code was sent.
  * - GET /sync/ws?ticket=…: opens the sync WebSocket.
  * All but the first two and the last need `Authorization: Bearer <token>`.
  */
@@ -89,7 +94,7 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
   routes.post('/ticket', async (c) => {
     const token = tokenFromHeader(c.req.header('Authorization'));
     const issued = token
-      ? await issueTicket(c.env.DB, token)
+      ? await issueTicket(c.env.DB, token, await codeInBody(c))
       : ({ error: 'invalid_token' } as const);
     if ('ticket' in issued) return c.json(issued, 201);
     return c.json(issued, issued.error === 'daily_limit' ? 429 : 401);

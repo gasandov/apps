@@ -9,6 +9,7 @@ import type { BackupData, BackupRecipe, BackupWeek } from './backup-json';
 import {
   createLineFinder,
   createRowHistory,
+  hasLostLines,
   idInRecipe,
   type LineTable,
   type PlannedRecipe,
@@ -17,11 +18,11 @@ import {
 } from './restore-plan';
 
 /**
- * Loses to anything else. What tells that a row is there (the `marker` of
+ * Loses to any real change. What tells that a row is there (the `marker` of
  * `deletion-rule.ts`) always gets it, so that a deletion made elsewhere wins whole. Any
  * other time could be between that deletion and an edit, and leave half a recipe.
  */
-const OLDEST_TIME = timeOf(1);
+const oldestTime = (content: unknown) => timeOf(1, JSON.stringify(content));
 
 type Row = Readonly<Record<string, CellOrUndefined>>;
 
@@ -45,7 +46,7 @@ function createWriter(store: AppStore): Writer {
   return {
     changes,
     addRow: (tableId, rowId, marker, cells, time) =>
-      write(tableId, rowId, { ...stamp(cells, time), ...stamp(marker, OLDEST_TIME) }),
+      write(tableId, rowId, { ...stamp(cells, time), ...stamp(marker, oldestTime(marker)) }),
     updateRow(tableId, rowId, cells, time) {
       const here = allCells(store, { [tableId]: { [rowId]: true } })[tableId]?.[rowId] ?? {};
       const changed = Object.entries(cells).flatMap(
@@ -61,17 +62,6 @@ function createWriter(store: AppStore): Writer {
   };
 }
 
-/** The rows of each recipe that the store has, by recipe. */
-function rowIdsByRecipe(store: AppStore, tableId: LineTable) {
-  const ids = new Map<string, string[]>();
-  for (const [rowId, { recipeId }] of Object.entries(store.getTable(tableId))) {
-    const ofRecipe = ids.get(recipeId) ?? [];
-    ofRecipe.push(rowId);
-    ids.set(recipeId, ofRecipe);
-  }
-  return ids;
-}
-
 /**
  * Writes the lines or steps of a planned recipe. Those that it has here and not in the
  * file go, as with any edit, but only if the file has a later one.
@@ -83,21 +73,25 @@ function createLineWriter(
   tableId: LineTable,
 ) {
   const find = createLineFinder(store, history, tableId);
-  const idsHere = rowIdsByRecipe(store, tableId);
   return (
     { recipe, id: recipeId, action }: PlannedRecipe,
     rows: readonly (Row & Readonly<{ id: string }>)[],
     time: string,
   ) => {
     const isRepair = action === 'repaired';
-    const left = new Set(isRepair ? [] : idsHere.get(recipeId));
-    rows.forEach(({ id, ...cells }, position) => {
-      const { rowId, isHere } = find(id, { from: recipe.id, to: recipeId });
-      left.delete(rowId);
-      if (!isHere) {
-        writer.addRow(tableId, rowId, { recipeId }, { ...cells, position }, time);
-      } else if (!isRepair) {
-        writer.updateRow(tableId, rowId, { ...cells, position }, time);
+    if (isRepair && !hasLostLines(find, recipeId, rows)) {
+      return;
+    }
+    const ids = { from: recipe.id, to: recipeId };
+    const found = isRepair ? find.byContent(rows, ids) : find.byId(rows, ids);
+    const left = new Set(isRepair ? [] : find.idsHere(recipeId));
+    rows.forEach(({ id: _id, ...cells }, position) => {
+      const line = found[position];
+      if (line?.isHere) {
+        left.delete(line.rowId);
+        writer.updateRow(tableId, line.rowId, { ...cells, position }, time);
+      } else if (line) {
+        writer.addRow(tableId, line.rowId, { recipeId }, { ...cells, position }, time);
       }
     });
     for (const rowId of left) {
@@ -132,7 +126,7 @@ function addWeek(
 ) {
   const menuId = menuIdForWeek(weekStart);
   if (!store.hasRow('menus', menuId)) {
-    writer.addRow('menus', menuId, { weekStart }, { generatedBy: 'user' }, OLDEST_TIME);
+    writer.addRow('menus', menuId, { weekStart }, { generatedBy: 'user' }, oldestTime('user'));
   }
   for (const { id, recipeId, ...placement } of dishes) {
     const to = recipeIds.get(recipeId);
@@ -184,12 +178,15 @@ export function changesToRestore(
   const writeSteps = createLineWriter(store, history, writer, 'recipeSteps');
   // A date from the future is of a wrong clock and says nothing, so it wins over no other
   // edit. It would not sync until then either.
-  const timeAt = (ms: number) =>
-    ms > now + MAX_AHEAD_MS ? OLDEST_TIME : timeOf(Math.min(Math.max(1, ms), now));
+  // `content` is all that gets this time, so that of two versions one wins whole.
+  const timeAt = (ms: number, content: unknown) =>
+    ms > now + MAX_AHEAD_MS
+      ? oldestTime(content)
+      : timeOf(Math.min(Math.max(1, ms), now), JSON.stringify(content));
 
   function restoreRecipe(planned: PlannedRecipe) {
     const { recipe, id, action } = planned;
-    const time = timeAt(recipe.updatedAt);
+    const time = timeAt(recipe.updatedAt, recipe);
     const photoUri = photoUris.get(id);
     const photo = photoUri === undefined ? {} : { photoUri };
     if (action === 'new' || action === 'comesBack') {
@@ -209,7 +206,7 @@ export function changesToRestore(
       writeSteps(planned, recipe.steps, time);
     }
     if (recipe.favoriteAt !== undefined) {
-      const markedAt = timeAt(recipe.favoriteAt);
+      const markedAt = timeAt(recipe.favoriteAt, recipe.favoriteAt);
       const [, changedHere = ''] =
         allCells(store, { favorites: { [id]: true } }).favorites?.[id]?.createdAt ?? [];
       // Unless the mark was put or taken off here later.
@@ -222,6 +219,8 @@ export function changesToRestore(
   const restored = recipes.filter(({ action }) => action !== 'deletedSample');
   restored.forEach(restoreRecipe);
   const recipeIds = new Map(restored.map(({ recipe, id }) => [recipe.id, id]));
-  weeks.forEach((week) => addWeek(store, history, writer, week, recipeIds, timeAt(createdAt)));
+  weeks.forEach((week) =>
+    addWeek(store, history, writer, week, recipeIds, timeAt(createdAt, week)),
+  );
   return writer.changes;
 }

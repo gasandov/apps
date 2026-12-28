@@ -2,6 +2,7 @@ import { es } from '@/i18n/es';
 import type { AppSyncState } from '@/sync/sync-switch';
 
 import { quoteTitle } from './lost-recipes-text';
+import { type MembershipState, msUntilSettled } from './membership';
 import type { TooLarge } from './too-large';
 
 /**
@@ -9,7 +10,7 @@ import type { TooLarge } from './too-large';
  * nor the mock recipes of development: the card in Ajustes says those.
  *
  * Each is about what the space refused after it let the device in (`content`), about the whole
- * device, or only about one tab, while another one may sync well. The one about the code has nothing
+ * device, or only about one tab, while another one may sync well. Those about the code have nothing
  * to do with the connection: see `codeMayBeOld` in `MembershipState`.
  */
 const KINDS = {
@@ -22,6 +23,7 @@ const KINDS = {
   tooManyConnections: 'tab',
   notLoaded: 'tab',
   codeInDoubt: 'code',
+  codeOld: 'code',
 } as const;
 
 export type SyncProblem = Readonly<{
@@ -35,13 +37,39 @@ export type SyncProblem = Readonly<{
 const DELAY_MS = 5_000;
 /** The sync code is loaded again after 30 seconds, and a second failure is no accident. */
 const NOT_LOADED_DELAY_MS = 40_000;
-export const delayOf = ({ kind }: SyncProblem) =>
-  kind === 'notLoaded' ? NOT_LOADED_DELAY_MS : DELAY_MS;
+
+/** What is known of the code, from `MembershipState`. */
+export type CodeState = Pick<
+  Extract<MembershipState, { status: 'member' }>,
+  'codeMayBeOld' | 'codeIsOld' | 'askedAt'
+>;
+
+/** `askedAt` only matters to the code: until that request ends, the person can only wait. */
+export function delayOf({ kind }: SyncProblem, askedAt?: number): number {
+  switch (kind) {
+    case 'notLoaded':
+      return NOT_LOADED_DELAY_MS;
+    case 'codeInDoubt':
+      return msUntilSettled(askedAt) + DELAY_MS;
+    case 'codeOld':
+      return msUntilSettled(askedAt); // Then at once: the server said so.
+    default:
+      return DELAY_MS;
+  }
+}
 
 const problem = (kind: SyncProblem['kind']): SyncProblem => ({ kind, key: kind });
 
 /** Without a code that works, losing this device could mean losing the recipes in the cloud. */
 export const CODE_IN_DOUBT = problem('codeInDoubt');
+export const CODE_OLD = problem('codeOld');
+
+export function problemOfCode(code?: CodeState): SyncProblem | undefined {
+  if (code === undefined || !code.codeMayBeOld) {
+    return undefined;
+  }
+  return code.codeIsOld ? CODE_OLD : CODE_IN_DOUBT;
+}
 
 function problemOf(state: AppSyncState, tooLarge: TooLarge | undefined): SyncProblem | undefined {
   if (state.status === 'waiting') {
@@ -88,6 +116,14 @@ export function addDismissed(before: Dismissed, { key }: SyncProblem): Dismissed
   return before.includes(key) ? before : [...before, key].slice(-MAX_DISMISSED);
 }
 
+/**
+ * Dismissing a doubt says nothing of a code that the server then says is old. The other way round,
+ * after opening the app again there is only a doubt until the server says it again.
+ */
+export function isDismissed(dismissed: Dismissed, { key }: SyncProblem): boolean {
+  return dismissed.includes(key) || (key === CODE_IN_DOUBT.key && dismissed.includes(CODE_OLD.key));
+}
+
 export function parseDismissed(saved: unknown): Dismissed {
   return Array.isArray(saved)
     ? saved.filter((key) => typeof key === 'string').slice(-MAX_DISMISSED)
@@ -97,20 +133,26 @@ export function parseDismissed(saved: unknown): Dismissed {
 /**
  * Without the ones that are solved, whose notice may show again if they come back. Only a finished
  * exchange solves everything. A space that refuses what it gets has let the device in, so
- * nothing was wrong with the connection. Only a new code settles a doubt about the code.
+ * nothing was wrong with the connection. Only a new code, or asking for one that is then in doubt
+ * too, ends what was dismissed about the code before.
  */
 export function stillDismissed(
   before: Dismissed,
   state: AppSyncState,
-  codeMayBeOld = false,
+  code?: CodeState,
 ): Dismissed {
   const isDone = state.status === 'synced' && !state.isWorking && !state.hasProblem;
   const isLetIn =
     state.status === 'stopped' && (state.reason === 'spaceFull' || state.reason === 'partTooLarge');
   const isConnection = (key: string) =>
     Object.entries(KINDS).some(([kind, about]) => kind === key && about !== 'content');
+  const kindOfCode = problemOfCode(code)?.kind;
+  const isCodeSolved =
+    kindOfCode === undefined || (kindOfCode === 'codeInDoubt' && msUntilSettled(code?.askedAt) > 0);
   const isSolved = (key: string) =>
-    key === CODE_IN_DOUBT.key ? !codeMayBeOld : isDone || (isLetIn && isConnection(key));
+    key === CODE_IN_DOUBT.key || key === CODE_OLD.key
+      ? isCodeSolved
+      : isDone || (isLetIn && isConnection(key));
   const left = before.filter((key) => !isSolved(key));
   return left.length === before.length ? before : left.length === 0 ? NONE_DISMISSED : left;
 }
@@ -169,7 +211,8 @@ export function textOfProblem(
       return { title: status.notLoaded.title, message: isWeb ? browser : phone };
     }
     case 'codeInDoubt':
-      return notices.codeInDoubt;
+    case 'codeOld':
+      return notices[kind];
     case 'revoked':
     case 'spaceFull':
     case 'partTooLarge':

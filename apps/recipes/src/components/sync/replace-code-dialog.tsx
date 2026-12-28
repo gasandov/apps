@@ -17,6 +17,10 @@ type ReplaceCodeDialogProps = Readonly<{
   /** The code that this device keeps, if it is known to work. */
   goodCode?: string;
   codeMayBeOld: boolean;
+  /** The server said that the kept code doesn't work. */
+  codeIsOld: boolean;
+  /** Another tab has asked for a code after the answer of `request` came. */
+  hasNewerRequest: boolean;
   /** This device was removed, so it can't ask for a code. */
   isRevoked: boolean;
   onReplace: () => void;
@@ -26,18 +30,24 @@ type ReplaceCodeDialogProps = Readonly<{
 
 /**
  * The code to save. Not always the one that came: another tab may have asked for another one since.
- * One that this device couldn't keep is only here.
+ * One that this device couldn't keep is only here. One that came in doubt is kept, and shows once
+ * the server says that it works.
  */
 function codeToShow({
   request,
   goodCode,
   codeMayBeOld,
-}: Pick<ReplaceCodeDialogProps, 'request' | 'goodCode' | 'codeMayBeOld'>) {
+  hasNewerRequest,
+}: Pick<ReplaceCodeDialogProps, 'request' | 'goodCode' | 'codeMayBeOld' | 'hasNewerRequest'>) {
+  if (request.status === 'failed' && request.error === 'code_in_doubt') {
+    return goodCode;
+  }
   if (request.status !== 'done') {
     return undefined;
   }
-  const isOld = request.isSaved && codeMayBeOld;
-  return goodCode ?? (isOld ? undefined : request.code);
+  // If it couldn't be kept, the doubt is about the one before.
+  const isInDoubt = request.isSaved ? codeMayBeOld : hasNewerRequest;
+  return goodCode ?? (isInDoubt ? undefined : request.code);
 }
 
 /** Says what a new code does to the other devices, asks for one, and then shows it. */
@@ -46,6 +56,8 @@ export function ReplaceCodeDialog({
   request,
   goodCode,
   codeMayBeOld,
+  codeIsOld,
+  hasNewerRequest,
   isRevoked,
   onReplace,
   onClose,
@@ -55,7 +67,9 @@ export function ReplaceCodeDialog({
   const texts = strings.replaceDialog;
   const isPending = request.status === 'pending';
   const isRemoved = isRevoked || (request.status === 'failed' && request.error === 'revoked');
-  const code = isRemoved ? undefined : codeToShow({ request, goodCode, codeMayBeOld });
+  const code = isRemoved
+    ? undefined
+    : codeToShow({ request, goodCode, codeMayBeOld, hasNewerRequest });
   const isDone = code !== undefined;
   const removed = strings.status.stopped.revoked;
 
@@ -64,9 +78,13 @@ export function ReplaceCodeDialog({
       return removed.detail;
     }
     if (request.status === 'failed') {
-      return textOfReplaceError(request.error, { codeMayBeOld, isWeb: Platform.OS === 'web' });
+      const isWeb = Platform.OS === 'web';
+      return textOfReplaceError(request.error, { codeMayBeOld, codeIsOld, isWeb });
     }
-    return request.status === 'done' && !isDone ? texts.inDoubt : '';
+    if (request.status !== 'done' || isDone) {
+      return '';
+    }
+    return codeIsOld ? texts.isOld : texts.inDoubt;
   }
   const failureText = failure();
 

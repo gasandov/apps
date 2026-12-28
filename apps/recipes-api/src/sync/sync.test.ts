@@ -368,6 +368,63 @@ describe('sync tickets', () => {
     });
   });
 
+  describe('with the code that the device keeps', () => {
+    const ask = (api: ReturnType<typeof setup>, token: string, body: string) =>
+      api.request('/ticket', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body,
+      });
+    const TICKET = { ticket: expect.any(String), serverTime: expect.any(Number) };
+
+    it('says whether it is still the one of its space', async () => {
+      const api = setup();
+      const { code, token } = await secrets(await api.create());
+      const check = async (sent: string) => {
+        const reply = await ask(api, token, JSON.stringify({ code: sent }));
+        expect(reply.status).toBe(201);
+        return reply.json();
+      };
+      expect(await check(code)).toEqual({ ...TICKET, codeIsCurrent: true });
+      expect(await check(code.toLowerCase())).toEqual({ ...TICKET, codeIsCurrent: true });
+      await api.replace(token);
+      expect(await check(code)).toEqual({ ...TICKET, codeIsCurrent: false });
+    });
+
+    it('says the same of the code of another space as of one that does not exist', async () => {
+      const api = setup();
+      const own = await secrets(await api.create());
+      const other = await secrets(await api.create(deviceId(2)));
+      for (const code of [other.code, newCode()]) {
+        const reply = await ask(api, own.token, JSON.stringify({ code }));
+        expect(await reply.json()).toEqual({ ...TICKET, codeIsCurrent: false });
+      }
+    });
+
+    it.each(['', '{', 'null', '[]', '{}', '{"code":5}', '{"code":"ABC"}', '{"code":null}'])(
+      'gives a ticket and nothing else if the body is %j',
+      async (body) => {
+        const api = setup();
+        const { token } = await secrets(await api.create());
+        const reply = await ask(api, token, body);
+        expect(reply.status).toBe(201);
+        expect(await reply.json()).toEqual(TICKET);
+      },
+    );
+
+    it('says nothing of it to a removed device, or without a ticket', async () => {
+      const api = setup();
+      const { code, token } = await secrets(await api.create());
+      for (let i = 0; i < DAILY_TICKETS; i++) await api.ticket(token);
+      const limited = await ask(api, token, JSON.stringify({ code }));
+      expect(await limited.json()).toEqual({ error: 'daily_limit' });
+      await api.disconnect(token);
+      const removed = await ask(api, token, JSON.stringify({ code }));
+      expect(removed.status).toBe(401);
+      expect(await removed.json()).toEqual({ error: 'invalid_token' });
+    });
+  });
+
   it('stores only the hash of a ticket', async () => {
     const api = setup();
     const { token } = await secrets(await api.create());

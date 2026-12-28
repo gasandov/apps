@@ -30,12 +30,20 @@ const see = (
 
 it('says after a failed new code whether the one before is still good', () => {
   const { inDoubt, unchanged } = es.sync.replaceDialog;
-  const say = (error: Parameters<typeof textOfReplaceError>[0], codeMayBeOld: boolean) =>
-    textOfReplaceError(error, { codeMayBeOld, isWeb: false });
+  const say = (
+    error: Parameters<typeof textOfReplaceError>[0],
+    codeMayBeOld: boolean,
+    codeIsOld = false,
+  ) => textOfReplaceError(error, { codeMayBeOld, codeIsOld, isWeb: false });
   expect(say('offline', true)).toContain(inDoubt);
   expect(say('offline', true)).not.toContain(unchanged);
   expect(say('busy', false)).toContain(unchanged);
   expect(say('storage', false)).toContain(es.sync.errors.storage.phone);
+  // Nothing to wait for once the server has said it.
+  const { isOld } = es.sync.replaceDialog;
+  expect(say('offline', true, true)).toBe(`${es.sync.errors.offline} ${isOld}`);
+  expect(say('code_in_doubt', true, true)).toBe(isOld);
+  expect(say('revoked', true, true)).toBe(es.sync.status.stopped.revoked.detail);
   // These two know no more of the code.
   expect(say('code_in_doubt', true)).toBe(es.sync.errors.code_in_doubt);
   expect(say('revoked', true)).toBe(es.sync.status.stopped.revoked.detail);

@@ -653,7 +653,107 @@ describe('a recipe that lost lines when two edits met', () => {
     const [first = ''] = a.store.getRowIds('recipeSteps');
     a.store.setCell('recipeSteps', first, 'text', 'Cambiado');
     await restoreOn(a, backup);
-    expect(getRecipe(a.store, id)?.steps).toEqual(['Cambiado', 'b', 'c', 'Mío']);
+    expect(getRecipe(a.store, id)?.steps).toEqual(['Cambiado', 'a', 'b', 'c', 'Mío']);
+  });
+
+  it('keeps its steps as they are if only ingredients were lost', async () => {
+    const { a, id, whole, backup } = await broken();
+    const texts = ['a', 'b', 'otro'];
+    texts.forEach((text, position) =>
+      a.store.setRow('recipeSteps', `mine-${position}`, { recipeId: id, position, text }),
+    );
+    a.store.getRowIds('recipeSteps').forEach((rowId) => {
+      if (!rowId.startsWith('mine')) {
+        a.store.delRow('recipeSteps', rowId);
+      }
+    });
+    await restoreOn(a, backup);
+    expect(getRecipe(a.store, id)).toMatchObject({
+      steps: texts,
+      ingredients: whole.ingredients,
+    });
+  });
+});
+
+describe('a recipe that lost a line that was not the last', () => {
+  const saying = (...texts: string[]) => {
+    const [line] = pastaInput().ingredients;
+    return {
+      steps: texts,
+      ingredients: texts.map((ingredientName) => ({ ...line, ingredientName })),
+    };
+  };
+  const linesOf = (store: AppStore, id: string) => {
+    const { ingredients = [], steps } = getRecipe(store, id) ?? {};
+    const names = ingredients.map(({ ingredientName }) => ingredientName);
+    expect(names).toEqual(steps);
+    return names;
+  };
+  const LINES = ['x', 'ajo', 'sal', 'sal', 'y'];
+
+  /** The other device removed the first line, so each of the others moved to the row before. */
+  async function shifted() {
+    const [a, b, server] = [newDevice(), newDevice(), newServer()];
+    const id = addRecipe(a.store, pastaInput(saying(...LINES)), deps);
+    syncAll(server, a, b);
+    updateRecipe(b.store, id, pastaInput(saying(...LINES.slice(1))), deps);
+    updateRecipe(a.store, id, pastaInput({ title: 'Completa', ...saying(...LINES) }), deps);
+    const whole = await openBackup(await backupOf(a.store));
+    syncAll(server, a, b);
+    expect(linesOf(a.store, id)).toEqual(LINES.slice(1));
+    return { a, b, server, id, whole };
+  }
+
+  it('gets that one back in its place, and no other twice', async () => {
+    const { a, b, server, id, whole } = await shifted();
+    await restoreOn(a, whole);
+    await restoreOn(b, whole); // Before it knows that the other one did.
+    syncAll(server, a, b);
+    for (const { store } of [a, b]) {
+      expect(linesOf(store, id)).toEqual(LINES);
+      const content = store.getMergeableContent();
+      await restoreOn({ ...a, store }, whole);
+      expect(store.getMergeableContent()).toEqual(content);
+    }
+  });
+
+  it('gets back one of two that say the same', async () => {
+    const { a, id, whole } = await shifted();
+    updateRecipe(a.store, id, pastaInput(saying('sal')), deps);
+    a.store.setCell('recipes', id, 'updatedAt', whole.data.recipes[0]?.updatedAt ?? 0);
+    await restoreOn(a, whole);
+    expect(linesOf(a.store, id)).toEqual(LINES);
+  });
+
+  it.each([
+    ['in order', [0, 1]],
+    ['the other way round', [1, 0]],
+  ])('is whole from backups before and after it was repaired: %s', async (_name, order) => {
+    const { a, id, whole } = await shifted();
+    await restoreOn(a, whole);
+    const repaired = await openBackup(await backupOf(a.store));
+    const phone = newDevice();
+    for (const index of order) {
+      await restoreOn(phone, index === 0 ? whole : repaired);
+    }
+    expect(linesOf(phone.store, id)).toEqual(LINES);
+  });
+
+  it('keeps a line added after it came back, on another phone and here again', async () => {
+    const a = newDevice();
+    const id = addRecipe(a.store, pastaInput(saying('x', 'y')), deps);
+    const first = await openBackup(await backupOf(a.store));
+    const phone = newDevice();
+    await restoreOn(phone, first);
+    deleteRecipe(a.store, id);
+    await restoreOn(a, first);
+    const [newId = ''] = a.store.getRowIds('recipes');
+    updateRecipe(a.store, newId, pastaInput(saying('x', 'y', 'nuevo')), deps);
+    await restoreOn(phone, await openBackup(await backupOf(a.store)));
+    expect(linesOf(phone.store, id)).toEqual(['x', 'y', 'nuevo']);
+    await restoreOn(a, await openBackup(await backupOf(phone.store)));
+    expect(a.store.getRowIds('recipes')).toEqual([newId]);
+    expect(linesOf(a.store, newId)).toEqual(['x', 'y', 'nuevo']);
   });
 });
 
@@ -697,6 +797,28 @@ describe('a backup from before a deletion and one from after it came back', () =
   });
 });
 
+it('does not swap two versions of a deleted recipe when restored again', async () => {
+  const phone = await openDevice();
+  const id = addRecipe(phone.store, pastaInput({ title: 'Primera' }), deps);
+  const first = await takeBackup(phone);
+  deleteRecipe(phone.store, id);
+  await restore(phone, first);
+  const [newId = ''] = phone.store.getRowIds('recipes');
+  updateRecipe(phone.store, newId, pastaInput({ title: 'Segunda' }), deps);
+  const second = await takeBackup(phone);
+  deleteRecipe(phone.store, newId);
+  const recipes = [...first.data.recipes, ...second.data.recipes];
+  const both = { ...second, data: { ...second.data, recipes } };
+  await restore(phone, both);
+  const content = phone.store.getMergeableContent();
+  for (let count = 0; count < 2; count++) {
+    expect(actionsOf(phone.store, both)).toEqual(['same', 'same']);
+    await restore(phone, both);
+  }
+  expect(phone.store.getMergeableContent()).toEqual(content);
+  expect(titles(phone.store).sort()).toEqual(['Primera', 'Segunda']);
+});
+
 it('does not bring back half a dish that was taken off the menu', async () => {
   const [a, b, server] = [newDevice(), newDevice(), newServer()];
   const id = addRecipe(a.store, pastaInput(), deps);
@@ -732,12 +854,21 @@ it('never deletes nor replaces a photo of this device', async () => {
   expect([...device.photos.values()]).toEqual([fakePhoto(9)]);
 });
 
+/** How many times each line or step is in a recipe, by what it says. */
+function countLines(texts: readonly string[]): ReadonlyMap<string, number> {
+  const counts = new Map<string, number>();
+  texts.forEach((text) => counts.set(text, (counts.get(text) ?? 0) + 1));
+  return counts;
+}
+
 /**
  * Three devices of people who do anything, and make and restore backups. A recipe that
- * came back must keep all that it had until somebody edits or deletes it.
+ * came back must keep all that it had until somebody edits or deletes it, and no restore
+ * may leave a line twice.
  */
-it('keeps every line of what came back, whatever others do', async () => {
+it('keeps every line of what came back, once, whatever others do', async () => {
   let cameBack = 0;
+  let repaired = 0;
   for (let seed = 1; seed <= 50; seed++) {
     resetClock();
     const random = randomFrom(seed);
@@ -746,6 +877,13 @@ it('keeps every line of what came back, whatever others do', async () => {
     const devices = [newDevice(), newDevice(), newDevice()];
     const backups: OpenBackup[] = [];
     const restored = new Map<string, BackupRecipe>();
+    let lines = 0;
+    /** What it had without some lines, and a new one, which is never like another, anywhere in it. */
+    const changeSteps = (steps: readonly string[]) => {
+      const kept = steps.filter(() => random(4) > 0);
+      kept.splice(random(kept.length + 1), 0, `línea ${++lines}`);
+      return kept;
+    };
     for (let step = 0; step < 60; step++) {
       const device = devices[random(3)] ?? newDevice();
       const action = random(12);
@@ -759,9 +897,22 @@ it('keeps every line of what came back, whatever others do', async () => {
         const ids = device.store
           .getRowIds('recipes')
           .filter((id) => !id.startsWith(MOCK_ID_PREFIX));
-        const input = pastaInput({ title: `s${step}`, steps: ['1', '2', '3', '4', '5'] });
-        updateRecipe(device.store, ids[random(ids.length)] ?? '', input, deps);
+        const id = ids[random(ids.length)] ?? '';
+        const other = devices[random(3)] ?? device;
+        const isMet = other !== device && random(2) === 0;
+        if (isMet) {
+          // Another person takes lines off the same one before they sync.
+          syncAll(server, ...devices);
+          const { steps = [] } = getRecipe(other.store, id) ?? {};
+          updateRecipe(other.store, id, pastaInput({ steps: steps.slice(1) }), deps);
+        }
+        const { steps = [] } = getRecipe(device.store, id) ?? {};
+        const edited = isMet ? steps : changeSteps(changeSteps(steps));
+        updateRecipe(device.store, id, pastaInput({ title: `s${step}`, steps: edited }), deps);
         backups.push(await openBackup(await backupOf(device.store)));
+        if (isMet) {
+          syncAll(server, ...devices);
+        }
       } else if (action === 9) {
         await reopen(device);
       } else if (backup !== undefined) {
@@ -777,8 +928,19 @@ it('keeps every line of what came back, whatever others do', async () => {
         }
         const { recipes } = planRestore(device.store, backup.data);
         const before = device.store.getRowIds('recipes');
+        const stepsHere = (id: string) => getRecipe(device.store, id)?.steps ?? [];
+        const stepsBefore = recipes.map(({ id }) => countLines(stepsHere(id)));
         await restoreOn(device, backup);
         expect(device.store.getRowIds('recipes')).toEqual(expect.arrayContaining(before));
+        recipes.forEach(({ id, recipe, action }, index) => {
+          repaired += action === 'repaired' ? 1 : 0;
+          const inFile = countLines(recipe.steps.map(({ text }) => text));
+          const doubled = [...countLines(stepsHere(id))].filter(
+            ([text, count]) =>
+              count > Math.max(stepsBefore[index]?.get(text) ?? 0, inFile.get(text) ?? 0),
+          );
+          expect([seed, action, doubled]).toEqual([seed, action, []]);
+        });
         recipes
           .filter((planned) => planned.action === 'comesBack')
           .forEach(({ id, recipe }) => restored.set(id, recipe));
@@ -805,7 +967,9 @@ it('keeps every line of what came back, whatever others do', async () => {
       }
     }
   }
-  expect(cameBack).toBeGreaterThan(30); // Or it proves nothing.
+  // Or it proves nothing.
+  expect(cameBack).toBeGreaterThan(30);
+  expect(repaired).toBeGreaterThan(10);
 });
 
 it('restores what has a date from the future so that it syncs now', async () => {
@@ -817,4 +981,33 @@ it('restores what has a date from the future so that it syncs now', async () => 
   await restoreOn(a, backup);
   syncAll(server, a, b);
   expect(titles(b.store)).toEqual(['Pasta con jitomate']);
+});
+
+it('ends equal on two devices that restored versions with the same time', async () => {
+  // A date from the future says nothing, so both versions get the oldest time.
+  let time = Date.UTC(2090, 0);
+  const wrongClock = { newId: deps.newId, now: () => ++time };
+  const old = await openDevice();
+  const id = addRecipe(old.store, pastaInput({ title: 'Primera', steps: ['1'] }), wrongClock);
+  toggleFavorite(old.store, id, wrongClock);
+  const backups = [await takeBackup(old)];
+  updateRecipe(old.store, id, pastaInput({ title: 'Segunda', steps: ['2'] }), wrongClock);
+  toggleFavorite(old.store, id, wrongClock);
+  toggleFavorite(old.store, id, wrongClock);
+  backups.push(await takeBackup(old));
+  setTime(Date.UTC(2026, 0));
+  const [a, b, server] = [newDevice(), newDevice(), newServer()];
+  for (const [index, device] of [a, b].entries()) {
+    const backup = backups[index];
+    if (backup !== undefined) {
+      await restoreOn(device, backup);
+    }
+  }
+  syncAll(server, a, b);
+  expectEqualContent(a.relay, b.relay);
+  // One of the two, and not something of each.
+  expect([
+    ['Primera', '1'],
+    ['Segunda', '2'],
+  ]).toContainEqual([getRecipe(a.store, id)?.title, getRecipe(a.store, id)?.steps.join()]);
 });
