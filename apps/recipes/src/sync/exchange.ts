@@ -2,6 +2,7 @@ import type { AppStore } from '@/store/create-store';
 import { type CheckedRows, checkDeletions } from '@/store/deletion-rule';
 import type { MergeKeepingDeletions } from '@/store/keep-deletions';
 import { applyStamped } from '@/store/mergeable-stamps';
+import { hasRecipe } from '@/store/recently-deleted';
 import type { Relay } from '@/store/relay';
 import { copyFromRelay } from '@/store/relay-copy';
 import { copyPartToRelay, type PartResult } from '@/store/upload-parts';
@@ -70,9 +71,9 @@ export function createExchange(
     }
   }
 
-  /** Only those that are really gone: the copy leaves out a deletion dated too far ahead. */
+  /** Only those that are really deleted: the copy leaves out a deletion dated too far ahead. */
   function reportLost(candidates: readonly LostRecipe[]) {
-    const lost = candidates.filter(({ id }) => !store.hasRow('recipes', id));
+    const lost = candidates.filter(({ id }) => !hasRecipe(store, id));
     if (lost.length > 0) {
       try {
         onRecipesLost(lost);

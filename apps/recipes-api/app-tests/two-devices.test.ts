@@ -2,7 +2,9 @@ import { SYNC_PING } from '@apps/shared';
 import { expect, it } from 'vitest';
 import { timeOf } from '@/store/change-times';
 import type { AppStore } from '@/store/create-store';
+import { deleteMarkedRecipes } from '@/store/deletion-rule';
 import { applyStamped, type Stamp } from '@/store/mergeable-stamps';
+import { hasRecipe, moveToRecentlyDeleted, recoverRecipe } from '@/store/recently-deleted';
 import { deleteRecipe, listRecipeIds, updateRecipe } from '@/store/recipes';
 import { addSampleRecipes, SAMPLE_ID_PREFIX } from '@/store/sample-recipes';
 import { until } from './device';
@@ -61,6 +63,37 @@ it('keeps two devices and the room equal, from the first sync on', async () => {
   expect(two.lost).toEqual([{ id: first, title: 'Editada' }]);
   expect(one.lost).toEqual([]);
   expect([one.closeCodes, two.closeCodes]).toEqual([[], []]);
+});
+
+it('recovers a recently deleted recipe with an edit made elsewhere, and ends it on both at once', async () => {
+  const one = await addDevice({ fill: fillWith(2, make) });
+  const two = await addDevice({ code: one.code });
+  await untilEqual(one, two);
+  const [id = ''] = listRecipeIds(one.store);
+
+  two.close();
+  moveToRecentlyDeleted(one.store, id);
+  updateRecipe(two.store, id, recipe({ title: 'Editada' }));
+  await untilEqual(one);
+  await two.open();
+  await until(() => expect(hasRecipe(two.store, id)).toBe(false));
+  await untilEqual(one, two);
+  expect(listRecipeIds(two.store)).toHaveLength(1);
+
+  recoverRecipe(two.store, id);
+  await until(() => expect(hasRecipe(one.store, id)).toBe(true));
+  await untilEqual(one, two);
+  expect(one.store.getCell('recipes', id, 'title')).toBe('Editada');
+
+  moveToRecentlyDeleted(one.store, id);
+  await until(() => expect(hasRecipe(two.store, id)).toBe(false));
+  await untilEqual(one, two);
+  for (const { store } of [one, two]) {
+    applyStamped(store, deleteMarkedRecipes(store, [id]));
+  }
+  await untilEqual(one, two);
+  expect(one.store.getRowIds('recipes')).toHaveLength(1);
+  expect(two.store.getTables()).toEqual(one.store.getTables());
 });
 
 it('connects again when the room restarts', async () => {
