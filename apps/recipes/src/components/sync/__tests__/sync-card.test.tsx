@@ -645,6 +645,16 @@ describe('a new code', () => {
     expect(mockScreen.texts).not.toContain(NEW_SHOWN);
   });
 
+  it('is not said to be copied when only the one before was', async () => {
+    await start({ isMember: true });
+    await press(strings.showCode);
+    await press(strings.copy);
+    expect(mockScreen.texts).toContain(strings.copied);
+    await fromAnotherTab({ code: NEW_CODE });
+    expect(mockScreen.texts).toContain(NEW_SHOWN);
+    expect(mockScreen.texts).not.toContain(strings.copied);
+  });
+
   it('is still shown if another tab disconnects the device', async () => {
     await start({ isMember: true });
     await ask();
