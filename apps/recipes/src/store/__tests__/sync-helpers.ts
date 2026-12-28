@@ -2,7 +2,7 @@ import { createMergeableStore } from 'tinybase';
 
 import { addChatMessage } from '../chef-chat';
 import { type AppStore, createAppStore } from '../create-store';
-import { checkDeletions } from '../deletion-rule';
+import { checkDeletions, deleteMarkedRecipes } from '../deletion-rule';
 import { type ContentHashes, endFirstSync, restoreSamples } from '../first-sync';
 import { addExtraItem, removeExtraItem } from '../grocery';
 import { createDeletionKeeper } from '../keep-deletions';
@@ -10,6 +10,7 @@ import { exportContent, mergeContent } from '../mergeable-content';
 import { applyStamped, type StampedStore } from '../mergeable-stamps';
 import { addDish, removeDish, updateDish } from '../menus';
 import { addRecipeMessage } from '../recipe-chat';
+import { isRecentlyDeleted, moveToRecentlyDeleted, recoverRecipe } from '../recently-deleted';
 import { addRecipe, type Deps, deleteRecipe, toggleFavorite, updateRecipe } from '../recipes';
 import { createRelay, type Relay } from '../relay';
 import { copyFromRelay, copyToRelay } from '../relay-copy';
@@ -165,8 +166,20 @@ export function createRandomPerson(random: (below: number) => number) {
         deletedRecipes.add(recipeId);
         return deleteRecipe(store, recipeId);
       },
+      markRecipe: () => moveToRecentlyDeleted(store, recipeId, now),
+      recoverRecipe: () => recoverRecipe(store, recipeId),
+      endRecipe: () => {
+        if (!isRecentlyDeleted(store, recipeId)) {
+          return false;
+        }
+        deletedRecipes.add(recipeId);
+        applyStamped(store, deleteMarkedRecipes(store, [recipeId]));
+        return true;
+      },
       toggleFavorite: () => toggleFavorite(store, recipeId, deps),
-      addDish: () => addDish(store, { ...placement, weekStart: WEEK, recipeId }, deps),
+      addDish: () =>
+        !isRecentlyDeleted(store, recipeId) &&
+        addDish(store, { ...placement, weekStart: WEEK, recipeId }, deps),
       updateDish: () => updateDish(store, dishId, placement),
       removeDish: () => removeDish(store, dishId),
       addLine: () => addExtraItem(store, WEEK, { name: text }, deps),

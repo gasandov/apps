@@ -24,6 +24,7 @@ import { TabBar } from '@/components/navigation/tab-bar';
 import { AddRecipeProvider } from '@/components/recipes/add/add-recipe-provider';
 import { AppSync } from '@/components/sync/app-sync';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
+import { useExpiredRecipes } from '@/hooks/use-expired-recipes';
 import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
 import { appMembership } from '@/lib/sync/app-membership';
@@ -111,6 +112,7 @@ function AppNavigator() {
 function ThemedApp() {
   const scheme = parseColorScheme(useValue('colorScheme'));
   const { theme } = useUniwind();
+  useExpiredRecipes();
   return (
     <GluestackUIProvider mode={scheme}>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />

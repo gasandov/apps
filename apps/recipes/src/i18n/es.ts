@@ -54,6 +54,10 @@ export const es = {
       },
       contents: (recipes: number, photos: number) =>
         `Tiene ${recipes === 1 ? '1 receta' : `${recipes} recetas`} y ${photos === 0 ? 'ninguna foto' : photos === 1 ? '1 foto' : `${photos} fotos`}.`,
+      recentlyDeleted: (count: number) =>
+        count === 1
+          ? 'También guarda 1 receta de «Eliminadas recientemente».'
+          : `También guarda ${count} recetas de «Eliminadas recientemente».`,
       browser: {
         notYet: 'Falta descargarla.',
         pending: 'Descargando…',
@@ -175,6 +179,10 @@ export const es = {
         count === 1
           ? '1 receta de ejemplo que eliminaste no vuelve'
           : `${count} recetas de ejemplo que eliminaste no vuelven`,
+      recentlyDeleted: (count: number) =>
+        count === 1
+          ? '1 receta queda en «Eliminadas recientemente»'
+          : `${count} recetas quedan en «Eliminadas recientemente»`,
     },
     andMore: (names: string, count: number) => `${names} y ${count} más`,
     /** Each one may go on with ": «Mole», «Pozole» y 3 más". */
@@ -193,10 +201,6 @@ export const es = {
         count === 1
           ? '1 receta está repetida en la copia, y usamos la más reciente'
           : `${count} recetas están repetidas en la copia, y usamos las más recientes`,
-      recentlyDeleted: (count: number) =>
-        count === 1
-          ? '1 receta ya estaba eliminada al hacer la copia y no vuelve'
-          : `${count} recetas ya estaban eliminadas al hacer la copia y no vuelven`,
     },
     makingProblems: {
       recipe: (count: number) =>

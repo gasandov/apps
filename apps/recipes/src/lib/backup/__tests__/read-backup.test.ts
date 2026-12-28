@@ -130,7 +130,7 @@ describe('a round trip', () => {
         return photos.get(uri);
       },
     });
-    expect(counts).toEqual({ recipes: 5, photos: 1 });
+    expect(counts).toEqual({ recipes: 5, recentlyDeleted: 0, photos: 1 });
     expect(problems.map(({ kind, name }) => `${kind} ${name}`)).toEqual([
       'photo missing',
       'photo damaged',
@@ -358,9 +358,19 @@ describe('what is wrong inside a backup', () => {
 
   it('does not take a recently deleted recipe for a normal one', async () => {
     const deletedAt = '2026-12-01T00:00:00.000Z';
-    const { ids, problems } = await readRecipes(recipe('id-1'), recipe('id-2', { deletedAt }));
-    expect(ids).toEqual(['id-1']);
-    expect(problems).toEqual([{ kind: 'recentlyDeleted', name: 'Receta id-2' }]);
+    const { data, problems } = await readRecipes(
+      recipe('id-1'),
+      recipe('id-2', { deletedAt }),
+      recipe('id-3', { deletedAt: 'soon' }),
+      recipe('id-4', { deletedAt: null }),
+    );
+    expect(data.recipes.map((one) => one.deletedAt)).toEqual([
+      undefined,
+      Date.parse(deletedAt),
+      1,
+      undefined,
+    ]);
+    expect(problems).toEqual([]);
   });
 
   it('takes a date that makes no sense as the oldest', async () => {

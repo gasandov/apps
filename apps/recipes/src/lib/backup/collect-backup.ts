@@ -47,9 +47,10 @@ export function collectBackup(
   const stepsOf = rowsBy(store.getTable('recipeSteps'), (step) => step.recipeId);
   const photos: PhotoToPack[] = [];
 
+  // Those recently deleted too, so that they can still be recovered after a restore.
   const recipes = Object.entries(store.getTable('recipes'))
     .filter(([id]) => !id.startsWith(MOCK_ID_PREFIX))
-    .map(([id, { photoUri, ...recipe }]): BackupRecipe => {
+    .map(([id, { photoUri, deletedAt, ...recipe }]): BackupRecipe => {
       const favorite = tables.favorites?.[id];
       const isLink = /^https?:/i.test(photoUri);
       const photo =
@@ -63,6 +64,7 @@ export function collectBackup(
         ...(photo !== undefined && { photo }),
         ...(isLink && { photoUrl: photoUri }),
         ...(favorite !== undefined && { favoriteAt: favorite.createdAt }),
+        ...(deletedAt && { deletedAt }),
         ingredients: linesOf(id)
           .sort((a, b) => a.position - b.position)
           .map(({ recipeId: _recipeId, position: _position, ...line }) => line),
@@ -72,23 +74,25 @@ export function collectBackup(
       };
     });
 
-  const saved = new Set(recipes.map(({ id }) => id));
-  const dishesOf = rowsBy(store.getTable('menuItems'), (dish) => dish.menuId);
+  // A week shows no dish of a deleted recipe, so neither does the file.
+  const saved = new Set(recipes.filter((recipe) => !recipe.deletedAt).map(({ id }) => id));
+  const dishes = Object.fromEntries(
+    Object.entries(store.getTable('menuItems')).filter(([, dish]) => saved.has(dish.recipeId)),
+  );
+  const dishesOf = rowsBy(dishes, (dish) => dish.menuId);
   const mealsOutOf = rowsBy(store.getTable('mealsOut'), (mark) => mark.menuId);
   const itemsOf = rowsBy(store.getTable('groceryItems'), (item) => item.menuId);
   // By the id that rows point to. A list may have extras before its week has a menu.
   const weekStarts = new Set(
     [
-      ...Object.values(store.getTable('menuItems')),
+      ...Object.values(dishes),
       ...Object.values(store.getTable('mealsOut')),
       ...Object.values(store.getTable('groceryItems')).filter((item) => item.extra),
     ].map(({ menuId }) => menuId),
   );
   const weeks = [...weekStarts].sort().map((menuId): BackupWeek => ({
     weekStart: menuId.replace(/^week-/, ''),
-    dishes: dishesOf(menuId)
-      .filter((dish) => saved.has(dish.recipeId))
-      .map(({ menuId: _menuId, ...dish }) => dish),
+    dishes: dishesOf(menuId).map(({ menuId: _menuId, ...dish }) => dish),
     mealsOut: mealsOutOf(menuId).map(({ day, meal }) => ({ day, meal })),
     extras: itemsOf(menuId)
       .filter((item) => item.extra)

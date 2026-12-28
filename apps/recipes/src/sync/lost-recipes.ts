@@ -33,7 +33,8 @@ function recentDeletions(relay: Relay): ReadonlyMap<string, string> {
  * good, although something here is newer than their deletion. `deletedRecipes` says when
  * each was deleted for good, which is also when it was first marked (see
  * `deleteMarkedRecipes`). Call it just before copying from the relay, while the recipes
- * and their titles are still here.
+ * and their titles are still here. One recovered here after others marked it is among them,
+ * and stays: look after the copy at which ones are gone.
  *
  * It looks at the saved store, not at what is left in the relay: another device
  * may have finished the deletion first, and then nothing is left there. What was
@@ -65,9 +66,6 @@ export function findLostRecipes(
     .filter((id) => {
       const deletedAt = deletions.get(id) ?? '';
       const cells = recipes[id] ?? {};
-      if (!deletedRecipes.has(id) && (cells.deletedAt?.[1] ?? '') >= deletedAt) {
-        return false; // Recovered here later, so it stays.
-      }
       const hasNewerThan = (limit: string) =>
         Object.values(cells).some((stamp) => (stamp?.[1] ?? '') > limit);
       return (

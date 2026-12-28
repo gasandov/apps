@@ -32,7 +32,7 @@ function namesOf(names: readonly string[]): string {
   return `: ${rest > 0 ? es.backup.andMore(list, rest) : list}`;
 }
 
-const KINDS = ['recipe', 'photo', 'week', 'duplicate', 'recentlyDeleted'] as const;
+const KINDS = ['recipe', 'photo', 'week', 'duplicate'] as const;
 
 /** One line for each kind of problem, with some of the names. */
 export function problemLines(
@@ -50,10 +50,11 @@ export function problemLines(
 
 /** What a backup that was made has. Damaged recipes don't count, as they can't be restored. */
 export function contentsText({
-  written: { recipes, photos, problems },
+  written: { recipes, recentlyDeleted, photos },
 }: Extract<BackupState, { step: 'made' }>): string {
-  const damaged = problems.filter(({ kind }) => kind === 'recipe').length;
-  return es.backup.made.contents(recipes - damaged, photos);
+  const { contents, recentlyDeleted: deletedText } = es.backup.made;
+  const text = contents(recipes, photos);
+  return recentlyDeleted > 0 ? `${text} ${deletedText(recentlyDeleted)}` : text;
 }
 
 /**
@@ -73,8 +74,8 @@ export function photoLines(
 
 /** Whether a restore changes something that syncs. Photos don't. */
 export function reachesOtherDevices(counts: RestoreCounts): boolean {
-  const { new: added, update, repaired, comesBack, weeks, favorites } = counts;
-  return added + update + repaired + comesBack + weeks + favorites > 0;
+  const { new: added, update, repaired, comesBack, recentlyDeleted, weeks, favorites } = counts;
+  return added + update + repaired + comesBack + recentlyDeleted + weeks + favorites > 0;
 }
 
 /** The day a backup was made: "27 de diciembre de 2026". */

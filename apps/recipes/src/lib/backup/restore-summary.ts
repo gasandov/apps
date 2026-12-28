@@ -2,11 +2,13 @@ import type { AppStore } from '@/store/create-store';
 
 import type { BackupData } from './backup-json';
 import { changesToRestore } from './restore-changes';
-import type { RestoreAction, RestorePlan } from './restore-plan';
+import type { PlannedRecipe, RestoreAction, RestorePlan } from './restore-plan';
 
 /** How many of each a restore has, to tell the person. */
 export type RestoreCounts = Readonly<
   Record<RestoreAction, number> & {
+    /** Those that end in «Eliminadas recientemente», whatever is done with them. */
+    recentlyDeleted: number;
     /** Photos to add, also to recipes that stay as they are. */
     photos: number;
     weeks: number;
@@ -29,8 +31,14 @@ export function summarizeRestore(
   now: number,
 ): RestoreSummary {
   const changes = changesToRestore(store, plan, data, new Map(), now);
-  const count = (action: RestoreAction) =>
-    plan.recipes.filter((recipe) => recipe.action === action).length;
+  const countedAs = ({ action, isRecovered, endsDeleted }: PlannedRecipe) => {
+    if (isRecovered) {
+      return 'comesBack';
+    }
+    return endsDeleted && action !== 'deletedSample' ? 'recentlyDeleted' : action;
+  };
+  const count = (kind: RestoreAction | 'recentlyDeleted') =>
+    plan.recipes.filter((recipe) => countedAs(recipe) === kind).length;
   // Written one by one: a new action doesn't compile until it is counted.
   const photos = plan.recipes.filter(({ takesPhoto }) => takesPhoto).length;
   return {
@@ -42,6 +50,7 @@ export function summarizeRestore(
       newerHere: count('newerHere'),
       comesBack: count('comesBack'),
       deletedSample: count('deletedSample'),
+      recentlyDeleted: count('recentlyDeleted'),
       photos,
       weeks: plan.weeks.length,
       favorites: Object.keys(changes.favorites ?? {}).filter((id) => store.hasRow('recipes', id))

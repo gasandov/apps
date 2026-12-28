@@ -102,6 +102,7 @@ describe('making a backup', () => {
     const { written, sharing } = inStep(job, 'made');
     expect(written).toEqual({
       recipes: 2,
+      recentlyDeleted: 0,
       photos: 1,
       problems: [{ kind: 'photo', name: 'Pozole' }],
     });

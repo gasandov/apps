@@ -6,7 +6,12 @@ import { type AppStore, createAppStore } from '@/store/create-store';
 import { createDeletionKeeper } from '@/store/keep-deletions';
 
 import type { SyncAccess, TicketAnswer } from '../access';
-import { createSyncConnection, type SyncConnection, type SyncState } from '../connection';
+import {
+  type ConnectionOptions,
+  createSyncConnection,
+  type SyncConnection,
+  type SyncState,
+} from '../connection';
 import type { LostRecipe } from '../lost-recipes';
 import type { Surroundings } from '../surroundings';
 import { setRealTimer } from '../waits';
@@ -166,6 +171,8 @@ export const createFakeRoom = (): FakeRoom => ({
 export type FakeApp = {
   store: AppStore;
   connection: SyncConnection;
+  /** What the connection gets, to make another one with it. */
+  options: ConnectionOptions;
   /** Every state so far. */
   states: SyncState[];
   lost: LostRecipe[];
@@ -207,7 +214,7 @@ export function createFakeApp(
   /** The server's clock: the real one, that nobody can set. */
   const serverStart = Date.now() - performance.now();
   let shown = isVisible;
-  const app: Omit<FakeApp, 'connection'> = {
+  const app: Omit<FakeApp, 'connection' | 'options'> = {
     store,
     states: [],
     lost: [],
@@ -278,19 +285,20 @@ export function createFakeApp(
     random: () => 0,
     setTimer: setRealTimer,
   };
+  const { merge } = createDeletionKeeper(store);
+  const options: ConnectionOptions = {
+    store,
+    access,
+    surroundings,
+    storage: { merge, save: async () => app.canSave },
+    onRecipesLost: (recipes) => app.lost.push(...recipes),
+  };
   function connect(): SyncConnection {
-    const { merge } = createDeletionKeeper(store);
-    const connection = createSyncConnection({
-      store,
-      access,
-      surroundings,
-      storage: { merge, save: async () => app.canSave },
-      onRecipesLost: (recipes) => app.lost.push(...recipes),
-    });
+    const connection = createSyncConnection(options);
     app.states.push(connection.getState());
     connection.watch(() => app.states.push(connection.getState()));
     return connection;
   }
-  const full: FakeApp = Object.assign(app, { connection: connect() });
+  const full: FakeApp = Object.assign(app, { options, connection: connect() });
   return full;
 }

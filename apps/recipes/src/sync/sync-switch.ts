@@ -24,12 +24,16 @@ export type AppSyncState =
       retryAt: number;
     }>;
 
+type OnUpToDate = NonNullable<AppConnectionOptions['onUpToDate']>;
+
 export type SyncSwitch = Pick<SyncConnection, 'watch' | 'retry'> &
   Readonly<{
     /** The same object until something changes. */
     getState: () => AppSyncState;
+    /** Calls back on each `onUpToDate` of a connection. Returns a way to stop. */
+    watchUpToDate: (onUpToDate: OnUpToDate) => () => void;
     /** Connects, instead of whatever was connected before. Returns how to turn it off. */
-    turnOn: (options: AppConnectionOptions) => () => void;
+    turnOn: (options: Omit<AppConnectionOptions, 'onUpToDate'>) => () => void;
   }>;
 
 /**
@@ -39,6 +43,7 @@ export type SyncSwitch = Pick<SyncConnection, 'watch' | 'retry'> &
  */
 export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
   const watchers = new Set<() => void>();
+  const upToDateWatchers = new Set<OnUpToDate>();
   let state: AppSyncState = { status: 'off' };
   let current: Readonly<{ retry: () => void; stop: () => void }> | undefined;
 
@@ -47,7 +52,7 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
     [...watchers].forEach((watcher) => watcher());
   }
 
-  function start(options: AppConnectionOptions): NonNullable<typeof current> {
+  function start(options: Omit<AppConnectionOptions, 'onUpToDate'>): NonNullable<typeof current> {
     let connection: SyncConnection | undefined;
     let cancelTimer: (() => void) | undefined;
     let isStopped = false;
@@ -82,7 +87,11 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
         return;
       }
       try {
-        const opened = createAppConnection(options);
+        const opened = createAppConnection({
+          ...options,
+          onUpToDate: (isStillUpToDate) =>
+            [...upToDateWatchers].forEach((watcher) => watcher(isStillUpToDate)),
+        });
         connection = opened;
         opened.watch(() => setState(opened.getState()));
         setState(opened.getState());
@@ -116,6 +125,10 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
     watch(onChange) {
       watchers.add(onChange);
       return () => watchers.delete(onChange);
+    },
+    watchUpToDate(onUpToDate) {
+      upToDateWatchers.add(onUpToDate);
+      return () => upToDateWatchers.delete(onUpToDate);
     },
     retry: () => current?.retry(),
     turnOn(options) {

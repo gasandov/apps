@@ -27,12 +27,20 @@ import {
   WEEK,
 } from '@/store/__tests__/sync-helpers';
 import type { AppStore } from '@/store/create-store';
+import {
+  deletedRecipesFromTable,
+  hasRecipe,
+  isRecentlyDeleted,
+  moveToRecentlyDeleted,
+  recoverRecipe,
+} from '@/store/recently-deleted';
 import { createDeletionKeeper } from '@/store/keep-deletions';
 
 import { applyRestore } from '../apply-restore';
 import type { BackupRecipe } from '../backup-json';
 import type { OpenBackup } from '../read-backup';
 import { idInRecipe, planRestore } from '../restore-plan';
+import { summarizeRestore } from '../restore-summary';
 import { backupOf, fakePhoto, openBackup, openDevice } from './backup-helpers';
 
 jest.mock('@/lib/uuid', () => ({}));
@@ -854,6 +862,122 @@ it('never deletes nor replaces a photo of this device', async () => {
   expect([...device.photos.values()]).toEqual([fakePhoto(9)]);
 });
 
+describe('recently deleted recipes', () => {
+  const mark = (store: AppStore, id: string) => moveToRecentlyDeleted(store, id, now);
+  const deletedIn = (store: AppStore) =>
+    deletedRecipesFromTable(store.getTable('recipes')).map(({ id }) => id);
+  const countsOf = (store: AppStore, { data }: OpenBackup) =>
+    summarizeRestore(store, planRestore(store, data), data, now()).counts;
+
+  it('go in the copy, and back to where they were, with everything', async () => {
+    const old = await fullDevice();
+    mark(old.store, old.id);
+    const { deletedAt } = old.store.getRow('recipes', old.id);
+    const backup = await takeBackup(old);
+    // Its place in the menu doesn't, as it doesn't show.
+    expect(backup.data.weeks).toMatchObject([{ dishes: [] }]);
+    const device = await openDevice();
+    expect(countsOf(device.store, backup)).toMatchObject({ new: 0, recentlyDeleted: 1, photos: 1 });
+    await restore(device, backup);
+    expect(deletedIn(device.store)).toEqual([old.id]);
+    expect(device.store.getCell('recipes', old.id, 'deletedAt')).toBe(deletedAt);
+    expect([...device.photos.values()]).toEqual([fakePhoto(1)]);
+    recoverRecipe(device.store, old.id);
+    expect(getRecipe(device.store, old.id)).toMatchObject({ steps: pastaInput().steps });
+    expect(isFavorite(device.store, old.id)).toBe(true);
+  });
+
+  it('never delete one that is here', async () => {
+    const device = await fullDevice();
+    mark(device.store, device.id);
+    const backup = await takeBackup(device);
+    recoverRecipe(device.store, device.id);
+    const content = device.store.getMergeableContent();
+    await restore(device, backup);
+    expect(device.store.getMergeableContent()).toEqual(content);
+  });
+
+  it.each(['same', 'update', 'newerHere'])(
+    'are recovered if the copy has them (%s)',
+    async (kind) => {
+      const device = await fullDevice();
+      const { store, id } = device;
+      const edit = (title: string) =>
+        updateRecipe(store, id, pastaInput({ title, photoUri: 'photo:a' }), deps);
+      const other = await openDevice(device.disk);
+      if (kind === 'update') {
+        updateRecipe(other.store, id, pastaInput({ title: 'De la copia', photoUri: 'x' }), deps);
+      }
+      const backup = await takeBackup(other);
+      if (kind === 'newerHere') {
+        edit('De aquí');
+      }
+      mark(store, id);
+      expect(actionsOf(store, backup)).toEqual([kind]);
+      expect(countsOf(store, backup)).toMatchObject({
+        comesBack: 1,
+        [kind]: 0,
+        recentlyDeleted: 0,
+      });
+      await restore(device, backup);
+      const title = { same: 'Pasta con jitomate', update: 'De la copia', newerHere: 'De aquí' }[
+        kind
+      ];
+      expect(getRecipe(store, id)?.title).toBe(title);
+      expect(store.getRowIds('recipes')).toEqual([id]);
+      expect(store.getCell('recipes', id, 'photoUri')).toBe('photo:a');
+      // And the second time there is nothing to do.
+      expect(
+        summarizeRestore(store, planRestore(store, backup.data), backup.data, now()),
+      ).toMatchObject({ hasChanges: false });
+    },
+  );
+
+  it('recovered by a restore, come back on the other devices too', async () => {
+    const [a, b, server] = [newDevice(), newDevice(), newServer()];
+    const id = addRecipe(a.store, pastaInput(), deps);
+    const backup = await openBackup(await backupOf(a.store));
+    mark(a.store, id);
+    syncAll(server, a, b);
+    await restoreOn(b, backup);
+    syncAll(server, a, b);
+    expect(hasRecipe(a.store, id)).toBe(true);
+    expectEqualContent(a.relay, b.relay, server);
+  });
+
+  it('deleted for good here, go back to be recovered, and not twice', async () => {
+    const device = await fullDevice();
+    mark(device.store, device.id);
+    const backup = await takeBackup(device);
+    deleteRecipe(device.store, device.id);
+    await restore(device, backup);
+    await restore(device, backup);
+    expect(deletedIn(device.store)).toEqual([`restored-1-${device.id}`]);
+  });
+
+  it('do not include a sample that nobody edited', async () => {
+    const device = await openDevice();
+    addSampleRecipes(device.store);
+    const backup = await takeBackup(device);
+    mark(device.store, SAMPLE_IDS[0]);
+    expect(countsOf(device.store, backup)).toMatchObject({ comesBack: 0, deletedSample: 1 });
+    await restore(device, backup);
+    expect(hasRecipe(device.store, SAMPLE_IDS[0])).toBe(false);
+  });
+
+  it('do not take the place of a week that looks empty', async () => {
+    const device = await fullDevice();
+    const other = await openDevice();
+    const dish = addRecipe(other.store, pastaInput({ title: 'Sopa' }), deps);
+    addDish(other.store, { weekStart: WEEK, recipeId: dish, ...PLACEMENT }, deps);
+    const backup = await takeBackup(other);
+    device.store.delTable('groceryItems');
+    expect(countsOf(device.store, backup).weeks).toBe(0);
+    mark(device.store, device.id);
+    expect(countsOf(device.store, backup).weeks).toBe(1);
+  });
+});
+
 /** How many times each line or step is in a recipe, by what it says. */
 function countLines(texts: readonly string[]): ReadonlyMap<string, number> {
   const counts = new Map<string, number>();
@@ -869,7 +993,7 @@ function countLines(texts: readonly string[]): ReadonlyMap<string, number> {
 it('keeps every line of what came back, once, whatever others do', async () => {
   let cameBack = 0;
   let repaired = 0;
-  for (let seed = 1; seed <= 50; seed++) {
+  for (let seed = 1; seed <= 75; seed++) {
     resetClock();
     const random = randomFrom(seed);
     const person = createRandomPerson(random);
@@ -896,7 +1020,7 @@ it('keeps every line of what came back, once, whatever others do', async () => {
         // With something new, which the others don't know until this device syncs.
         const ids = device.store
           .getRowIds('recipes')
-          .filter((id) => !id.startsWith(MOCK_ID_PREFIX));
+          .filter((id) => !id.startsWith(MOCK_ID_PREFIX) && hasRecipe(device.store, id));
         const id = ids[random(ids.length)] ?? '';
         const other = devices[random(3)] ?? device;
         const isMet = other !== device && random(2) === 0;
@@ -928,7 +1052,11 @@ it('keeps every line of what came back, once, whatever others do', async () => {
         }
         const { recipes } = planRestore(device.store, backup.data);
         const before = device.store.getRowIds('recipes');
-        const stepsHere = (id: string) => getRecipe(device.store, id)?.steps ?? [];
+        // Also those of a recipe recently deleted.
+        const stepsHere = (id: string) =>
+          Object.values(device.store.getTable('recipeSteps'))
+            .filter(({ recipeId }) => recipeId === id)
+            .map(({ text }) => text);
         const stepsBefore = recipes.map(({ id }) => countLines(stepsHere(id)));
         await restoreOn(device, backup);
         expect(device.store.getRowIds('recipes')).toEqual(expect.arrayContaining(before));
@@ -954,6 +1082,9 @@ it('keeps every line of what came back, once, whatever others do', async () => {
       expect(titles(store)).not.toContain('');
       for (const [id, { updatedAt, steps, ingredients }] of restored) {
         const recipe = getRecipe(store, id);
+        if (recipe === undefined && isRecentlyDeleted(store, id)) {
+          continue;
+        }
         if (recipe === undefined) {
           expect(person.deletedRecipes).toContain(id);
         } else if (recipe.updatedAt === updatedAt) {
