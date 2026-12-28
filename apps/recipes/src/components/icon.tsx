@@ -1,61 +1,12 @@
-import FontAwesome6 from '@expo/vector-icons/FontAwesome6';
-import type { FontSource } from 'expo-font';
-import type { ComponentType } from 'react';
-import type { ColorValue, TextProps } from 'react-native';
+import type { TextProps } from 'react-native';
 import { withUniwind } from 'uniwind';
 
-/** Font Awesome 6 Free glyphs the app uses that only exist as solid shapes. */
-type SolidGlyph =
-  | 'arrows-rotate'
-  | 'book-open'
-  | 'camera'
-  | 'cart-shopping'
-  | 'chevron-down'
-  | 'chevron-left'
-  | 'chevron-right'
-  | 'chevron-up'
-  | 'circle-check'
-  | 'circle-info'
-  | 'copy'
-  | 'file-import'
-  | 'gear'
-  | 'kitchen-set'
-  | 'paper-plane'
-  | 'magnifying-glass'
-  | 'microphone'
-  | 'minus'
-  | 'plus'
-  | 'pause'
-  | 'play'
-  | 'stop'
-  | 'triangle-exclamation'
-  | 'user-group'
-  | 'utensils'
-  | 'xmark';
+import { IconGlyph } from './icon-font';
+import type { IconName, OutlinableGlyph } from './icon-names';
 
-/** Glyphs that also have an outline ("regular") version in Font Awesome 6 Free. */
-type OutlinableGlyph =
-  'calendar-days' | 'clock' | 'heart' | 'pen-to-square' | 'square' | 'square-check' | 'trash-can';
+export type { IconName };
 
-export type IconName = SolidGlyph | OutlinableGlyph;
-
-type FontAwesome6Props = TextProps & {
-  name: string;
-  size?: number;
-  color?: ColorValue;
-  solid?: boolean;
-  regular?: boolean;
-};
-
-// @expo/vector-icons types FontAwesome6 as `any`; this names the props the app uses.
-const FontAwesome6Icon: ComponentType<FontAwesome6Props> = FontAwesome6;
-const ThemedFontAwesome6 = withUniwind(FontAwesome6Icon);
-
-/** The Font Awesome font files the app draws with, to load at startup (ADR 0018). */
-export const ICON_FONTS: Record<string, FontSource> = {
-  'FontAwesome6Free-Regular': FontAwesome6.font['FontAwesome6Free-Regular'],
-  'FontAwesome6Free-Solid': FontAwesome6.font['FontAwesome6Free-Solid'],
-};
+const ThemedIconGlyph = withUniwind(IconGlyph);
 
 type IconProps = Readonly<
   Omit<TextProps, 'children'> & {
@@ -81,10 +32,9 @@ type IconProps = Readonly<
  */
 export function Icon({ name, outline = false, ...props }: IconProps) {
   return (
-    <ThemedFontAwesome6
+    <ThemedIconGlyph
       name={name}
-      regular={outline}
-      solid={!outline}
+      outline={outline}
       {...props}
       aria-hidden
       accessibilityElementsHidden

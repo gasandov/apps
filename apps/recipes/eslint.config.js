@@ -52,11 +52,19 @@ module.exports = defineConfig([
   {
     // Every field looks the same: screens use the app's own fields, not the generic ones.
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/components/fields/**', 'src/components/ui/**'],
+    ignores: [
+      'src/components/fields/**',
+      'src/components/ui/**',
+      'src/components/gesture-root.tsx',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
         {
+          paths: ['react-native-gesture-handler', 'react-native-reanimated'].map((name) => ({
+            name,
+            message: 'It weighs a lot on web, where nothing uses it (see gesture-root.web.tsx).',
+          })),
           patterns: [
             {
               group: ['**/components/ui/input', '**/components/ui/select'],
