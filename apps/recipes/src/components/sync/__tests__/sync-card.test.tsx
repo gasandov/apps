@@ -377,6 +377,17 @@ describe('in a space', () => {
     expect(mockScreen.qr).toBeUndefined();
   });
 
+  it('says to scan the QR only once it is there', async () => {
+    let load: (drawing: typeof NoteQr) => void = () => undefined;
+    jest.mocked(loadQrDrawing).mockReturnValueOnce(new Promise((resolve) => (load = resolve)));
+    await start({ isMember: true });
+    await press(strings.showCode);
+    expect(mockScreen.texts).not.toContain(strings.qr.hint);
+    await act(async () => load(NoteQr));
+    await draw();
+    expect(mockScreen.texts).toContain(strings.qr.hint);
+  });
+
   it('says it when the QR can not be loaded, and still shows the code', async () => {
     jest.mocked(loadQrDrawing).mockRejectedValue(new Error('No network'));
     await start({ isMember: true });
@@ -855,6 +866,21 @@ describe('a link with a code', () => {
     expect(mockScreen.field?.error).toBe(errors.invalid_code);
     await openLink(SHOWN);
     expect(mockScreen.field?.error).toBeUndefined();
+  });
+
+  it('cancels the join of the last one if it is still going on', async () => {
+    await start();
+    await openLink(SHOWN);
+    const answer = later<Entry>(mockClient.joinSpace);
+    await press(joinDialog.confirm);
+    await openLink(OTHER);
+    await answer(ENTRY);
+    expect(mockClient.disconnect).toHaveBeenCalledWith(ENTRY.token);
+    expect(mockDevice.kept).toBeNull();
+    expect(mockScreen.field?.value).toBe(OTHER); // Its dialog is still open, and can join.
+    await press(joinDialog.confirm);
+    expect(mockClient.joinSpace).toHaveBeenLastCalledWith(OTHER);
+    expect(mockScreen.texts).toContain(strings.status.synced.title);
   });
 
   it.each([

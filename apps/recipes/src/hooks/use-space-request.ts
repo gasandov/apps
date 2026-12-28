@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { MembershipAnswer, MembershipErrorKind } from '@/lib/sync/membership';
 
@@ -20,7 +20,10 @@ export function requestAfter(answer: MembershipAnswer): SpaceRequest {
 /** Creating or joining a space, for a dialog that may be closed before the answer comes. */
 export function useSpaceRequest() {
   const [request, setRequest] = useState<SpaceRequest>({ status: 'idle' });
+  // Not state: `cancel` and the cleanup need the one that is running now, and it is never shown.
   const running = useRef<AbortController>(undefined);
+  // A dialog that is replaced by another, as a second link does, can't tell how its request ended.
+  useEffect(() => () => running.current?.abort(), []);
   return {
     request,
     /** `onDone` is called also if the dialog is closed by then, unless it was cancelled. */

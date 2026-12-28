@@ -47,7 +47,7 @@ export function SyncQr({ code }: Readonly<{ code: string }>) {
       >
         {loaded === undefined ? null : <loaded.Drawing text={syncLinkOf(code, origin)} />}
       </View>
-      <Text size="sm">{strings.hint}</Text>
+      {loaded === undefined ? null : <Text size="sm">{strings.hint}</Text>}
     </VStack>
   );
 }
