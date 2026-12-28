@@ -20,7 +20,6 @@ import {
   dayOfBackup,
   photoLines,
   problemLines,
-  reachesOtherDevices,
 } from '@/lib/backup/backup-text';
 import { SYNC_SECTION } from '@/lib/sync/sync-link';
 import type { StorageStatus } from '@/store/device-storage';
@@ -115,7 +114,7 @@ function madeContent(
 
 function summaryContent(state: ReadySummary, link: SpaceLink): Content {
   const texts = es.backup.summary;
-  const { createdAt, counts, hasChanges, hasFailed, isCut } = state;
+  const { createdAt, counts, hasChanges, reachesOtherDevices, hasFailed, isCut } = state;
   const found = [
     ...countLines(counts),
     ...problemLines(state.problems, 'restoring'),
@@ -138,7 +137,7 @@ function summaryContent(state: ReadySummary, link: SpaceLink): Content {
       dayOfBackup(createdAt),
       ...found,
       texts.nothingDeleted,
-      ...(link === 'synced' && reachesOtherDevices(counts) ? [texts.synced] : []),
+      ...(link === 'synced' && reachesOtherDevices ? [texts.synced] : []),
     ],
     footer: (
       <Actions

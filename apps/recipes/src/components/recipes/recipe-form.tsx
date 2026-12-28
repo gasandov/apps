@@ -56,7 +56,8 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
   const [draft, setDraft] = useState(initialDraft);
   const [triedToSave, setTriedToSave] = useState(false);
   const [photoError, setPhotoError] = useState<string | undefined>();
-  // Found out when saving. From then on, the form can only save a new recipe.
+  // Found out when saving, and said. From then on it saves a new recipe, unless the original
+  // is recovered meanwhile.
   const [deleted, setDeleted] = useState(false);
   const result = useMemo(() => parseDraft(draft), [draft]);
   const showErrors = triedToSave && !result.ok;
@@ -144,10 +145,11 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
       }
       return;
     }
-    const deletedMeanwhile = !deleted && editing?.isDeleted() === true;
+    const isGone = editing?.isDeleted() === true;
+    const deletedMeanwhile = !deleted && isGone;
     if (open.current && !deletedMeanwhile) {
       stopGuarding();
-      const handOver = deleted && editing ? editing.onSaveAsNew : onSave;
+      const handOver = isGone && editing ? editing.onSaveAsNew : onSave;
       handOver({ ...result.input, photoUri });
       return;
     }

@@ -11,7 +11,7 @@ import {
 import { deleteMarkedRecipes } from './deletion-rule';
 import type { DeviceStorage } from './device-storage';
 import { mergeChanges } from './mergeable-content';
-import { deletedRecipesFromTable } from './recently-deleted';
+import { deletedRecipesFromTable, hasRecipe } from './recently-deleted';
 
 export const DELETION_CLOCK_KEY = 'recipes.deletionClock';
 
@@ -36,6 +36,30 @@ export async function deleteForGood(
   );
   // The merge saves by itself, but maybe before it knows which photos have to go.
   await save();
+}
+
+/**
+ * What became of a recipe that the person asked to delete for good. It may be `recovered`:
+ * someone did it on another device meanwhile, and then it stays.
+ */
+export type DeletionResult = 'deleted' | 'recovered' | 'failed';
+
+/** Deletes for good a recipe that the person chose. Never rejects. */
+export async function deleteByHand(
+  store: AppStore,
+  storage: Pick<DeviceStorage, 'merge' | 'save'>,
+  recipeId: string,
+): Promise<DeletionResult> {
+  try {
+    await deleteForGood(store, storage, [recipeId]);
+  } catch (error) {
+    console.error('A recipe could not be deleted for good', error);
+  }
+  // Only the store knows: it may have been recovered, or deleted elsewhere, at any moment.
+  if (hasRecipe(store, recipeId)) {
+    return 'recovered';
+  }
+  return store.hasRow('recipes', recipeId) ? 'failed' : 'deleted';
 }
 
 export type ExpiryOptions = Readonly<{

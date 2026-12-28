@@ -8,6 +8,7 @@ import {
   setItemChecked,
 } from '../grocery';
 import { addDish, menuIdForWeek, removeDish, setMealOut, updateDish } from '../menus';
+import { moveToRecentlyDeleted, recoverRecipe } from '../recently-deleted';
 import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
 import { expectSame, pastaInput, testDeps } from './helpers';
 
@@ -287,6 +288,19 @@ describe('clearTicked', () => {
       .filter((entry) => !entry.cleared)
       .map(({ name, checked }) => `${checked ? '✓ ' : ''}${name}`);
   }
+
+  it('leaves alone the ticks of a recently deleted recipe, which come back with it', () => {
+    const { store, deps, pastaId, dish } = setup();
+    addDish(store, { ...dish, recipeId: pastaId }, deps);
+    addExtraItem(store, WEEK, { name: 'café' }, deps);
+    setItemChecked(store, WEEK, item(store, 'pasta'), true);
+    setItemChecked(store, WEEK, item(store, 'café'), true);
+    moveToRecentlyDeleted(store, pastaId);
+    expect(clearTicked(store, WEEK)).toBe(1);
+    recoverRecipe(store, pastaId);
+    expect(shown(store)).toContain('✓ pasta');
+    expect(shown(store)).not.toContain('✓ café');
+  });
 
   it('puts away ticked menu lines and extras, and leaves the unticked ones', () => {
     const { store, deps, pastaId, salsaId, dish } = setup();

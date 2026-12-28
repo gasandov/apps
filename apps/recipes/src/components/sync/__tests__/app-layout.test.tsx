@@ -4,6 +4,9 @@ import type * as Layout from '@/app/_layout';
 import type * as AppSync from '@/components/sync/app-sync';
 import { MEMBERSHIP_KEY } from '@/lib/sync/membership';
 import { FIRST_SYNC_KEY } from '@/lib/sync/sync-access';
+import type { AppStore } from '@/store/create-store';
+import { recoverRecipe } from '@/store/recently-deleted';
+import type * as Store from '@/store/store-provider';
 import type { SyncState } from '@/sync/connection';
 import type { AppConnectionOptions } from '@/sync/app-connection';
 import { loadSyncCode } from '@/sync/load-sync-code';
@@ -87,9 +90,13 @@ const { useSyncNotices, LOST_RECIPES_KEY, DISMISSED_KEY } = jest.requireActual<t
 /** What the screens get, each time. */
 const seen: AppSync.SyncNotices[] = [];
 const note = (now: AppSync.SyncNotices) => void seen.push(now);
+const { useAppStore } = jest.requireActual<typeof Store>('@/store/store-provider');
+const mockStore: { now?: AppStore } = {};
+const noteStore = (store: AppStore) => void (mockStore.now = store);
 /** In the place of all the screens. */
 function MockScreens() {
   note(useSyncNotices());
+  noteStore(useAppStore());
   return null;
 }
 
@@ -130,7 +137,7 @@ async function openMember(first: SyncState = { status: 'connecting' }) {
   }));
   jest.mocked(loadSyncCode).mockResolvedValue(connect);
   mockKept.set(MEMBERSHIP_KEY, JSON.stringify({ id: 'one', code: 'A', token: 'secret' }));
-  mockOnChange.get(MEMBERSHIP_KEY)?.();
+  await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
   await open();
   return {
     connect,
@@ -167,6 +174,27 @@ it('connects a device that is in a space, and keeps the recipes lost until seen'
   expect(titles()).toEqual([]);
   expect(mockTexts.get(LOST_RECIPES_KEY)).toBe('');
   expect(connect).toHaveBeenCalledTimes(1);
+});
+
+it('says of a lost recipe only what is true now', async () => {
+  const { lose } = await openMember();
+  await lose('Sopa');
+  await lose('Flan');
+  const isRecoverable = () => seen.at(-1)?.lost.recipes.map((recipe) => recipe.isRecoverable);
+  expect(isRecoverable()).toEqual([false, false]);
+  const id = 'Sopa';
+  await act(async () => {
+    mockStore.now?.setRow('recipes', id, { title: 'Sopa', createdAt: 1, deletedAt: 5 });
+  });
+  expect(isRecoverable()).toEqual([true, false]);
+  await act(async () => void (mockStore.now && recoverRecipe(mockStore.now, id)));
+  expect(titles()).toEqual(['Flan']);
+  // The person deletes it here, which is no news.
+  await act(async () => {
+    seen.at(-1)?.lost.forget(id);
+    mockStore.now?.setCell('recipes', id, 'deletedAt', 6);
+  });
+  expect(titles()).toEqual(['Flan']);
 });
 
 /** What another tab, or this one before, left on the device. */

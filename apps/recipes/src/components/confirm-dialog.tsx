@@ -15,7 +15,13 @@ type ConfirmActionsProps = Readonly<{
 }>;
 
 type ConfirmDialogProps = ConfirmActionsProps &
-  Readonly<{ visible: boolean; title: string; message: string }>;
+  Readonly<{
+    visible: boolean;
+    title: string;
+    message: string;
+    /** As in `AppDialog`. */
+    onClosed?: () => void;
+  }>;
 
 /** The two buttons of a confirmation, also for a dialog that asks inside its own card. */
 export function ConfirmActions({
@@ -60,6 +66,7 @@ export function ConfirmDialog({
   destructive,
   onConfirm,
   onCancel,
+  onClosed,
 }: ConfirmDialogProps) {
   return (
     <AppDialog
@@ -69,6 +76,7 @@ export function ConfirmDialog({
       className="max-w-sm"
       onRequestClose={onCancel}
       onBackdropPress={onCancel}
+      onClosed={onClosed}
       footer={
         <ConfirmActions
           confirmLabel={confirmLabel}

@@ -22,6 +22,7 @@ export type ReadySummary = Readonly<{
   createdAt: number;
   counts: RestoreCounts;
   hasChanges: boolean;
+  reachesOtherDevices: boolean;
   problems: readonly BackupProblem[];
   isCut: boolean;
   /** It was tried, and nothing changed. It can be tried again. */

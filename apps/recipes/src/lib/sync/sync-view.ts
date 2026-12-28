@@ -97,10 +97,10 @@ function textOfWait(
 
 function textOfStop(reason: StopReason, isWeb: boolean, tooLarge: TooLarge | undefined) {
   if (tooLarge !== undefined) {
-    const { detail, otherDetail } = es.sync.tooLarge;
+    const { detail, deletedDetail, otherDetail } = es.sync.tooLarge;
     return {
       title: titleOfTooLarge(tooLarge),
-      detail: tooLarge.kind === 'recipe' ? detail : otherDetail,
+      detail: tooLarge.kind === 'other' ? otherDetail : tooLarge.isDeleted ? deletedDetail : detail,
     };
   }
   if (reason === 'tooManyConnections') {

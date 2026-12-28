@@ -3,6 +3,7 @@ import { type HostInstance, ScrollView, type ScrollViewInstance, View } from 're
 
 import { useChefUsage } from '@/hooks/use-chef-usage';
 import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
+import { DeletedRecipesCard } from '@/components/recipes/deleted-recipes-card';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { StorageCard } from '@/components/storage-card';
 import { useSyncSection } from '@/components/notice-bar';
@@ -144,6 +145,7 @@ export default function SettingsScreen() {
         <View onLayout={({ nativeEvent }) => setSyncTop(nativeEvent.layout.y)}>
           <SyncCard heading={syncHeading} link={link} />
         </View>
+        <DeletedRecipesCard />
         <StorageCard />
       </ScrollView>
     </SafeAreaView>

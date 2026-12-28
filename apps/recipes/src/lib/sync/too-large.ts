@@ -2,11 +2,19 @@ import { MAX_RECORD, weighRecord } from '@apps/shared';
 
 import type { AppStore } from '@/store/create-store';
 import { allCells, type ById, type Cells, mapIds } from '@/store/mergeable-stamps';
+import { isRecentlyDeleted } from '@/store/recently-deleted';
 import { cellSyncs, tableSyncs, valueSyncs } from '@/store/synced-data';
 
 /** What the space refuses for its long text: a recipe, or something else that syncs. */
 export type TooLarge =
-  Readonly<{ kind: 'recipe'; id: string; title: string }> | Readonly<{ kind: 'other' }>;
+  | Readonly<{
+      kind: 'recipe';
+      id: string;
+      title: string;
+      /** It is in «Eliminadas recientemente», which also syncs. */
+      isDeleted?: boolean;
+    }>
+  | Readonly<{ kind: 'other' }>;
 
 /**
  * A record with less text than this always fits: in JSON a character takes 6 bytes at most, which
@@ -69,7 +77,8 @@ export function findTooLarge(store: AppStore): TooLarge | undefined {
   }
   if (heaviest !== undefined) {
     const { id } = heaviest;
-    return { kind: 'recipe', id, title: store.getCell('recipes', id, 'title') ?? '' };
+    const title = store.getCell('recipes', id, 'title') ?? '';
+    return { kind: 'recipe', id, title, ...(isRecentlyDeleted(store, id) && { isDeleted: true }) };
   }
   const [values] = store.getMergeableValueDiff({});
   return hasOther || weigh([], values, valueSyncs) > MAX_RECORD ? { kind: 'other' } : undefined;

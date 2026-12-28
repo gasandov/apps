@@ -10,13 +10,12 @@ import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
+import { useLostRecipes } from '@/components/sync/app-sync';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
-import { forgetRecipeChat } from '@/hooks/use-recipe-chat';
-import { useRemovePhoto } from '@/hooks/use-remove-photo';
 import { es } from '@/i18n/es';
 import { ingredientParts } from '@/lib/ingredient-text';
 import { recipeTimeLabel } from '@/lib/recipe-details';
@@ -24,7 +23,8 @@ import { scaleIngredients } from '@/lib/scaling';
 import { parseServingsParam } from '@/lib/servings';
 import { isWebUrl } from '@/lib/web-url';
 import { useRecipes, useTable } from '@/store/hooks';
-import { deleteRecipe, recipeFromTables, type Recipe } from '@/store/recipes';
+import { moveToRecentlyDeleted } from '@/store/recently-deleted';
+import { recipeFromTables, type Recipe } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
 export default function RecipeDetailScreen() {
@@ -70,7 +70,7 @@ function RecipeDetail({
   const time = recipeTimeLabel(recipe);
   const tags = [recipe.cuisine, recipe.course].filter((tag) => tag !== '');
   const store = useAppStore();
-  const removePhotoOnceSaved = useRemovePhoto();
+  const { forget } = useLostRecipes();
   const goBack = useGoBack();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [askingChef, setAskingChef] = useState(false);
@@ -239,9 +239,9 @@ function RecipeDetail({
           setConfirmingDelete(false);
           // Leave first, so the screen doesn't flash "not found" for the deleted recipe.
           goBack();
-          deleteRecipe(store, recipe.id);
-          forgetRecipeChat(recipe.id);
-          removePhotoOnceSaved(recipe.photoUri);
+          // Its photo, chat and place in the menus stay, in case it is recovered.
+          moveToRecentlyDeleted(store, recipe.id);
+          forget(recipe.id);
         }}
       />
     </ScrollView>

@@ -90,8 +90,15 @@ export function expiredRecipes({ last, hasSynced, counted, seen }: DeletionClock
   });
 }
 
-/** How many days are left to recover it, by its date; 0 if they are over. */
-export function daysLeft(deletedAt: number, now: number): number {
+/**
+ * How many days are left to recover it, by its date; 0 if they are over. Undefined if the date
+ * is in the future, as only the count of `lookAtClock` knows then. Not for less than a day: the
+ * screen's `now` may be of this morning, and clocks are never exactly the same.
+ */
+export function daysLeft(deletedAt: number, now: number): number | undefined {
+  if (deletedAt - now > DAY_MS) {
+    return undefined;
+  }
   const days = Math.ceil((deletedAt + LIMIT_MS - now) / DAY_MS);
   return Math.min(DAYS_TO_RECOVER, Math.max(0, days));
 }

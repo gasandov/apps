@@ -1,6 +1,6 @@
 import { openDevice } from '@/lib/backup/__tests__/backup-helpers';
 
-import { DELETION_CLOCK_KEY, deleteExpired, deleteForGood } from '../delete-expired';
+import { DELETION_CLOCK_KEY, deleteByHand, deleteExpired, deleteForGood } from '../delete-expired';
 import type { ClockReading } from '../deletion-clock';
 import { moveToRecentlyDeleted, recoverRecipe } from '../recently-deleted';
 import { addRecipe } from '../recipes';
@@ -119,4 +119,26 @@ it('saves and writes only when there is something to count', async () => {
   await look(5, options);
   expect(save).toHaveBeenCalledTimes(2);
   expect([...texts.keys()]).toEqual([DELETION_CLOCK_KEY]);
+});
+
+describe('deleting for good by hand', () => {
+  it('says what became of the recipe', async () => {
+    const { store, storage, id } = await setUp();
+    recoverRecipe(store, id);
+    expect(await deleteByHand(store, storage, id)).toBe('recovered');
+    moveToRecentlyDeleted(store, id, now);
+    expect(await deleteByHand(store, storage, id)).toBe('deleted');
+    // Or already, on another device.
+    expect(await deleteByHand(store, storage, id)).toBe('deleted');
+  });
+
+  it('never rejects if it can not be done', async () => {
+    const { store, storage, id } = await setUp();
+    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const merge = () => Promise.reject(new Error('No'));
+    expect(await deleteByHand(store, { ...storage, merge }, id)).toBe('failed');
+    expect(store.hasRow('recipes', id)).toBe(true);
+    expect(error).toHaveBeenCalledTimes(1);
+    error.mockRestore();
+  });
 });

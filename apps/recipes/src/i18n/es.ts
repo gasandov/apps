@@ -264,7 +264,7 @@ export const es = {
     lowSpace: {
       title: 'Queda poco espacio para tus recetas',
       message:
-        'Si se acaba, no podremos guardar tus cambios. Para liberar espacio, elimina recetas que ya no uses o quita fotos.',
+        'Si se acaba, no podremos guardar tus cambios. Para liberar espacio, quita fotos o elimina recetas que ya no uses. Las de «Eliminadas recientemente» siguen ocupando espacio hasta que las eliminas para siempre.',
     },
     firstRecipes: {
       browser: {
@@ -409,7 +409,9 @@ export const es = {
     fixErrors: 'Revisa los campos marcados.',
     /** The recipe being edited was deleted in another tab. */
     deleted: {
-      message: 'Esta receta se borró en otra pestaña.',
+      /** On this device or another, for good or not. */
+      message:
+        'Esta receta se eliminó. Puedes guardar lo que escribiste como una receta nueva. Quizá la original siga en «Eliminadas recientemente».',
       saveAsNew: 'Guardar como receta nueva',
     },
     leaveTitle: '¿Salir sin guardar?',
@@ -597,9 +599,42 @@ export const es = {
     deleteLabel: (title: string) => `Eliminar receta «${title}»`,
     deleteTitle: '¿Eliminar esta receta?',
     deleteMessage: (title: string) =>
-      `Se eliminará «${title}» y se quitará de tus menús. Esta acción no se puede deshacer.`,
+      `«${title}» ya no estará en tus recetas ni en tus menús. Podrás recuperarla durante 30 días en Ajustes, en «Eliminadas recientemente».`,
     deleteConfirm: 'Eliminar',
     deleteCancel: 'Cancelar',
+  },
+  deletedRecipes: {
+    title: 'Eliminadas recientemente',
+    hint: 'Guardamos 30 días las recetas que eliminas, por si cambias de opinión.',
+    open: (count: number) => (count === 0 ? 'Ver eliminadas' : `Ver eliminadas (${count})`),
+    /** At the end of the recipe list. */
+    link: (count: number) => `Eliminadas recientemente (${count})`,
+    intro:
+      'Al recuperar una receta vuelve todo lo suyo, también su lugar en tus menús. Las guardamos unos 30 días; después pueden eliminarse para siempre.',
+    space: 'Mientras están aquí, siguen ocupando espacio.',
+    empty: 'No hay recetas eliminadas.',
+    /** With 0 it may stay much longer, on a device that doesn't sync. */
+    daysLeft: (days: number) =>
+      days === 0
+        ? 'Ya pasaron los 30 días, pero sigue aquí: puedes recuperarla o eliminarla para siempre.'
+        : days === 1
+          ? 'Queda 1 día'
+          : `Quedan ${days} días`,
+    recover: 'Recuperar',
+    recoverLabel: (name: string) => `Recuperar ${name}`,
+    recovered: (name: string) => `${name} ya está otra vez en tus recetas.`,
+    deleteForGood: 'Eliminar para siempre',
+    deleteForGoodLabel: (name: string) => `Eliminar para siempre ${name}`,
+    deleted: (name: string) => `${name} se eliminó para siempre.`,
+    /** Someone recovered it on another device while the dialog was open. */
+    notDeleted: (name: string) =>
+      `${name} no se eliminó: alguien la recuperó y ya está otra vez en tus recetas.`,
+    deleteFailed: (name: string) => `No pudimos eliminar ${name}. Inténtalo de nuevo.`,
+    confirmTitle: '¿Eliminar para siempre?',
+    confirmMessage: (name: string) =>
+      `${name} se eliminará con todo lo suyo y ya no podrás recuperarla.`,
+    confirmSynced: 'También se eliminará en tus otros dispositivos.',
+    cancel: 'Cancelar',
   },
   menu: {
     title: 'Menú semanal',
@@ -967,7 +1002,7 @@ export const es = {
         spaceFull: {
           title: 'Tu espacio en la nube está lleno',
           detail:
-            'Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Puedes eliminar las que no uses y tocar «Reintentar», aunque eso libera poco espacio. También se eliminarán en tus otros dispositivos.',
+            'Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Puedes eliminar las que no uses, después eliminarlas para siempre en «Eliminadas recientemente» y tocar «Reintentar», aunque eso libera poco espacio. También se eliminarán en tus otros dispositivos.',
         },
         tooManyConnections: {
           title: 'Hay demasiadas conexiones abiertas',
@@ -995,6 +1030,9 @@ export const es = {
       other: 'Hay un texto demasiado largo',
       detail:
         'No cabe en la nube, y mientras tanto este dispositivo no se sincroniza. Acórtalo y toca «Reintentar».',
+      /** The recipe is in «Eliminadas recientemente», where it can't be opened. */
+      deletedDetail:
+        'Está en «Eliminadas recientemente». No cabe en la nube, y mientras tanto este dispositivo no se sincroniza. Elimínala para siempre, o recupérala para acortar el texto, y toca «Reintentar».',
       otherDetail:
         'No cabe en la nube, y mientras tanto este dispositivo no se sincroniza. Puede estar en tu lista del súper o en «Siempre tengo». Acórtalo y toca «Reintentar».',
     },
@@ -1004,6 +1042,8 @@ export const es = {
       spaceFull: 'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron.',
       partTooLarge: 'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron.',
       longText: 'Este dispositivo no se sincronizará hasta que lo acortes.',
+      longTextDeleted:
+        'Está en «Eliminadas recientemente». Este dispositivo no se sincronizará hasta que la elimines para siempre o la acortes.',
       tooManyConnections: 'Tus cambios aquí no se están sincronizando.',
       wrongClock: 'No se sincronizará hasta que la corrijas.',
       notLoaded: {
@@ -1049,12 +1089,19 @@ export const es = {
       one: {
         title: (name: string) => `${name} se eliminó en otro dispositivo`,
         message: 'También se eliminó aquí, con los cambios que tenía.',
+        recoverable:
+          'También se eliminó aquí, pero guardamos los cambios que tenía. Puedes recuperarla en Ajustes, en «Eliminadas recientemente».',
       },
       many: {
         title: (count: number) => `Se eliminaron ${count} recetas en otro dispositivo`,
         titleOver: (count: number) => `Se eliminaron más de ${count} recetas en otro dispositivo`,
         message: (names: string) =>
           `También se eliminaron aquí, con los cambios que tenían: ${names}.`,
+        recoverable: (names: string) =>
+          `Guardamos los cambios que tenían. Puedes recuperarlas en Ajustes, en «Eliminadas recientemente»: ${names}.`,
+        /** Only the names of those that are gone: the others are in that list. */
+        someRecoverable: (names: string) =>
+          `Puedes recuperar algunas en Ajustes, en «Eliminadas recientemente». Estas ya no, con los cambios que tenían: ${names}.`,
       },
       more: (count: number) => `${count} más`,
       andOthers: 'entre otras',

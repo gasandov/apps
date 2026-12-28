@@ -4,7 +4,12 @@ import type { SyncState } from '@/sync/connection';
 import type { StopReason, WaitReason } from '@/sync/policy';
 import type { AppSyncState } from '@/sync/sync-switch';
 
-import { addLostRecipes, lostRecipesText, parseLostRecipes } from '../lost-recipes-text';
+import {
+  addLostRecipes,
+  lostRecipesNow,
+  lostRecipesText,
+  parseLostRecipes,
+} from '../lost-recipes-text';
 import { textOfReplaceError, textOfSyncError, viewOfSync, whyCannotStart } from '../sync-view';
 
 type Synced = Extract<SyncState, { status: 'synced' }>;
@@ -205,6 +210,8 @@ it('names the recipe with the text that is too long, and says what to do', () =>
     const recipe = see(state, { tooLarge: { kind: 'recipe', id: 'a', title: 'Sopa' } });
     expect(recipe.title).toBe('«Sopa» tiene un texto demasiado largo');
     expect(recipe).toMatchObject({ canRetry: true, detail: expect.stringMatching(/Acórtalo/) });
+    const deleted = { kind: 'recipe', id: 'a', title: 'Sopa', isDeleted: true } as const;
+    expect(see(state, { tooLarge: deleted }).detail).toContain('Eliminadas recientemente');
     expect(see(state, { tooLarge: { kind: 'other' } }).detail).toContain('Siempre tengo');
     expect(see(state).title).not.toContain('Sopa');
   }
@@ -233,6 +240,24 @@ describe('recipes with changes that were lost', () => {
     const five = ['A', 'B', 'C', 'D', 'E'].map((title) => lost(title));
     expect(lostRecipesText(five)?.title).toMatch(/^Se eliminaron 5 recetas/);
     expect(lostRecipesText(five)?.message).toMatch(/: «A», «B», «C», 2 más\.$/);
+  });
+
+  it('say which ones can still be recovered, and nothing of one that is back', () => {
+    const [soup, flan, mole] = [lost('a', 'Sopa'), lost('b', 'Flan'), lost('c', 'Mole')];
+    const deleted = [{ id: 'a', title: 'Otro', photoUri: '', deletedAt: 1 }];
+    const now = (...recipes: ReturnType<typeof lost>[]) =>
+      lostRecipesText(lostRecipesNow(recipes, { c: {} }, deleted));
+    expect(now(mole)).toBeUndefined();
+    expect(now(soup, mole)).toMatchObject({
+      title: '«Sopa» se eliminó en otro dispositivo',
+      message: expect.stringContaining('Puedes recuperarla'),
+    });
+    expect(now(flan, mole)?.message).toBe('También se eliminó aquí, con los cambios que tenía.');
+    // Only the names of those that are gone.
+    expect(now(soup, flan, mole)?.title).toMatch(/^Se eliminaron 2 recetas/);
+    expect(now(soup, flan)?.message).toMatch(/^Puedes recuperar algunas.*: «Flan»\.$/);
+    const both = [soup, flan].map((recipe) => ({ ...recipe, isRecoverable: true }));
+    expect(lostRecipesText(both)?.message).toMatch(/Puedes recuperarlas.*: «Sopa», «Flan»\.$/);
   });
 
   it('are only so many, with short titles, so that the device keeps little', () => {

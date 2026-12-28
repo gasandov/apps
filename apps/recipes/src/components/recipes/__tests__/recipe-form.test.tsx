@@ -1,0 +1,127 @@
+import { act, type PropsWithChildren, type ReactNode } from 'react';
+
+import type * as Form from '@/components/recipes/recipe-form';
+import { createTestRoot } from '@/components/sync/__tests__/react-root';
+import { es } from '@/i18n/es';
+import { draftFromRecipe } from '@/lib/recipe-draft';
+import { createAppStore } from '@/store/create-store';
+import { addRecipe, getRecipe } from '@/store/recipes';
+import { pastaInput, testDeps } from '@/store/__tests__/helpers';
+
+const mockButtons = new Map<string, () => void>();
+const mockShown: { message?: string } = {};
+const mockPhoto = { whileKeeping: () => undefined as void };
+const mockInside = ({ children }: PropsWithChildren) => children;
+const mockNothing = () => null;
+
+jest.mock('expo-router', () => ({ usePreventRemove: () => () => undefined }));
+jest.mock('react-native', () => ({
+  Platform: { OS: 'web' },
+  KeyboardAvoidingView: mockInside,
+  ScrollView: mockInside,
+}));
+jest.mock('@/components/ui/button', () => ({
+  Button({ children, onPress }: Readonly<{ children: ReactNode; onPress: () => void }>) {
+    const label = (children as { props: { children: string } }).props.children; // The text.
+    mockButtons.set(label, onPress);
+    return null;
+  },
+  ButtonText: mockNothing,
+}));
+jest.mock('@/components/recipes/form-field', () => ({
+  FormField: mockNothing,
+  FieldError({ message }: Readonly<{ message?: string }>) {
+    mockShown.message = message;
+    return null;
+  },
+}));
+jest.mock('@/components/ui/vstack', () => ({ VStack: mockInside }));
+jest.mock('@/components/ui/hstack', () => ({ HStack: mockInside }));
+jest.mock('@/components/ui/heading', () => ({ Heading: mockNothing }));
+jest.mock('@/components/ui/text', () => ({ Text: mockNothing }));
+jest.mock('@/components/confirm-dialog', () => ({ ConfirmDialog: mockNothing }));
+jest.mock('@/components/recipes/collapsible-row', () => ({ CollapsibleRow: mockNothing }));
+jest.mock('@/components/recipes/ingredient-row', () => ({ IngredientRow: mockNothing }));
+jest.mock('@/components/recipes/photo-picker', () => ({ PhotoPicker: mockNothing }));
+jest.mock('@/components/recipes/servings-stepper', () => ({ ServingsStepper: mockNothing }));
+jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
+jest.mock('@/lib/photo-storage', () => ({
+  keepPhoto: async (uri: string) => {
+    mockPhoto.whileKeeping();
+    return uri;
+  },
+  releasePickedPhoto: () => undefined,
+  removePhoto: () => undefined,
+}));
+
+// Not a normal import, which would run before what the mocks above use.
+const { RecipeForm } = jest.requireActual<typeof Form>('@/components/recipes/recipe-form');
+
+const { save, deleted } = es.recipeForm;
+const press = (label: string) => act(async () => mockButtons.get(label)?.());
+let root: ReturnType<typeof createTestRoot>;
+let isDeleted: boolean;
+const onSave = jest.fn();
+const onSaveAsNew = jest.fn();
+
+beforeEach(async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  mockButtons.clear();
+  jest.clearAllMocks();
+  mockPhoto.whileKeeping = () => undefined;
+  isDeleted = false;
+  const store = createAppStore();
+  const recipe = getRecipe(store, addRecipe(store, pastaInput(), testDeps()));
+  if (recipe === undefined) {
+    throw new Error('It was just added');
+  }
+  root = createTestRoot();
+  const editing = { isDeleted: () => isDeleted, photoToKeep: (uri: string) => uri, onSaveAsNew };
+  await act(async () =>
+    root.render(
+      <RecipeForm
+        initialDraft={draftFromRecipe(recipe)}
+        onCancel={() => undefined}
+        onSave={onSave}
+        editing={editing}
+      />,
+    ),
+  );
+});
+afterEach(() => act(async () => root.unmount()));
+
+it('says first that the recipe was deleted, and then saves a new one', async () => {
+  isDeleted = true;
+  await press(save);
+  expect(mockShown.message).toBe(deleted.message);
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onSaveAsNew).not.toHaveBeenCalled();
+  await press(deleted.saveAsNew);
+  expect(onSaveAsNew).toHaveBeenCalledTimes(1);
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it.each(['before the second press', 'while the photo is saved'])(
+  'saves in the original if it was recovered %s',
+  async (when) => {
+    isDeleted = true;
+    await press(save);
+    const recover = () => void (isDeleted = false);
+    if (when === 'before the second press') {
+      recover();
+    } else {
+      mockPhoto.whileKeeping = recover;
+    }
+    await press(deleted.saveAsNew);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSaveAsNew).not.toHaveBeenCalled();
+  },
+);
+
+it('saves nothing yet if it is deleted while the photo is saved', async () => {
+  mockPhoto.whileKeeping = () => void (isDeleted = true);
+  await press(save);
+  expect(mockShown.message).toBe(deleted.message);
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onSaveAsNew).not.toHaveBeenCalled();
+});

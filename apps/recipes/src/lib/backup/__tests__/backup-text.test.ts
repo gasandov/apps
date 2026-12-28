@@ -1,13 +1,6 @@
 import { es } from '@/i18n/es';
 
-import {
-  contentsText,
-  countLines,
-  dayOfBackup,
-  photoLines,
-  problemLines,
-  reachesOtherDevices,
-} from '../backup-text';
+import { contentsText, countLines, dayOfBackup, photoLines, problemLines } from '../backup-text';
 
 const NONE = {
   new: 0,
@@ -78,13 +71,6 @@ it('says which photos are not in a copy', () => {
   expect(photoLines({ ...MADE, linkedPhotos: 1 }, false)).toEqual([
     'Además, 1 foto es un enlace a un sitio web: no está en el archivo y depende de ese sitio.',
   ]);
-});
-
-it('knows that photos alone reach no other device', () => {
-  expect(reachesOtherDevices({ ...NONE, photos: 3, same: 3, newerHere: 1 })).toBe(false);
-  for (const key of ['new', 'update', 'repaired', 'comesBack', 'weeks', 'favorites'] as const) {
-    expect(reachesOtherDevices({ ...NONE, [key]: 1 })).toBe(true);
-  }
 });
 
 it('says the day of the backup', () => {
