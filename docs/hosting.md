@@ -113,11 +113,31 @@ In a full space, deleting and small edits still work (large deletions in parts t
 
 1. It notes the deletion in its own storage, with an alarm for a minute later. Until then nothing has changed.
 2. It closes every connection with 4008 `space_deleted`, which means that the space is deleted or surely will be, saves nothing more and lets nobody in, not even with a ticket that was still good.
-3. It deletes the space in D1, and with it its codes, devices and tickets. The Google user goes here (S6).
+3. It deletes the space in D1, and with it its codes, devices and tickets. So does its link to a Google account.
 4. The photos in R2 go here (S8), when nobody can upload another one.
 5. It deletes its whole storage at once, the note and the alarm included.
 
 If it stops after the first step, the alarm goes on by itself, then every 30 minutes if D1 keeps failing (one written row each time), and any device that still has its token can ask again. If the alarm were ever lost, the next device that tries to connect plans it again. A late request can wake a deleted room, which then makes its empty tables again (about 12 KB, with no data) and keeps them: making them only at the first write would change the path that every room uses to load and save, for very little. The reply is 204 once all is done, or 503 `not_finished`. It costs at most 25 written rows of Durable Objects, once per space, which count in the shared limit but are never refused, and in D1 about one per space, code, device and ticket. It has no limit of its own, as each space is deleted once and creating them is limited. A device that wasn't connected gets 401 `invalid_token` for its next ticket, like a removed one: nothing is kept that could tell it more. Restoring D1 to an earlier time also brings back the deleted spaces' rows, but not their recipes: delete those rows again.
+
+### Google sign-in
+
+A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). It is off until the owner sets its three secrets: [auth-setup.md](auth-setup.md). For now the API only asks Google who the person is. Entering a space with that comes next (S6.2), so no app uses it yet.
+
+| Route | What it does |
+| --- | --- |
+| `GET /sync/ways` | Says `{ "google": true }` once everything is set. The app shows its button only then |
+| `GET /auth/start?to=web\|app&challenge=…` | Sets a cookie for 10 minutes and goes to Google. The challenge is the SHA-256 of a token that the app makes for this once and keeps |
+| `GET /auth/callback/google` | Google's answer. Goes back to `<site>/settings` or `recipes://google` with `#google=<grant>`, or with `#google-error=` and `cancelled`, `failed` or `daily_limit` |
+
+The last two are opened in the browser, never with `fetch`, and reply 404 while Google is off. If the answer isn't of a sign-in that this browser started, a page says to go back to the app.
+
+**The grant** is good once, for 10 minutes, and only together with the token that the app kept. So it is worth nothing to someone who sees the address, and nobody can get another person into their own account by sending them a link. Each sign-in gives one at most, even if Google's answer is sent again.
+
+**What is stored:** Google's number for the account (`sub`), in D1. No name, address, picture or token of Google, and no session: Better Auth runs without a database, and only `src/google/better-auth.ts` knows about it. An expired grant is deleted by the next sign-in of anyone.
+
+**Limits and costs:** 50 starts a day per IP address (`GOOGLE_START_IP_LIMIT`). Each one writes one row of Durable Objects, and none once the limit is reached. Coming back from Google writes two rows in D1, plus those of the expired grants that it deletes. `/sync/ways` reads nothing.
+
+**CPU** (the whole process, on a Mac; Cloudflare may be slower): the library is loaded when the Worker starts, which has 1 s of CPU, because the first sign-in would take 18 ms otherwise and a request has 10 ms. With it loaded, the first start takes 6 ms and the first way back 8 ms; later ones, 2 and 3. If Cloudflare shows error 1102 there, replace the library: only that file changes. The library makes the Worker larger, from 338 to 570 KB compressed, and each start takes 9 ms more of CPU even with Google off, only to read the file, and 20 ms with it on.
 
 ## Tokens and secrets
 
