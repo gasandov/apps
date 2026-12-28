@@ -1,4 +1,4 @@
-# 0032. A new space starts without old deletions and ticks
+# 0032. A new space starts without the rows of deleted recipes, nor old ticks
 
 - **Date:** 2026-12-28
 - **Status:** Accepted
@@ -18,8 +18,12 @@ All are US$0.
 ## Decision
 Option 4. When a device copies to the relay ([0028](0028-sync-through-a-relay-store.md)), a row stays out only if the relay has nothing for it, nothing in it changed since the space was created, and it is one of these:
 
-- a row that was deleted, unless it is of a sample recipe;
+- a line, step, dish or favorite that was deleted together with its recipe. The deleted recipe itself always goes;
 - a tick of the list made from the menu, of a week that started more than 8 weeks before the space was created. What someone typed by hand always goes.
+
+A deleted row doesn't say whose it was. One that went with its recipe has the time of that deletion in every cell, because deleting for good writes it there ([0031](0031-recently-deleted.md)), and that is how it is told apart. Any other deleted row goes, such as a step that an edit took away, a dish taken off the menu, or one that someone edited after its recipe was marked. So does all that is of a sample recipe.
+
+The first version, never released, kept every old deletion out, the recipes too. A review found that it lost data with no notice (2026-12-28). The other devices didn't know what was deleted, so they could restore it from a backup with the same id, go on using it, or write new steps in the rows of old ones. All of that was deleted when a device that knew connected.
 
 The rule is in `apps/recipes/src/store/held-back.ts`. It deletes nothing: the row stays on the device. If another device brings the row, the relay has it, and then the deletion goes up as always.
 
@@ -28,8 +32,11 @@ The server says when the space was created with each ticket. Without that date, 
 ## Consequences
 - The way out of a full space is what the card already has: disconnect, create a code, and join with it on the other devices. Each one keeps its recipes, photos and unsent changes, and the app may close at any moment.
 - It frees nothing if live recipes and menus alone fill the space. Then there is no way out but fewer recipes.
-- A recipe deleted before the space was created can come back from a device that never knew of it. It goes again as soon as one that knows it connects. If none of those is in the new space, it stays until someone deletes it again.
-- Old lists show unticked on a device that joins later.
-- Deleted samples always go, because every new device brings the samples, and only on its first sync can it tell which ones were in use there ([0024](0024-sync-code-and-google.md)).
-- It works for a first space too: what was deleted before creating it is never uploaded.
+- Every device that joins learns of each deleted recipe, and deletes its lines, steps, dishes and favorite by itself, also those added while it was offline. The deletion still wins whole ([0024](0024-sync-code-and-google.md)).
+- A deleted recipe can come back only if no device that knew of the deletion has joined the new space yet, as in any space. It goes again when one does.
+- A deleted recipe leaves its own row in the new space, about 4 of the 54 KB that a long one takes. In the test of a full space, 430 of them add 1.7 MB to the 35.7 MB of the rest.
+- Old lists show unticked on a device that joins later. If two devices have different values for the same old tick, each keeps its own, until someone changes it.
+- **More to download each time the app opens**, on a device that has rows that stay out but are in the space: about 5 KB for each long recipe (94 KB for 20, 1.9 MB for 400). These are the recipes marked as deleted before the move whose 30 days ended after it, and those that a device that didn't know of the deletion took there first. What is deleted after the move isn't one of them, so it doesn't grow with the years. To avoid it, the device would have to remember what the space has.
+- Deleted samples go with all of theirs, because every new device brings the samples, and only on its first sync can it tell which ones were in use there.
+- It works for a first space too: the lines of what was deleted before creating it are never uploaded.
 - An app from before this would take everything to the new space, so it was built before there were users.
