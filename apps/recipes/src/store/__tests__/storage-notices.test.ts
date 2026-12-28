@@ -1,7 +1,7 @@
 import { createAppStore } from '../create-store';
 import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
 import { addSampleRecipes } from '../sample-recipes';
-import { countOwnRecipes, storageNotice } from '../storage-notices';
+import { countOwnRecipes, firstNotice, storageNotice } from '../storage-notices';
 import { MOCK_ID_PREFIX } from '../synced-data';
 import { pastaInput, SAMPLE_IDS, testDeps } from './helpers';
 
@@ -45,5 +45,28 @@ describe('storageNotice', () => {
     expect(storageNotice(both)).toBe('lowSpace');
     expect(storageNotice({ ...both, status: 'saveFailed' })).toBe('saveFailed');
     expect(storageNotice({ ...both, status: 'refused' })).toBe('refused');
+  });
+});
+
+describe('firstNotice', () => {
+  const all = { hasSyncProblem: true, hasLostRecipes: true } as const;
+
+  it.each(['saveFailed', 'memoryOnly', 'refused'] as const)(
+    'is first what loses changes: %s',
+    (storage) => {
+      expect(firstNotice({ ...all, storage })).toBe('storage');
+    },
+  );
+
+  it.each(['lowSpace', 'firstRecipes'] as const)('leaves advice for the end: %s', (storage) => {
+    expect(firstNotice({ ...all, storage })).toBe('lostRecipes');
+    expect(firstNotice({ ...all, storage, hasLostRecipes: false })).toBe('syncProblem');
+    expect(firstNotice({ storage, hasSyncProblem: false, hasLostRecipes: false })).toBe('storage');
+  });
+
+  it('is none if there is nothing to say', () => {
+    expect(
+      firstNotice({ storage: undefined, hasSyncProblem: false, hasLostRecipes: false }),
+    ).toBeUndefined();
   });
 });

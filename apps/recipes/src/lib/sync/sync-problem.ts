@@ -1,0 +1,138 @@
+import { es } from '@/i18n/es';
+import type { AppSyncState } from '@/sync/sync-switch';
+
+import { quoteTitle } from './lost-recipes-text';
+import type { TooLarge } from './too-large';
+
+/**
+ * Why sync needs the person, for the notice outside Ajustes. Nothing that passes by itself is here,
+ * nor the mock recipes of development: the card in Ajustes says those.
+ */
+const KINDS = {
+  /** What the space refused, after it let the device in. */
+  spaceFull: 'content',
+  partTooLarge: 'content',
+  longText: 'content',
+  invalid: 'connection',
+  revoked: 'connection',
+  tooManyConnections: 'connection',
+  wrongClock: 'connection',
+  notLoaded: 'connection',
+} as const;
+
+export type SyncProblem = Readonly<{
+  kind: keyof typeof KINDS;
+  tooLarge?: TooLarge;
+  /** The same for the same problem, also after opening the app again. */
+  key: string;
+}>;
+
+/** How long a problem lasts before it is worth a notice. */
+const DELAY_MS = 5_000;
+/** The sync code is loaded again after 30 seconds, and a second failure is no accident. */
+const NOT_LOADED_DELAY_MS = 40_000;
+export const delayOf = ({ kind }: SyncProblem) =>
+  kind === 'notLoaded' ? NOT_LOADED_DELAY_MS : DELAY_MS;
+
+const problem = (kind: SyncProblem['kind']): SyncProblem => ({ kind, key: kind });
+
+function problemOf(state: AppSyncState, tooLarge: TooLarge | undefined): SyncProblem | undefined {
+  if (state.status === 'waiting') {
+    return state.reason === 'wrongClock' || state.reason === 'notLoaded'
+      ? problem(state.reason)
+      : undefined;
+  }
+  if (state.status !== 'stopped' || state.reason === 'mockRecipes') {
+    return undefined;
+  }
+  if (tooLarge === undefined) {
+    return problem(state.reason);
+  }
+  const id = tooLarge.kind === 'recipe' ? tooLarge.id : '';
+  return { kind: 'longText', tooLarge, key: `longText:${id}` };
+}
+
+/**
+ * The problem now. It is the same object while it goes on, also while another try is being made, so
+ * its notice neither blinks nor is read aloud each time.
+ */
+export function nextProblem(
+  before: SyncProblem | undefined,
+  state: AppSyncState,
+  tooLarge: TooLarge | undefined,
+): SyncProblem | undefined {
+  const isTrying =
+    state.status === 'connecting' || (state.status === 'waiting' && state.reason === 'hidden');
+  const now = isTrying ? before : problemOf(state, tooLarge);
+  return now?.key === before?.key ? before : now;
+}
+
+/** More than there can be at once, unless recipes with long texts keep coming. */
+const MAX_DISMISSED = 20;
+
+/** The keys of the problems whose notice was dismissed. */
+export type Dismissed = readonly string[];
+export const NONE_DISMISSED: Dismissed = [];
+
+export function addDismissed(before: Dismissed, { key }: SyncProblem): Dismissed {
+  return before.includes(key) ? before : [...before, key].slice(-MAX_DISMISSED);
+}
+
+export function parseDismissed(saved: unknown): Dismissed {
+  return Array.isArray(saved)
+    ? saved.filter((key) => typeof key === 'string').slice(-MAX_DISMISSED)
+    : NONE_DISMISSED;
+}
+
+/**
+ * Without the ones that are solved, whose notice may show again if they come back. Only a finished
+ * exchange solves everything. A space that refuses what it gets has let the device in, so
+ * nothing was wrong with the connection.
+ */
+export function stillDismissed(before: Dismissed, state: AppSyncState): Dismissed {
+  if (state.status === 'synced' && !state.isWorking && !state.hasProblem) {
+    return NONE_DISMISSED;
+  }
+  if (
+    state.status !== 'stopped' ||
+    (state.reason !== 'spaceFull' && state.reason !== 'partTooLarge')
+  ) {
+    return before;
+  }
+  const isConnection = (key: string) =>
+    Object.entries(KINDS).some(([kind, about]) => kind === key && about === 'connection');
+  const left = before.filter((key) => !isConnection(key));
+  return left.length === before.length ? before : left.length === 0 ? NONE_DISMISSED : left;
+}
+
+/** The text that is too long, by the name of its recipe. */
+export function titleOfTooLarge(tooLarge: TooLarge): string {
+  const { recipe, other } = es.sync.tooLarge;
+  return tooLarge.kind === 'recipe' ? recipe(quoteTitle(tooLarge.title)) : other;
+}
+
+export function textOfProblem(
+  { kind, tooLarge }: SyncProblem,
+  isWeb: boolean,
+): Readonly<{ title: string; message: string }> {
+  const { notices, status } = es.sync;
+  switch (kind) {
+    case 'longText':
+      return {
+        title: tooLarge === undefined ? es.sync.tooLarge.other : titleOfTooLarge(tooLarge),
+        message: notices.longText,
+      };
+    case 'wrongClock':
+      return { title: status.waiting.wrongClock.title, message: notices.wrongClock };
+    case 'notLoaded': {
+      const { browser, phone } = notices.notLoaded;
+      return { title: status.notLoaded.title, message: isWeb ? browser : phone };
+    }
+    case 'revoked':
+    case 'spaceFull':
+    case 'partTooLarge':
+    case 'tooManyConnections':
+    case 'invalid':
+      return { title: status.stopped[kind].title, message: notices[kind] };
+  }
+}

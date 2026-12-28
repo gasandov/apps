@@ -1,6 +1,6 @@
 import { usePathname } from 'expo-router';
 import { type ReactNode, useEffect, useState } from 'react';
-import { AccessibilityInfo, Platform, View } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
@@ -20,15 +20,16 @@ import { useAppStore, useDeviceStorage, useStorageStatus } from '@/store/store-p
 /** Shortest time «Guardando…» shows: a save can take a millisecond, too quick to see. */
 const MIN_RETRY_MS = 500;
 
+/** The most of the screen's height that a notice takes. */
+const MAX_SCREEN_SHARE = 0.4;
+
 const FRAME_CLASS = `w-full self-center gap-3 py-3 md:flex-row md:items-center ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`;
 
 /**
- * Says that changes aren't being saved on this device, that space is running
- * out, or, once, where recipes are stored; draws nothing the rest of the time.
- * It takes its own space above the tab bar, so it never covers a button, and
- * the tab bar below it keeps clear of the screen's bottom edge.
+ * Whether to say that changes aren't being saved on this device, that space is
+ * running out, or, once, where recipes are stored.
  */
-export function StorageBanner() {
+export function useStorageNotice(): BannerContentProps | undefined {
   const status = useStorageStatus();
   const spaceUse = useSpaceUse();
   // Until the app opens again: the risk goes on, but one reminder per visit is enough.
@@ -44,31 +45,36 @@ export function StorageBanner() {
     ownRecipes,
     firstRecipesDismissed,
   });
-  if (notice === undefined) {
-    return null;
-  }
-  return (
-    <BannerFrame>
-      <BannerContent notice={notice} onDismissLowSpace={() => setLowSpaceDismissed(true)} />
-    </BannerFrame>
-  );
+  return notice && { notice, onDismissLowSpace: () => setLowSpaceDismissed(true) };
 }
 
-/** The strip above the tab bar where a notice and its button go. */
+/**
+ * The strip above the tab bar where a notice and its button go. It takes its
+ * own space, so it never covers a button, and the tab bar below it keeps clear
+ * of the screen's bottom edge. With large text on a small phone it scrolls,
+ * and leaves the rest of the screen to the app.
+ */
 export function BannerFrame({ children }: Readonly<{ children: ReactNode }>) {
   const keyboardShown = useKeyboardShown();
+  const { height } = useWindowDimensions();
   // While typing, the space goes to the form, as in the tab bar. Hidden and not
   // removed, so closing the keyboard doesn't announce the same notice again.
   return (
     <View className={keyboardShown ? 'hidden' : 'border-t border-highlight bg-card'}>
-      <View className={FRAME_CLASS}>{children}</View>
+      <ScrollView
+        style={{ maxHeight: height * MAX_SCREEN_SHARE }}
+        contentContainerClassName={FRAME_CLASS}
+        alwaysBounceVertical={false}
+      >
+        {children}
+      </ScrollView>
     </View>
   );
 }
 
 type BannerContentProps = Readonly<{ notice: StorageNotice; onDismissLowSpace: () => void }>;
 
-function BannerContent({ notice, onDismissLowSpace }: BannerContentProps) {
+export function StorageNoticeContent({ notice, onDismissLowSpace }: BannerContentProps) {
   switch (notice) {
     case 'saveFailed':
       return <SaveFailedNotice />;
@@ -163,6 +169,8 @@ type NoticeProps = Readonly<{
   icon?: IconName;
   /** Alerts interrupt screen readers; a status waits its turn. */
   role?: 'alert' | 'status';
+  /** It was already read aloud, and only shows again. */
+  isQuiet?: boolean;
 }>;
 
 /** The text of the banner, read aloud by screen readers when it appears. */
@@ -171,16 +179,17 @@ export function Notice({
   message,
   icon = 'triangle-exclamation',
   role = 'alert',
+  isQuiet = false,
 }: NoticeProps) {
   useEffect(() => {
     // On web, the alert below does this. iOS has no live regions, and Android's
     // only react to a change of text, not to the same text again.
-    if (Platform.OS !== 'web') {
+    if (Platform.OS !== 'web' && !isQuiet) {
       AccessibilityInfo.announceForAccessibility(`${title}. ${message}`);
     }
-  }, [title, message]);
+  }, [title, message, isQuiet]);
   return (
-    <HStack space="md" className="items-center md:flex-1" role={role}>
+    <HStack space="md" className="items-center md:flex-1" role={isQuiet ? undefined : role}>
       <Icon name={icon} size={20} colorClassName="accent-highlight" />
       <View className="flex-1">
         <Text bold>{title}</Text>

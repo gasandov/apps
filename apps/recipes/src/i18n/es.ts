@@ -648,7 +648,7 @@ export const es = {
         /** It can't end while this device doesn't save. */
         notKept: {
           title: 'La primera sincronización no puede terminar',
-          saveFailed: 'No pudimos guardar en este dispositivo. Puede que le falte espacio.',
+          saveFailed: 'No pudimos guardar en este dispositivo. Intenta liberar espacio.',
           memoryOnly: 'No pudimos leer tus datos guardados. Cierra la app y vuelve a abrirla.',
           refused: 'Este dispositivo no permite que la app guarde datos.',
         },
@@ -670,7 +670,8 @@ export const es = {
       },
       held: {
         title: 'Algunos cambios están en espera',
-        detail: 'Tienen una hora adelantada, porque el reloj de un dispositivo estaba mal.',
+        detail:
+          'Tienen una hora adelantada. Revisa que la hora de tus dispositivos sea correcta; los cambios se sincronizarán solos.',
       },
       waiting: {
         hidden: { title: 'En pausa', detail: 'Seguirá cuando vuelvas a la app.' },
@@ -712,12 +713,12 @@ export const es = {
         revoked: {
           title: 'Este dispositivo ya no está conectado',
           detail:
-            'Se quitó de tus dispositivos sincronizados. Las recetas de este dispositivo no se borraron, pero ya no se sincronizan.',
+            'Se quitó de tus dispositivos sincronizados. Sus recetas no se borraron, pero ya no se sincronizan. Para volver a unirlo, desconéctalo y usa el código actual.',
         },
         spaceFull: {
-          title: 'Tus cambios no caben en la nube',
+          title: 'Tu espacio en la nube está lleno',
           detail:
-            'El espacio está lleno o una receta tiene un texto demasiado largo. Las recetas de este dispositivo no se borraron, pero ya no se sincronizan.',
+            'Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Puedes eliminar las que no uses y tocar «Reintentar», aunque eso libera poco espacio.',
         },
         tooManyConnections: {
           title: 'Hay demasiadas conexiones abiertas',
@@ -731,13 +732,37 @@ export const es = {
         invalid: {
           title: 'La sincronización se detuvo',
           detail:
-            'Hubo un problema. Las recetas de este dispositivo no se borraron. Toca «Reintentar».',
+            'Hubo un problema. Las recetas de este dispositivo no se borraron. Toca «Reintentar». Si vuelve a pasar, cierra la app y ábrela de nuevo.',
         },
         mockRecipes: {
           title: 'Las recetas de prueba no se sincronizan',
           detail: 'Quítalas para sincronizar.',
         },
       },
+    },
+    /** What the server refused, if it was one long text. */
+    tooLarge: {
+      recipe: (name: string) => `${name} tiene un texto demasiado largo`,
+      other: 'Hay un texto demasiado largo',
+      detail:
+        'No cabe en la nube, y mientras tanto este dispositivo no se sincroniza. Acórtalo y toca «Reintentar».',
+      otherDetail:
+        'No cabe en la nube, y mientras tanto este dispositivo no se sincroniza. Puede estar en tu lista del súper o en «Siempre tengo». Acórtalo y toca «Reintentar».',
+    },
+    /** Outside Ajustes, when sync needs the person. The titles are those of the card. */
+    notices: {
+      revoked: 'Sus recetas no se borraron, pero ya no se sincronizan.',
+      spaceFull: 'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron.',
+      partTooLarge: 'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron.',
+      longText: 'Este dispositivo no se sincronizará hasta que lo acortes.',
+      tooManyConnections: 'Tus cambios aquí no se están sincronizando.',
+      wrongClock: 'No se sincronizará hasta que la corrijas.',
+      notLoaded: {
+        browser: 'Recarga la página para sincronizar.',
+        phone: 'Cierra la app y vuelve a abrirla para sincronizar.',
+      },
+      invalid: 'Hubo un problema. Tus recetas no se borraron.',
+      open: 'Ver en Ajustes',
     },
     errors: {
       invalid_code: 'Ese código no es válido. Revisa que esté completo: son 28 letras y números.',
@@ -768,10 +793,12 @@ export const es = {
       },
       many: {
         title: (count: number) => `Se eliminaron ${count} recetas en otro dispositivo`,
+        titleOver: (count: number) => `Se eliminaron más de ${count} recetas en otro dispositivo`,
         message: (names: string) =>
           `También se eliminaron aquí, con los cambios que tenían: ${names}.`,
       },
       more: (count: number) => `${count} más`,
+      andOthers: 'entre otras',
       dismiss: 'Entendido',
     },
   },

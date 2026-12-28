@@ -1,5 +1,7 @@
 import { es } from '@/i18n/es';
 import type { MembershipErrorKind } from '@/lib/sync/membership';
+import { titleOfTooLarge } from '@/lib/sync/sync-problem';
+import type { TooLarge } from '@/lib/sync/too-large';
 import type { StorageStatus } from '@/store/device-storage';
 import type { StopReason } from '@/sync/policy';
 import type { AppSyncState } from '@/sync/sync-switch';
@@ -21,6 +23,8 @@ type Surroundings = Readonly<{
   /** False only if there is surely no network. The connection may take a minute to notice it. */
   isOnline: boolean;
   isWeb: boolean;
+  /** The text that made it stop, if that was it. */
+  tooLarge?: TooLarge;
   now?: number;
 }>;
 
@@ -91,7 +95,14 @@ function textOfWait(
   return reason === 'noConnection' && !isOnline ? texts.offline : texts.waiting[reason];
 }
 
-function textOfStop(reason: StopReason, isWeb: boolean) {
+function textOfStop(reason: StopReason, isWeb: boolean, tooLarge: TooLarge | undefined) {
+  if (tooLarge !== undefined) {
+    const { detail, otherDetail } = es.sync.tooLarge;
+    return {
+      title: titleOfTooLarge(tooLarge),
+      detail: tooLarge.kind === 'recipe' ? detail : otherDetail,
+    };
+  }
   if (reason === 'tooManyConnections') {
     const text = texts.stopped.tooManyConnections;
     return { title: text.title, detail: forPlace(text, isWeb) };
@@ -122,7 +133,7 @@ export function whyCannotStart(storageStatus: StorageStatus, isWeb: boolean): st
 /** Never `good` unless everything is up to date, in the cloud and on this device. */
 export function viewOfSync(
   state: AppSyncState,
-  { storageStatus, isOnline, isWeb, now = Date.now() }: Surroundings,
+  { storageStatus, isOnline, isWeb, tooLarge, now = Date.now() }: Surroundings,
 ): SyncView {
   switch (state.status) {
     case 'off': // For an instant, before it starts.
@@ -154,7 +165,7 @@ export function viewOfSync(
       return view('warning', textOfWait(state.reason, isOnline, isWeb), { extra, canRetry: true });
     }
     case 'stopped':
-      return view('warning', textOfStop(state.reason, isWeb), {
+      return view('warning', textOfStop(state.reason, isWeb, tooLarge), {
         canRetry: state.reason !== 'revoked',
       });
   }

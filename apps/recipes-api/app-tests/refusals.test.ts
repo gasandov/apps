@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { listRecipeIds, updateRecipe } from '@/store/recipes';
+import { findTooLarge } from '@/lib/sync/too-large';
+import { createAppStore } from '@/store/create-store';
+import { addRecipe, listRecipeIds, updateRecipe } from '@/store/recipes';
 import { CLOSE, MAX_CONNECTIONS } from '../src/sync/connections';
 import { DAILY_TICKETS } from '../src/sync/tickets';
 import { SHARED_DAILY_ROWS } from '../src/sync/write-budget';
@@ -78,6 +80,25 @@ it('stops at a recipe that is too large, and goes on once it is shorter', async 
   one.connection?.retry();
   await until(() => expect(two.store.getCell('recipes', id, 'title')).toBe('Corta'));
   await untilEqual(one, two);
+});
+
+it('refuses exactly what the app says is too large', async () => {
+  const steps = (length: number) => recipe({ title: `${length}`, steps: ['x'.repeat(length)] });
+  const fits = (length: number) => {
+    const store = createAppStore();
+    addRecipe(store, steps(length));
+    return findTooLarge(store) === undefined;
+  };
+  let [longest, tooLong] = [100_000, 130_000];
+  while (tooLong - longest > 1) {
+    const middle = Math.floor((longest + tooLong) / 2);
+    [longest, tooLong] = fits(middle) ? [middle, tooLong] : [longest, middle];
+  }
+  const one = await addDevice({ fill: (store) => void addRecipe(store, steps(longest)) });
+  await untilEqual(one);
+  const id = addRecipe(one.store, steps(tooLong));
+  await until(() => expect(one.state).toEqual({ status: 'stopped', reason: 'spaceFull' }));
+  expect(findTooLarge(one.store)).toEqual({ kind: 'recipe', id, title: `${tooLong}` });
 });
 
 it('tries three times when there are no writes left today, and waits for tomorrow', async () => {
