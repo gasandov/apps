@@ -8,7 +8,7 @@ import type { DeletedRecipe } from './recently-deleted';
  *
  * - The date in the recipe comes from the clock of the device that deleted it, which may
  *   be wrong. So each device also counts how long it has itself seen the recipe deleted,
- *   and needs 30 days of both.
+ *   and needs 60 days of both.
  * - A device that syncs counts with the server's clock, and starts from zero each time that it
  *   joins a space: until then, nobody there could see the recipe deleted and recover it.
  * - One that never has synced can only look at its own clock: more than a week without opening
@@ -19,8 +19,14 @@ import type { DeletedRecipe } from './recently-deleted';
  */
 
 const DAY_MS = 24 * 60 * 60_000;
+/** What the app promises, and shows. */
 export const DAYS_TO_RECOVER = 30;
-const LIMIT_MS = DAYS_TO_RECOVER * DAY_MS;
+/**
+ * When it is really deleted. The days in between, which no text promises, are for a recovery
+ * made offline to arrive: the deletion wins over one that arrives later.
+ */
+export const DAYS_TO_DELETE = 60;
+const DELETE_AFTER_MS = DAYS_TO_DELETE * DAY_MS;
 /** By its own clock, a longer time between two looks doesn't count. */
 export const LONGEST_STEP_MS = 7 * DAY_MS;
 
@@ -77,7 +83,7 @@ export function lookAtClock(
   };
 }
 
-/** The recipes whose 30 days are over for sure, just after `lookAtClock`. */
+/** The recipes to delete for good, as their 60 days are over for sure. Call it just after `lookAtClock`. */
 export function expiredRecipes({ last, hasSynced, counted, seen }: DeletionClock): string[] {
   if (last === undefined || (hasSynced && last.space === undefined)) {
     return [];
@@ -85,13 +91,14 @@ export function expiredRecipes({ last, hasSynced, counted, seen }: DeletionClock
   return [...seen].flatMap(([id, { deletedAt, from }]) => {
     const sinceDate = last.now - deletedAt;
     // A date in the future is of a wrong clock and says nothing.
-    const isDateOver = sinceDate < 0 || sinceDate >= LIMIT_MS;
-    return isDateOver && counted - from >= LIMIT_MS ? [id] : [];
+    const isDateOver = sinceDate < 0 || sinceDate >= DELETE_AFTER_MS;
+    return isDateOver && counted - from >= DELETE_AFTER_MS ? [id] : [];
   });
 }
 
 /**
- * How many days are left to recover it, by its date; 0 if they are over. Undefined if the date
+ * How many of the promised days are left to recover it, by its date; 0 if they are over, and
+ * then it stays until `DAYS_TO_DELETE`. Undefined if the date
  * is in the future, as only the count of `lookAtClock` knows then. Not for less than a day: the
  * screen's `now` may be of this morning, and clocks are never exactly the same.
  */
@@ -99,7 +106,7 @@ export function daysLeft(deletedAt: number, now: number): number | undefined {
   if (deletedAt - now > DAY_MS) {
     return undefined;
   }
-  const days = Math.ceil((deletedAt + LIMIT_MS - now) / DAY_MS);
+  const days = Math.ceil((deletedAt - now) / DAY_MS) + DAYS_TO_RECOVER;
   return Math.min(DAYS_TO_RECOVER, Math.max(0, days));
 }
 
