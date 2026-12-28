@@ -13,7 +13,7 @@ import { useToday } from '@/hooks/use-today';
 import { es } from '@/i18n/es';
 import { focusOn } from '@/lib/focus-on';
 import { quoteTitle } from '@/lib/sync/lost-recipes-text';
-import { deleteForGood } from '@/store/delete-expired';
+import { deleteByHand } from '@/store/delete-expired';
 import { useDeletedRecipes } from '@/store/hooks';
 import { type DeletedRecipe, recoverRecipe } from '@/store/recently-deleted';
 import { useAppStore, useDeviceStorage } from '@/store/store-provider';
@@ -49,13 +49,17 @@ export default function DeletedRecipesScreen() {
 
   async function confirmDeletion({ id, title }: DeletedRecipe) {
     setIsAsking(false);
-    await deleteForGood(store, storage, [id]);
-    // Someone may have recovered it on another device while the dialog was open.
-    if (!store.hasRow('recipes', id)) {
+    const outcome = await deleteByHand(store, storage, id);
+    if (outcome === 'deleted') {
       forgetRecipeChat(id);
       forget(id);
-      setDone({ text: strings.deleted(quoteTitle(title)) });
     }
+    const texts = {
+      deleted: strings.deleted,
+      recovered: strings.notDeleted,
+      failed: strings.deleteFailed,
+    };
+    setDone({ text: texts[outcome](quoteTitle(title)) });
   }
 
   return (
@@ -86,6 +90,8 @@ export default function DeletedRecipesScreen() {
                 today={today}
                 onRecover={() => recover(recipe)}
                 onDeleteForGood={() => {
+                  // What was done before is no answer to this, nor a place for the focus.
+                  setDone(undefined);
                   setAsked(recipe);
                   setIsAsking(true);
                 }}
@@ -104,7 +110,8 @@ export default function DeletedRecipesScreen() {
         confirmLabel={strings.deleteForGood}
         cancelLabel={strings.cancel}
         destructive
-        // The dialog gives the focus back to a button that is gone.
+        // The dialog gives the focus back to its button, which may be gone. After cancelling
+        // there is no result, so the focus stays on the button.
         onClosed={() => focusOn(result.current)}
         onCancel={() => setIsAsking(false)}
         onConfirm={() => {

@@ -409,7 +409,9 @@ export const es = {
     fixErrors: 'Revisa los campos marcados.',
     /** The recipe being edited was deleted in another tab. */
     deleted: {
-      message: 'Esta receta se borró en otra pestaña.',
+      /** On this device or another, for good or not. */
+      message:
+        'Esta receta se eliminó. Puedes guardar lo que escribiste como una receta nueva. Quizá la original siga en «Eliminadas recientemente».',
       saveAsNew: 'Guardar como receta nueva',
     },
     leaveTitle: '¿Salir sin guardar?',
@@ -608,18 +610,26 @@ export const es = {
     /** At the end of the recipe list. */
     link: (count: number) => `Eliminadas recientemente (${count})`,
     intro:
-      'Al recuperar una receta vuelve todo lo suyo, también su lugar en tus menús. Después de 30 días se elimina para siempre.',
+      'Al recuperar una receta vuelve todo lo suyo, también su lugar en tus menús. Las guardamos unos 30 días; después pueden eliminarse para siempre.',
     space: 'Mientras están aquí, siguen ocupando espacio.',
     empty: 'No hay recetas eliminadas.',
-    /** The date may be of another device, and nothing is deleted before its 30 days. */
+    /** With 0 it may stay much longer, on a device that doesn't sync. */
     daysLeft: (days: number) =>
-      days === 0 ? 'Ya pasaron los 30 días' : days === 1 ? 'Queda 1 día' : `Quedan ${days} días`,
+      days === 0
+        ? 'Ya pasaron los 30 días, pero sigue aquí: puedes recuperarla o eliminarla para siempre.'
+        : days === 1
+          ? 'Queda 1 día'
+          : `Quedan ${days} días`,
     recover: 'Recuperar',
     recoverLabel: (name: string) => `Recuperar ${name}`,
     recovered: (name: string) => `${name} ya está otra vez en tus recetas.`,
     deleteForGood: 'Eliminar para siempre',
     deleteForGoodLabel: (name: string) => `Eliminar para siempre ${name}`,
     deleted: (name: string) => `${name} se eliminó para siempre.`,
+    /** Someone recovered it on another device while the dialog was open. */
+    notDeleted: (name: string) =>
+      `${name} no se eliminó: alguien la recuperó y ya está otra vez en tus recetas.`,
+    deleteFailed: (name: string) => `No pudimos eliminar ${name}. Inténtalo de nuevo.`,
     confirmTitle: '¿Eliminar para siempre?',
     confirmMessage: (name: string) =>
       `${name} se eliminará con todo lo suyo y ya no podrás recuperarla.`,

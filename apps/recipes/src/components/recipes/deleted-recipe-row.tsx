@@ -25,6 +25,7 @@ export function DeletedRecipeRow({
 }: DeletedRecipeRowProps) {
   const strings = es.deletedRecipes;
   const name = quoteTitle(title);
+  const days = daysLeft(deletedAt, today.getTime());
   return (
     <View role="listitem" className="gap-3 rounded-xl border border-border bg-card p-4">
       <HStack space="md" className="items-center">
@@ -33,9 +34,11 @@ export function DeletedRecipeRow({
           <Text bold className="line-clamp-3 leading-snug">
             {title === '' ? es.sync.lost.untitled : title}
           </Text>
-          <Text size="sm" className="text-muted-foreground">
-            {strings.daysLeft(daysLeft(deletedAt, today.getTime()))}
-          </Text>
+          {days === undefined ? null : (
+            <Text size="sm" className="text-muted-foreground">
+              {strings.daysLeft(days)}
+            </Text>
+          )}
         </View>
       </HStack>
       {/* They wrap, so that large text doesn't leave the card. */}

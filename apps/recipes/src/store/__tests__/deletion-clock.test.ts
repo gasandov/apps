@@ -142,7 +142,9 @@ it.each([
   [29.5, 1],
   [30, 0],
   [400, 0],
-  [-500, 30],
-])('%f days after its date, the days left are %i', (day, left) => {
+  [-0.9, 30],
+  [-2, undefined],
+  [-500, undefined],
+])('%f days after its date, the days left are %s', (day, left) => {
   expect(daysLeft(START, START + day * DAY)).toBe(left);
 });
