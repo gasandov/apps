@@ -179,6 +179,38 @@ export function recipeOfRow(tableId: string, rowId: string, recipeId: unknown): 
   return tableId === 'recipes' ? rowId : rule && recipeOf(rule, rowId, recipeId);
 }
 
+type DeletionTimes = Readonly<{ hash?: number; times: ReadonlySet<string> }>;
+const lastDeletionTimes = new WeakMap<StampedStore, DeletionTimes>();
+
+/**
+ * When each deleted recipe was deleted, which is also the time of all that its deletion took
+ * with it: `checkDeletions` and `deleteMarkedRecipes` write it in every cell that isn't newer.
+ * Without samples, as they may come back, nor their copies from a backup (`restored-1-sample-…`),
+ * whose times may be those of a line taken away from the sample itself. Read again only if some
+ * recipe changed.
+ */
+export function recipeDeletionTimes(store: StampedStore): ReadonlySet<string> {
+  const hash = store.getMergeableTableHashes().recipes;
+  const last = lastDeletionTimes.get(store);
+  if (last !== undefined && last.hash === hash) {
+    return last.times;
+  }
+  const deleted = mapIds(store.getMergeableRowHashes({ recipes: -1 }), (hashes, tableId) =>
+    mapIds(hashes, (rowHash, id) =>
+      hasMarker(store, tableId, id) || id.includes(SAMPLE_ID_PREFIX) ? undefined : rowHash,
+    ),
+  );
+  const times = new Set<string>();
+  forEachRow(store, deleted, (_tableId, _id, { createdAt }) => {
+    const time = deletionTime(createdAt);
+    if (time !== undefined) {
+      times.add(time);
+    }
+  });
+  lastDeletionTimes.set(store, { hash, times });
+  return times;
+}
+
 /** The rows that aren't the same as in the last check, all of them the first time. */
 function changedSince(last: CheckedRows | undefined, rows: RowHashes): RowHashes {
   return mapIds(rows, (hashes, tableId) => {

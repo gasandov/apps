@@ -365,7 +365,22 @@ describe('sync tickets', () => {
     expect(await (await api.askTicket(token)).json()).toEqual({
       ticket: expect.any(String),
       serverTime: 1_800_000_000_000,
+      spaceCreatedAt: 1_800_000_000_000,
     });
+  });
+
+  it('says when the space was created, also to who joins later or after a new code', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: 1_800_000_000_000 });
+    const api = setup();
+    const first = await secrets(await api.create());
+    vi.advanceTimersByTime(60_000);
+    const second = await secrets(await api.join(first.code, deviceId(2)));
+    await api.replace(first.token);
+    for (const token of [first.token, (await secrets(await api.create(deviceId(3)))).token]) {
+      const { serverTime, spaceCreatedAt } = await (await api.askTicket(token)).json();
+      expect(serverTime - spaceCreatedAt).toBe(token === first.token ? 60_000 : 0);
+    }
+    expect((await api.askTicket(second.token)).status).toBe(401);
   });
 
   describe('with the code that the device keeps', () => {
@@ -375,7 +390,11 @@ describe('sync tickets', () => {
         headers: { Authorization: `Bearer ${token}` },
         body,
       });
-    const TICKET = { ticket: expect.any(String), serverTime: expect.any(Number) };
+    const TICKET = {
+      ticket: expect.any(String),
+      serverTime: expect.any(Number),
+      spaceCreatedAt: expect.any(Number),
+    };
 
     it('says whether it is still the one of its space', async () => {
       const api = setup();
