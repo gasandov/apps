@@ -21,4 +21,9 @@ export type SyncAccess = Readonly<{
    * on. If it throws, nothing is uploaded and the first sync starts again.
    */
   markFirstSyncDone: () => void;
+  /**
+   * The server's clock (ms), from the last ticket. Undefined until there is one. Without it,
+   * recipes are never deleted for good by themselves (`deletion-clock.ts`).
+   */
+  serverNow?: () => number | undefined;
 }>;

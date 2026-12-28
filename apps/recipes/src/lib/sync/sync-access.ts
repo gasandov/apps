@@ -1,4 +1,5 @@
 import type { SyncAccess } from '@/sync/access';
+import { createServerClock } from '@/sync/server-clock';
 
 import type { KeyValueStorage } from '../chef/device-id';
 
@@ -43,9 +44,18 @@ export function createSyncAccess(
   id: string,
   getTicket: SyncAccess['getTicket'],
   firstSync: FirstSyncMark,
+  monotonicNow = () => performance.now(),
 ): SyncAccess {
+  let serverClock: (() => number) | undefined;
   return {
-    getTicket,
+    async getTicket(signal) {
+      const answer = await getTicket(signal);
+      if ('serverTime' in answer) {
+        serverClock = createServerClock(answer.serverTime, monotonicNow);
+      }
+      return answer;
+    },
+    serverNow: () => serverClock?.(),
     firstSyncDone: () => firstSync.isDone(id),
     markFirstSyncDone: () => firstSync.setDone(id),
   };
