@@ -112,7 +112,7 @@ it('creates a space and keeps it', async () => {
 
   const { signal } = new AbortController();
   await accessOf(membership).getTicket(signal);
-  expect(client.getTicket).toHaveBeenCalledWith(A.token, signal);
+  expect(client.getTicket).toHaveBeenCalledWith(A.token, signal, A.code);
   expect(device.open().membership.getState()).toEqual(member('A'));
 });
 
@@ -204,6 +204,9 @@ describe('the mark of the first sync', () => {
 });
 
 describe('replacing the code', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
   it('keeps the same access, so the connection goes on', async () => {
     const { membership } = createDevice().open();
     await membership.createSpace();
@@ -231,6 +234,25 @@ describe('replacing the code', () => {
     const lost = device.open({ replaceCode: async () => ({ error: 'offline' }) }).membership;
     expect(await lost.replaceCode()).toEqual({ error: 'offline' });
     expect(lost.getState()).toEqual(member('D', true));
+    // The server may still run that request, after the next one.
+    expect(await device.open().membership.replaceCode()).toEqual({ error: 'code_in_doubt' });
+    expect(device.open().membership.getState()).toEqual(member('C', true));
+    jest.advanceTimersByTime(60_000);
+    expect(await device.open().membership.replaceCode()).toEqual({ code: shown('C') });
+  });
+
+  it('stays in doubt after a refusal, if it was before', async () => {
+    const device = createDevice();
+    device.kept = JSON.stringify({ ...A, id: 'old', codeMayBeOld: true });
+    const { membership } = device.open({ replaceCode: async () => ({ error: 'daily_limit' }) });
+    expect(await membership.replaceCode()).toEqual({ error: 'daily_limit' });
+    expect(membership.getState()).toEqual(member('A', true));
+  });
+
+  it('does not wait for a request noted before the clock was set back', async () => {
+    const device = createDevice();
+    const asking = [{ id: 'lost', at: Date.now() + 10 * 60_000, isMixed: false }];
+    device.kept = JSON.stringify({ ...A, id: 'old', codeMayBeOld: true, asking });
     expect(await device.open().membership.replaceCode()).toEqual({ code: shown('C') });
   });
 
@@ -465,6 +487,22 @@ describe('two tabs', () => {
   });
 
   it.each([
+    ['gets a code', { code: codeOf('D') }, { error: 'code_in_doubt' }],
+    ['is refused', { error: 'daily_limit' }, { error: 'daily_limit' }],
+  ] as const)(
+    'remember a request of a closed one after another %s',
+    async (_case, reply, result) => {
+      const device = createDevice();
+      const closed = device.open({ replaceCode: () => new Promise(() => undefined) }).membership;
+      await closed.createSpace();
+      void closed.replaceCode();
+      const second = device.open({ replaceCode: async () => reply }).membership;
+      expect(await second.replaceCode()).toEqual(result);
+      expect(await device.open().membership.replaceCode()).toEqual({ error: 'code_in_doubt' });
+    },
+  );
+
+  it.each([
     ['swapped', { code: codeOf('D') }, { error: 'code_in_doubt' }, 'D'],
     ['lost', { error: 'offline' }, { error: 'offline' }, 'C'],
   ] as const)(
@@ -483,8 +521,10 @@ describe('two tabs', () => {
       expect(await last).toEqual(result);
       expect(membership.getState()).toEqual(member(letter, true));
       expect(device.open().membership.getState()).toEqual(member(letter, true));
-      // Asking once more settles it.
+      // Asking once more settles it, when the server can't run the lost one any more.
+      const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
       expect(await device.open().membership.replaceCode()).toEqual({ code: shown('C') });
+      now.mockRestore();
       expect(device.open().membership.getState()).toEqual(member('C'));
     },
   );
@@ -589,5 +629,159 @@ describe('two tabs', () => {
     expect(await membership.replaceCode()).toEqual({ error: 'not_saved', code: shown('C') });
     expect(membership.getState()).toEqual({ status: 'none' });
     expect(device.kept).toBeNull();
+  });
+});
+
+describe('what the server says of the kept code with each ticket', () => {
+  const { signal } = new AbortController();
+  const ticket = { ticket: 'ticket', serverTime: 1 };
+  /** A server that answers this, after doing something. */
+  const saying = (codeIsCurrent?: boolean, before = async (): Promise<unknown> => undefined) => ({
+    getTicket: jest.fn(async () => {
+      await before();
+      return codeIsCurrent === undefined ? ticket : { ...ticket, codeIsCurrent };
+    }),
+  });
+  function createKept(note: object = {}) {
+    const device = createDevice();
+    device.kept = JSON.stringify({ ...A, id: 'one', codeMayBeOld: false, ...note });
+    return device;
+  }
+  const running = () => [{ id: 'running', at: Date.now(), isMixed: false }];
+
+  it.each([
+    ['old', false, false, true],
+    ['old', false, true, true],
+    ['current', true, false, false],
+    ['current', true, true, false],
+    ['nothing', undefined, false, false],
+    ['nothing', undefined, true, true],
+  ])('%s (%s), with a doubt before: %s', async (_case, codeIsCurrent, before, after) => {
+    const device = createKept({ codeMayBeOld: before });
+    const { membership } = device.open(saying(codeIsCurrent));
+    const access = accessOf(membership);
+    expect(await access.getTicket(signal)).toMatchObject(ticket);
+    expect(membership.getState()).toEqual(member('A', after));
+    expect(device.open().membership.getState()).toEqual(member('A', after));
+    expect(accessOf(membership)).toBe(access);
+  });
+
+  it('is not enough while a request may still change it, also if it ends meanwhile', async () => {
+    jest.useFakeTimers();
+    const device = createKept({ codeMayBeOld: true, asking: running() });
+    const { membership } = device.open(
+      saying(true, async () => void jest.advanceTimersByTime(60_000)),
+    );
+    await accessOf(membership).getTicket(signal);
+    expect(membership.getState()).toEqual(member('A', true));
+    await accessOf(membership).getTicket(signal);
+    expect(membership.getState()).toEqual(member('A'));
+    jest.useRealTimers();
+  });
+
+  it('is not enough if another tab asked since, however late the answer comes', async () => {
+    jest.useFakeTimers();
+    const device = createKept({ codeMayBeOld: true });
+    const { membership } = device.open(
+      saying(true, async () => {
+        await device
+          .open({ replaceCode: async () => ({ error: 'offline' }) })
+          .membership.replaceCode();
+        jest.advanceTimersByTime(10 * 60_000); // This tab was frozen.
+      }),
+    );
+    await accessOf(membership).getTicket(signal);
+    expect(membership.getState()).toEqual(member('A', true));
+    jest.useRealTimers();
+  });
+
+  it.each([true, false])('is ignored if there is another code by now (%s)', async (isCurrent) => {
+    const device = createKept({ codeMayBeOld: true });
+    const { membership } = device.open(
+      saying(isCurrent, () => device.open().membership.replaceCode()),
+    );
+    await accessOf(membership).getTicket(signal);
+    expect(membership.getState()).toEqual(member('C'));
+  });
+
+  it('is ignored if the device left, or joined again', async () => {
+    const device = createKept();
+    const { membership, client } = device.open(
+      saying(false, () => device.open().membership.disconnect()),
+    );
+    const access = accessOf(membership);
+    expect(await access.getTicket(signal)).toMatchObject(ticket);
+    expect(device.kept).toBeNull();
+    const text = JSON.stringify({ ...B, id: 'two', codeMayBeOld: false });
+    device.kept = text;
+    await access.getTicket(signal);
+    // The old access never sends the code of the new space.
+    expect(client.getTicket).toHaveBeenLastCalledWith(A.token, signal, undefined);
+  });
+
+  it.each(['canRead', 'canWrite'] as const)('never stops the connection: no %s', async (can) => {
+    const device = createKept();
+    const { kept } = device;
+    let works = false;
+    const { membership } = device.open(saying(false, async () => void (device[can] = works)));
+    expect(await accessOf(membership).getTicket(signal)).toMatchObject(ticket);
+    expect(device.kept).toBe(kept);
+    [works, device[can]] = [true, true];
+    await accessOf(membership).getTicket(signal);
+    expect(device.kept).not.toBe(kept);
+  });
+
+  describe('when it is in doubt while connected', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('is asked once, as soon as no request can change it', async () => {
+      const device = createKept({ codeMayBeOld: true, asking: running() });
+      const { membership, client } = device.open(saying(true));
+      membership.getState();
+      membership.settleDoubt();
+      await jest.advanceTimersByTimeAsync(59_000);
+      expect(client.getTicket).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1_000);
+      expect(membership.getState()).toEqual(member('A'));
+      await jest.advanceTimersByTimeAsync(60 * 60_000);
+      expect(client.getTicket).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([false, undefined])('is not asked again after the answer %s', async (isCurrent) => {
+      const { membership, client } = createKept({ codeMayBeOld: true }).open(saying(isCurrent));
+      await accessOf(membership).getTicket(signal);
+      membership.settleDoubt();
+      await jest.advanceTimersByTimeAsync(60 * 60_000);
+      expect(client.getTicket).toHaveBeenCalledTimes(1);
+      expect(membership.getState()).toEqual(member('A', true));
+    });
+
+    it('is asked again later and later if there is no answer, until it is stopped', async () => {
+      const getTicket = jest.fn(async () => Promise.reject(new Error('No ticket')));
+      const { membership } = createKept({ codeMayBeOld: true }).open({ getTicket });
+      membership.getState();
+      const stop = membership.settleDoubt();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(getTicket).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(getTicket).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(getTicket).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(getTicket).toHaveBeenCalledTimes(3);
+      stop();
+      await jest.advanceTimersByTimeAsync(60 * 60_000);
+      expect(getTicket).toHaveBeenCalledTimes(3);
+    });
+
+    it('is not asked again if there are no more tickets today', async () => {
+      const getTicket = jest.fn(async () => ({ error: 'daily_limit' }) as const);
+      const { membership } = createKept({ codeMayBeOld: true }).open({ getTicket });
+      membership.getState();
+      membership.settleDoubt();
+      await jest.advanceTimersByTimeAsync(60 * 60_000);
+      expect(getTicket).toHaveBeenCalledTimes(1);
+    });
   });
 });

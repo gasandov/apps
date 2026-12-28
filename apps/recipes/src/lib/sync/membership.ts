@@ -1,6 +1,6 @@
 import { formatSyncCode, isRecord } from '@apps/shared';
 
-import type { SyncAccess } from '@/sync/access';
+import type { SyncAccess, TicketAnswer } from '@/sync/access';
 
 import type { KeyValueStorage } from '../chef/device-id';
 
@@ -26,7 +26,7 @@ const TRIAL_KEY = 'recipes.syncTrial';
 /** More than a membership takes. */
 const TRIAL_TEXT = ' '.repeat(300);
 
-/** A request for a new code that hasn't ended, or whose tab was closed. */
+/** A request for a new code that hasn't ended, or whose answer never came. */
 type Asking = Readonly<{
   id: string;
   at: number;
@@ -34,8 +34,10 @@ type Asking = Readonly<{
   isMixed: boolean;
 }>;
 
-/** After this a request has surely ended, also at the server, although its tab never said so. */
+/** After this a request has surely ended, also at the server, although no answer came. */
 const ASKING_LIMIT_MS = 2 * SYNC_LIMIT_MS;
+/** How long until the code is checked again if that failed. Then twice as long each time. */
+const CHECK_AGAIN_MS = 60_000;
 
 /** What is kept on the device. */
 type Membership = Entry &
@@ -59,8 +61,8 @@ export type MembershipState =
       /** To show it, with its dashes. Never log it. */
       code: string;
       /**
-       * A new code was asked for and its answer never arrived, so this one may not work any
-       * more. Asking again settles it.
+       * This one no longer works, or may not: a new code was asked for and its answer never
+       * arrived. `settleDoubt` and each connection find out; if it is old, ask for another.
        */
       codeMayBeOld: boolean;
       /** The same object until the device leaves the space, also with a new code. */
@@ -75,8 +77,8 @@ export type MembershipErrorKind =
   | 'already_member'
   | 'not_member'
   /**
-   * Another tab replaced the code at the same time. Nobody knows which code is the last one, so
-   * `codeMayBeOld` is true: ask again.
+   * Another request, of another tab or whose answer was lost, may replace the code after this
+   * one. `codeMayBeOld` is true until `settleDoubt` finds out, in about a minute.
    */
   | 'code_in_doubt';
 
@@ -104,6 +106,12 @@ export type MembershipStore = Readonly<{
   joinSpace: (typedCode: string, signal?: AbortSignal) => Promise<MembershipAnswer>;
   /** Also disconnects the other devices. */
   replaceCode: () => Promise<MembershipAnswer>;
+  /**
+   * If the code is in doubt, asks the server whether it is the current one, once no request for
+   * another can change it any more. Call it while connected, and again after each change of the
+   * state. Returns a way to stop.
+   */
+  settleDoubt: () => () => void;
   /**
    * Leaves the space, also without a network, and forgets the code. The recipes stay.
    * `toldServer` is false if the server still has this device, whose token nobody has any more.
@@ -180,12 +188,14 @@ export function createMembershipStore({
   let knownText: string | null | undefined;
   let membership: Membership | undefined;
   let state: MembershipState | undefined;
+  /** The server has said all that it can of this code: that it is old, or nothing (older API). */
+  let answeredCode: string | undefined;
 
   function toState(next: Membership): MembershipState {
     const access =
       state?.status === 'member' && membership?.id === next.id
         ? state.access
-        : createSyncAccess(next, client, firstSync);
+        : createSyncAccess(next.id, (signal) => getTicket(next, signal), firstSync);
     const { code, codeMayBeOld } = next;
     return { status: 'member', id: next.id, code: formatSyncCode(code), codeMayBeOld, access };
   }
@@ -235,6 +245,48 @@ export function createMembershipStore({
     }
     take(text);
     return true;
+  }
+
+  /** Notes what the server said of the code in `asked`, unless another one is kept by now. */
+  function learn(asked: Membership, wasSettled: boolean, codeIsCurrent?: boolean) {
+    if (codeIsCurrent !== true) {
+      answeredCode = asked.code;
+    }
+    if (codeIsCurrent === undefined) {
+      return;
+    }
+    try {
+      take(storage.getItem(MEMBERSHIP_KEY));
+    } catch {
+      return; // Another tab may have kept a newer code, which must not be written over.
+    }
+    const now = membership;
+    if (now === undefined || now.id !== asked.id || now.code !== asked.code) {
+      return;
+    }
+    // A code that was replaced never works again. One that works may still be replaced by a request
+    // that was running then, or that was noted since.
+    const hasNewRequest = now.asking.some(({ id }) => asked.asking.every((one) => one.id !== id));
+    if (!codeIsCurrent && !now.codeMayBeOld) {
+      save({ ...now, codeMayBeOld: true });
+    } else if (codeIsCurrent && now.codeMayBeOld && wasSettled && !hasNewRequest) {
+      save({ ...now, codeMayBeOld: false, asking: [] });
+    }
+  }
+
+  /** Gets a ticket and, with it, learns whether the code is still good. That never stops it. */
+  async function getTicket(
+    { id, token }: Pick<Membership, 'id' | 'token'>,
+    until: number | AbortSignal,
+  ): Promise<TicketAnswer> {
+    refresh();
+    const asked = membership?.id === id ? membership : undefined;
+    const wasSettled = asked?.asking.some(isRunning) === false;
+    const answer = await client.getTicket(token, until, asked?.code);
+    if (asked !== undefined && !('error' in answer)) {
+      learn(asked, wasSettled, answer.codeIsCurrent);
+    }
+    return answer;
   }
 
   /** Asking for a space that can't be kept would leave one on the server, out of a few a day. */
@@ -337,9 +389,11 @@ export function createMembershipStore({
         const isSure = now?.asking.some(({ id, isMixed }) => id === own.id && !isMixed) === true;
         const asking = now?.asking.filter(({ id }) => id !== own.id) ?? [];
         if ('error' in answer) {
-          if (now !== undefined) {
-            const isInDoubt = !isSure || before.codeMayBeOld || CODE_IN_DOUBT.has(answer.error);
-            save({ ...now, asking, codeMayBeOld: isInDoubt });
+          if (now !== undefined && CODE_IN_DOUBT.has(answer.error)) {
+            // It stays noted: the server may still do it, even after a later request.
+            save({ ...now, asking: [...asking, own], codeMayBeOld: true });
+          } else if (now !== undefined) {
+            save({ ...now, asking, codeMayBeOld: !isSure || before.codeMayBeOld });
           }
           return answer;
         }
@@ -353,6 +407,34 @@ export function createMembershipStore({
         }
         return isSaved ? { code } : { error: 'not_saved', code };
       }),
+    settleDoubt() {
+      let isStopped = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      function plan(ms: number, againMs: number) {
+        timer = setTimeout(() => void check(againMs), ms);
+      }
+      async function check(againMs: number) {
+        const asked = membership;
+        if (!asked?.codeMayBeOld || asked.code === answeredCode) {
+          return;
+        }
+        const running = asked.asking.filter(isRunning);
+        if (running.length > 0) {
+          plan(Math.max(...running.map(({ at }) => at)) + ASKING_LIMIT_MS - Date.now(), againMs);
+          return;
+        }
+        // Nobody uses the ticket. If it is refused, the next connection says what is wrong.
+        const answer = await getTicket(asked, SYNC_LIMIT_MS).catch(() => undefined);
+        if (!isStopped && (answer === undefined || !('error' in answer))) {
+          plan(againMs, 2 * againMs); // Then it does nothing if this settled it.
+        }
+      }
+      plan(0, CHECK_AGAIN_MS);
+      return () => {
+        isStopped = true;
+        clearTimeout(timer);
+      };
+    },
     disconnect: () =>
       alone(async () => {
         refresh();
