@@ -1,12 +1,11 @@
-import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { type HostInstance, ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 import { useChefUsage } from '@/hooks/use-chef-usage';
 import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { StorageCard } from '@/components/storage-card';
-import { SYNC_SECTION } from '@/components/notice-bar';
+import { useSyncSection } from '@/components/notice-bar';
 import { SyncCard } from '@/components/sync/sync-card';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
@@ -102,29 +101,16 @@ function ChefUsage() {
   );
 }
 
-/** Goes to the sync card when a notice asked for it, once. */
-function useSyncCardPlace() {
-  const { section } = useLocalSearchParams<{ section?: string }>();
-  const router = useRouter();
-  const scroll = useRef<ScrollViewInstance>(null);
-  const heading = useRef<HostInstance>(null);
-  /** Undefined until the card is drawn. */
-  const [top, setTop] = useState<number>();
-  useFocusEffect(
-    useCallback(() => {
-      if (section === SYNC_SECTION && top !== undefined) {
-        scroll.current?.scrollTo({ y: top, animated: false });
-        focusOn(heading.current);
-        router.setParams({ section: undefined });
-      }
-    }, [section, top, router]),
-  );
-  return { scroll, heading, setTop };
-}
-
 export default function SettingsScreen() {
   const strings = es.settings;
-  const { scroll, heading, setTop } = useSyncCardPlace();
+  const scroll = useRef<ScrollViewInstance>(null);
+  const syncHeading = useRef<HostInstance>(null);
+  /** Undefined until the sync card is drawn. */
+  const [syncTop, setSyncTop] = useState<number>();
+  useSyncSection(syncTop !== undefined, () => {
+    scroll.current?.scrollTo({ y: syncTop, animated: false });
+    focusOn(syncHeading.current);
+  });
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       {/* Scrolls, so the last card stays reachable with large text or a short screen. */}
@@ -150,8 +136,8 @@ export default function SettingsScreen() {
           {/* After the choices, so it explains an option the user has just seen. */}
           <Text className="text-muted-foreground">{strings.appearanceHint}</Text>
         </VStack>
-        <View onLayout={({ nativeEvent }) => setTop(nativeEvent.layout.y)}>
-          <SyncCard heading={heading} />
+        <View onLayout={({ nativeEvent }) => setSyncTop(nativeEvent.layout.y)}>
+          <SyncCard heading={syncHeading} />
         </View>
         <StorageCard />
       </ScrollView>

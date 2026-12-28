@@ -42,7 +42,7 @@ export function storageNotice(facts: StorageFacts): StorageNotice | undefined {
 }
 
 type NoticeFacts = Readonly<{
-  storage: StorageNotice | undefined;
+  storage?: StorageNotice;
   /** Sync needs the person, who hasn't been told where they are now. */
   hasSyncProblem: boolean;
   hasLostRecipes: boolean;
