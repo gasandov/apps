@@ -30,6 +30,14 @@ export function instantOf(now: number): string {
 }
 
 /**
+ * The first time of an instant, the same on every device. For what was written at
+ * a known moment, such as a recipe of a backup.
+ */
+export function timeOf(ms: number): string {
+  return encodeTime(Math.floor(ms), 0);
+}
+
+/**
  * The next possible time after this one, or `now` if that is later. Without `now`
  * it doesn't come from a clock, so a wrong one can't matter.
  */

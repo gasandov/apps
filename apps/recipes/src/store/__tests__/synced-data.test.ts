@@ -25,7 +25,6 @@ import {
   type Device,
   expectEqualContent,
   expectNothingPrivate,
-  finishDeletions,
   newDevice,
   newServer,
   now,
@@ -34,29 +33,14 @@ import {
   resetClock,
   seenOn,
   setTime,
+  sync,
+  syncAll,
   WEEK,
 } from './sync-helpers';
 
 const [PASTA, RED_RICE, RICE_PUDDING] = SAMPLE_IDS;
 
 beforeEach(resetClock);
-
-/** What the sync client will do: copy, exchange with the server, copy back, with deletions finished. */
-function sync(server: Relay, ...devices: Device[]) {
-  for (const { store, relay } of devices) {
-    copyToRelay(store, relay);
-    relay.merge(server);
-    finishDeletions(relay);
-    relay.merge(server);
-    copyFromRelay(relay, store);
-    finishDeletions(store);
-  }
-}
-
-/** Syncs until every device has seen what the others did. */
-function syncAll(server: Relay, ...devices: Device[]) {
-  sync(server, ...devices, ...devices);
-}
 
 /** Two devices that already have the same recipe, and their server. */
 function twoDevices(input: Partial<RecipeInput> = {}) {
