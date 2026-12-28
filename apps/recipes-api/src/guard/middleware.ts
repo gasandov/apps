@@ -73,6 +73,26 @@ export async function consumeDaily(
   return parseConsumeReply(await res.json());
 }
 
+/** Why a request may not go on, or `allowed`. */
+export type CountAnswer = 'allowed' | 'counter_unavailable' | 'daily_limit';
+
+/**
+ * Goes through daily counters in order and stops at the first that says no. One with `peek` is only
+ * read: do it before counting on it, as a refused count writes a row too.
+ */
+export async function countAll(
+  counters: GuardBindings['DEVICE_COUNTER'],
+  feature: CountedFeature,
+  steps: readonly Readonly<{ name: string; limit: number; peek: boolean }>[],
+): Promise<CountAnswer> {
+  for (const { name, limit, peek } of steps) {
+    const reply = await consumeDaily(counters, name, feature, limit, { peek });
+    if (!reply) return 'counter_unavailable';
+    if (!reply.allowed || (peek && reply.remaining === 0)) return 'daily_limit';
+  }
+  return 'allowed';
+}
+
 /**
  * Guard for every AI route: valid device ID, passing Turnstile check, then the per-device daily limit.
  * Replies 400 (bad ID), 403 (bot check failed) or 429 (limit reached); the app shows the Spanish text.

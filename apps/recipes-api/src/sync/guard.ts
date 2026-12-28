@@ -1,6 +1,6 @@
 import { createMiddleware } from 'hono/factory';
 import { limitFromText } from '../guard/limits';
-import { checkCaller, consumeDaily, type GuardBindings } from '../guard/middleware';
+import { checkCaller, countAll, type GuardBindings } from '../guard/middleware';
 
 export type SyncAction = 'create' | 'join';
 
@@ -55,18 +55,13 @@ export function syncGuard(action: SyncAction, fetcher: typeof fetch = fetch) {
     const limits = dailyLimits(action, c.env);
     const feature = action === 'create' ? 'sync_create' : 'sync_join';
     const network = ipCounterName(caller.ip);
-    const steps = [
+    const answer = await countAll(c.env.DEVICE_COUNTER, feature, [
       { name: network, limit: limits.ip, peek: true },
       { name: caller.deviceId, limit: limits.device, peek: false },
       { name: network, limit: limits.ip, peek: false },
-    ];
-    for (const { name, limit, peek } of steps) {
-      const reply = await consumeDaily(c.env.DEVICE_COUNTER, name, feature, limit, { peek });
-      if (!reply) return c.json({ error: 'counter_unavailable' }, 503);
-      if (!reply.allowed || (peek && reply.remaining === 0)) {
-        return c.json({ error: 'daily_limit', remaining: 0 }, 429);
-      }
-    }
+    ]);
+    if (answer === 'counter_unavailable') return c.json({ error: answer }, 503);
+    if (answer === 'daily_limit') return c.json({ error: answer, remaining: 0 }, 429);
     // UUIDs ignore case; one form keeps a device from counting as two in a space.
     c.set('deviceId', caller.deviceId.toLowerCase());
     return next();
