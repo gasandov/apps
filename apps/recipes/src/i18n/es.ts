@@ -20,7 +20,7 @@ export const es = {
     save: 'Guardar una copia',
     restore: 'Restaurar una copia',
     unreadableStorage:
-      'Ahora no puedes guardar ni restaurar una copia, porque no pudimos leer tus datos guardados. Cierra la app y vuelve a abrirla.',
+      'Ahora no puedes guardar ni restaurar una copia, porque no pudimos leer tus datos guardados. Cierra la app y vuelve a abrirla. Lo que hayas agregado desde que la abriste se perderá.',
     /** Under `unreadableStorage`. Never suggest clearing the app's data: it may still be read. */
     restoreElsewhere: 'Si ya tienes una copia, puedes restaurarla en otro dispositivo o navegador.',
     refusedStorage:
@@ -34,10 +34,12 @@ export const es = {
     percent: (percent: number) => `${percent} %`,
     making: 'Haciendo la copia…',
     made: {
-      title: 'Tu copia está lista',
+      /** Once it was shared or downloaded. Nobody tells whether it was saved. */
+      title: 'Revisa que tu copia se guardó',
       /** Until it has been shared or downloaded. */
       notSavedTitle: 'Falta guardar tu copia',
-      onlyPhotosHere: 'Solo incluye las fotos que están en este dispositivo.',
+      /** Many recipes never had a photo, so it only says what happens if there is one elsewhere. */
+      photosElsewhere: 'Si alguna foto está solo en otro dispositivo, no va en esta copia.',
       otherDevices:
         'Solo incluye las fotos que están en este dispositivo. Para guardar las de tus otros dispositivos, haz una copia en cada uno.',
       linkedPhotos: (count: number) =>
@@ -56,7 +58,7 @@ export const es = {
         notYet: 'Falta descargarla.',
         pending: 'Descargando…',
         shared: (fileName: string) =>
-          `Revisa que «${fileName}» esté en tus descargas. Pásalo a otro lugar seguro, como la nube o tu correo.`,
+          `Busca «${fileName}» en tus descargas y pásalo a otro lugar seguro, como la nube o tu correo.`,
         failed: 'No pudimos descargarla. Inténtalo de nuevo.',
         action: 'Descargar',
         again: 'Descargar otra vez',
@@ -66,7 +68,7 @@ export const es = {
           'Falta guardarla: elige un lugar fuera de este dispositivo, como la nube o tu correo.',
         pending: 'Abriendo…',
         shared: (fileName: string) =>
-          `Revisa que «${fileName}» haya llegado al lugar que elegiste. Si cancelaste, guárdala otra vez.`,
+          `Busca «${fileName}» en el lugar que elegiste. Si cancelaste, guárdala otra vez.`,
         failed: 'No pudimos abrir las opciones para guardarla. Inténtalo de nuevo.',
         action: 'Guardar o enviar',
         again: 'Guardar otra vez',

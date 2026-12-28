@@ -61,12 +61,12 @@ export function contentsText({
  * have no photo here, and nothing tells which of them have one there.
  */
 export function photoLines(
-  { written: { photos }, linkedPhotos }: Extract<BackupState, { step: 'made' }>,
+  { linkedPhotos, lacksPhotos }: Extract<BackupState, { step: 'made' }>,
   hasOtherDevices: boolean,
 ): string[] {
   const { made } = es.backup;
   return [
-    ...(hasOtherDevices ? [made.otherDevices] : photos === 0 ? [made.onlyPhotosHere] : []),
+    ...(hasOtherDevices ? [made.otherDevices] : lacksPhotos ? [made.photosElsewhere] : []),
     ...(linkedPhotos > 0 ? [made.linkedPhotos(linkedPhotos)] : []),
   ];
 }

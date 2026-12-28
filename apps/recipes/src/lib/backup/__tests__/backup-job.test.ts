@@ -249,7 +249,12 @@ describe('a backup that was not saved yet', () => {
       fileName: 'recetas-2026-12-27-0905.zip',
       written: { photos: 1 },
       linkedPhotos: 1,
+      lacksPhotos: false,
     });
+    job.close();
+    addRecipe(device.store, pastaInput(), deps);
+    await job.make(device.store);
+    expect(inStep(job, 'made')).toMatchObject({ written: { photos: 1 }, lacksPhotos: true });
   });
 });
 

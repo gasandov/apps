@@ -205,9 +205,10 @@ it('makes a copy and says what it has, without saying that it is saved', async (
   mockPhone.device = await deviceWith('Mole');
   await draw();
   await press(strings.save);
-  expect(mockScreen.title).toBe(strings.made.title);
+  // Nobody can tell whether it was saved.
+  expect(mockScreen.title).toBe('Revisa que tu copia se guardó');
   expect(texts()).toContain('Tiene 1 receta y 1 foto.');
-  expect(texts()).toContain('Revisa que «recetas-');
+  expect(texts()).toContain('Busca «recetas-');
   expect(mockScreen.spoken).toContain('Tiene 1 receta y 1 foto.');
   mockPhone.share.mockRejectedValueOnce(new Error('Blocked'));
   await press(strings.made.browser.again);
@@ -305,6 +306,7 @@ it('only saves a copy if the browser keeps nothing, and neither if saved data ca
   await draw();
   expect(mockScreen.buttons.size).toBe(0);
   expect(mockScreen.texts).toEqual([strings.unreadableStorage, strings.restoreElsewhere]);
+  expect(texts()).toContain('Lo que hayas agregado desde que la abriste se perderá.');
 });
 
 const pressX = async () => {

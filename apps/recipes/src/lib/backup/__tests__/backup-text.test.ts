@@ -29,6 +29,7 @@ const MADE = {
   wasShared: true,
   asksToClose: false,
   linkedPhotos: 0,
+  lacksPhotos: false,
 } as const;
 const photo = (name: string) => ({ kind: 'photo', name }) as const;
 
@@ -61,12 +62,11 @@ it('does not count as saved a recipe that can not be restored', () => {
 });
 
 it('says which photos are not in a copy', () => {
-  const { onlyPhotosHere, otherDevices } = es.backup.made;
-  const withPhotos = { ...MADE, written: { ...MADE.written, photos: 2 } };
-  expect(photoLines(MADE, false)).toEqual([onlyPhotosHere]);
-  expect(photoLines(withPhotos, false)).toEqual([]);
-  expect(photoLines(withPhotos, true)).toEqual([otherDevices]);
-  expect(photoLines({ ...withPhotos, linkedPhotos: 1 }, false)).toEqual([
+  const { photosElsewhere, otherDevices } = es.backup.made;
+  expect(photoLines(MADE, false)).toEqual([]);
+  expect(photoLines({ ...MADE, lacksPhotos: true }, false)).toEqual([photosElsewhere]);
+  expect(photoLines({ ...MADE, lacksPhotos: true }, true)).toEqual([otherDevices]);
+  expect(photoLines({ ...MADE, linkedPhotos: 1 }, false)).toEqual([
     'Además, 1 foto es un enlace a un sitio web: no está en el archivo y depende de ese sitio.',
   ]);
 });

@@ -44,6 +44,8 @@ export type BackupState =
       asksToClose: boolean;
       /** Photos that are only a link to a website, so the file doesn't have them. */
       linkedPhotos: number;
+      /** Some recipe has no photo here. It may have one on the device that it came from. */
+      lacksPhotos: boolean;
     }>
   | Readonly<{ step: 'notMade'; problem: 'notLoaded' | 'failed' }>
   /** `isOpening`: the picker is open, or the phone is bringing the file. Never set on web. */
@@ -268,6 +270,9 @@ export function createBackupJob({
             wasShared: false,
             asksToClose: false,
             linkedPhotos: data.recipes.filter(({ photoUrl }) => photoUrl !== undefined).length,
+            lacksPhotos: data.recipes.some(
+              ({ photo, photoUrl }) => photo === undefined && photoUrl === undefined,
+            ),
           };
         } catch (error) {
           quietly(target.cancel);
