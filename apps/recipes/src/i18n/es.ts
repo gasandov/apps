@@ -608,7 +608,7 @@ export const es = {
         'Se juntarán las recetas, los menús y la lista del súper de este dispositivo con los de tus otros dispositivos. Después, lo que cambies o elimines en uno cambiará en todos.',
       // «Es posible»: a sample recipe deleted here comes back instead (decision 0024).
       deletedBefore:
-        'Si antes eliminaste aquí recetas de esos dispositivos, es posible que también se eliminen en ellos.',
+        'Si una receta estaba también en esos dispositivos y la eliminaste en ellos, se eliminará aquí. Si la eliminaste aquí, es posible que se elimine en ellos. Las que creaste aquí y no has sincronizado se conservarán.',
       onlyYours:
         'Usa solo un código tuyo o de alguien de confianza: quien lo tenga podrá ver y cambiar tus recetas.',
       /** When a link filled in the code: someone else may have sent it. */
@@ -630,11 +630,33 @@ export const es = {
         'Las recetas de este dispositivo no se borrarán, pero dejarán de sincronizarse. También olvidará el código.',
       saveCode:
         'Si es tu único dispositivo conectado, guarda antes el código: sin él no podrás recuperar tus recetas de la nube.',
+      codeInDoubt:
+        'Tal vez tu código ya no funciona. Si no tienes otro dispositivo conectado, no podrás recuperar tus recetas de la nube. Antes genera un código nuevo y guárdalo.',
       revoked:
-        'Las recetas de este dispositivo no se borrarán. Para volver a conectarlo necesitas el código actual, que puedes ver en un dispositivo conectado.',
+        'Las recetas de este dispositivo no se borrarán. Para volver a conectarlo necesitas el código actual, que puedes ver en un dispositivo conectado. Si ya no tienes ninguno, podrás crear otro código con las recetas de este dispositivo.',
       unreadable:
         'Borraremos solo los datos de sincronización que no pudimos leer, no las recetas. Si este dispositivo estaba conectado, necesitarás el código para volver a conectarlo.',
       confirm: 'Desconectar',
+    },
+    replaceCode: 'Generar código nuevo',
+    replaceDialog: {
+      title: '¿Generar un código nuevo?',
+      others:
+        'Tus otros dispositivos se desconectarán. Conservarán sus recetas, pero tendrás que unirlos otra vez con el código nuevo.',
+      oldCode:
+        'El código anterior y su QR dejarán de funcionar. Este dispositivo seguirá conectado.',
+      confirm: 'Generar código',
+      pending: 'Generando…',
+      doneTitle: 'Este es tu código nuevo',
+      howToUse:
+        'En cada uno de tus otros dispositivos, abre Ajustes, toca «Desconectar para volver a unirlo» y después «Tengo un código».',
+      notSaved:
+        'Este dispositivo no pudo guardar el código nuevo. Cópialo ahora, porque no podremos mostrarlo otra vez. El anterior ya no funciona.',
+      /** After an error, when the server surely did nothing. */
+      unchanged: 'Tu código no cambió.',
+      /** After an error, or if another tab asked too. */
+      inDoubt:
+        'Tal vez tu código ya cambió, así que no uses el anterior. Genera otro para tener uno que funcione.',
     },
     unreadable: {
       title: 'No pudimos leer los datos de sincronización',
@@ -645,13 +667,16 @@ export const es = {
     },
     /** For a link opened on a device that is in a space already. */
     linkNotUsed: {
+      mayBeOld:
+        'Este dispositivo ya está conectado, y el código de ese enlace tal vez ya no funciona.',
       sameCode: 'Este dispositivo ya está conectado con el código de ese enlace.',
       otherCode:
         'Este dispositivo ya está conectado, así que no usamos el código del enlace. Si quieres usarlo, primero desconecta este dispositivo y luego abre otra vez el enlace.',
     },
     showCode: 'Mostrar código',
     hideCode: 'Ocultar código',
-    codeMayBeOld: 'No mostramos el código porque tal vez ya cambió.',
+    codeMayBeOld:
+      'Tal vez tu código ya no funciona, así que no lo mostramos. Genera uno nuevo y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
     disconnect: 'Desconectar este dispositivo',
     leaveToJoin: 'Desconectar para volver a unirlo',
     retry: 'Reintentar',
@@ -780,6 +805,10 @@ export const es = {
         phone: 'Cierra la app y vuelve a abrirla para sincronizar.',
       },
       invalid: 'Hubo un problema. Tus recetas no se borraron.',
+      codeInDoubt: {
+        title: 'Tal vez tu código ya no funciona',
+        message: 'Genera uno nuevo en Ajustes y guárdalo para no perder tus recetas de la nube.',
+      },
       open: 'Ver en Ajustes',
     },
     errors: {
