@@ -116,6 +116,7 @@ function startNumbers({ cards, paints, longTasks, reads, writes, json, resources
   const after = longTasks.filter(([start, duration]) => start + duration > listShown);
   return {
     'scripts downloaded': Math.max(...scripts.map(({ responseEnd }) => responseEnd)),
+    'first paint': paints['first-paint'] ?? 0,
     'first contentful paint': paints['first-contentful-paint'] ?? 0,
     'IndexedDB: asked': read[1],
     'IndexedDB: answered': read[2],
