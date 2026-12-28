@@ -53,7 +53,8 @@ function isOptionalMinutes(value: number | null | undefined): boolean {
   return value === undefined || value === null || (Number.isFinite(value) && value >= 0);
 }
 
-function validate(input: RecipeInput): void {
+/** Throws if the app could not have saved this recipe. */
+export function validateRecipe(input: RecipeInput): void {
   if (input.title.trim() === '') {
     throw new Error('Recipe title must not be empty');
   }
@@ -157,7 +158,7 @@ function deleteChildren(store: AppStore, recipeId: string) {
 
 /** Adds a recipe with its ingredients and steps. Returns the new recipe id. */
 export function addRecipe(store: AppStore, input: RecipeInput, deps: Deps = defaultDeps) {
-  validate(input);
+  validateRecipe(input);
   const id = deps.newId();
   const now = deps.now();
   store.transaction(() => {
@@ -249,9 +250,13 @@ export function updateRecipe(
   if (!store.hasRow('recipes', id)) {
     return false;
   }
-  validate(input);
+  validateRecipe(input);
+  // Always later than the version it replaces, also after a wrong clock was corrected:
+  // restoring a backup compares these dates to find the most recent edit.
+  const lastUpdate = store.getCell('recipes', id, 'updatedAt') ?? 0;
+  const updatedAt = Math.max(deps.now(), lastUpdate + 1);
   store.transaction(() => {
-    store.setPartialRow('recipes', id, { ...recipeCells(input), updatedAt: deps.now() });
+    store.setPartialRow('recipes', id, { ...recipeCells(input), updatedAt });
     writeChildren(store, id, input, deps);
   });
   return true;
