@@ -1,10 +1,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashSecret, newToken } from '../sync/secrets';
 import { createTestServer } from '../sync/test-server';
-import { createGrant, GRANT_MS, spendGrant } from './grants';
+import { createGrant, GRANT_MS } from './grants';
 import { STATE_MS } from './sign-in';
 import { goTo } from './test-browser';
-import { CLIENT, codeFrom, GOOGLE_TOKENS, OTHER_CALL, PERSON, type FakeCode } from './test-google';
+import {
+  CLIENT,
+  codeFrom,
+  GOOGLE_TOKENS,
+  OTHER_CALL,
+  PERSON,
+  spendGrant,
+  type FakeCode,
+} from './test-google';
 
 /** Signing in with a fake Google, with the real routes, library and database in Cloudflare's runtime. */
 
@@ -314,7 +322,7 @@ describe('a link', () => {
   it('keeps an account in one space, a space with one account, and goes with the space', async () => {
     const db = await database();
     const add = (query: string) => db.prepare(query).run();
-    await add("INSERT INTO sync_spaces VALUES ('a', 1), ('b', 1)");
+    await add("INSERT INTO sync_spaces (id, created_at) VALUES ('a', 1), ('b', 1)");
     await add("INSERT INTO google_links VALUES ('one', 'a', 1)");
     await expect(add("INSERT INTO google_links VALUES ('one', 'b', 1)")).rejects.toThrow('UNIQUE');
     await expect(add("INSERT INTO google_links VALUES ('two', 'a', 1)")).rejects.toThrow('UNIQUE');
