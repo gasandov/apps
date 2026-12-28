@@ -77,7 +77,10 @@ function useLasting(problem?: SyncProblem): SyncProblem | undefined {
       return undefined;
     }
     const timer = setTimeout(() => setLasting(problem), delayOf(problem));
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      setLasting(undefined); // The same object may come back later, and has to last again.
+    };
   }, [problem]);
   return lasting === problem ? problem : undefined;
 }

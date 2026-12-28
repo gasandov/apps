@@ -292,7 +292,9 @@ describe('a problem that needs the person', () => {
     expect(problem()).toBeUndefined();
     await setCode(false);
     await setCode(true);
-    await wait(6_000);
+    await wait(4_000);
+    expect(problem()).toBeUndefined(); // It has to last again.
+    await wait(2_000);
     expect(problem()).toBe('codeInDoubt');
     await become({ status: 'stopped', reason: 'revoked' });
     await wait(6_000);
