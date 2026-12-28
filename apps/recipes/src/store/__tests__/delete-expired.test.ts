@@ -30,7 +30,7 @@ async function setUp() {
   };
   let clock: ClockReading | undefined;
   const look = (day: number, options: Partial<Parameters<typeof deleteExpired>[0]> = {}) => {
-    clock = { now: start + day * DAY, isServer: true };
+    clock = { now: start + day * DAY, space: 'one' };
     return deleteExpired({ store, storage, memory, readClock: () => clock, ...options });
   };
   return { ...device, id, kept, texts, look, stopClock: () => (clock = undefined) };
@@ -70,6 +70,18 @@ it('does not delete what another tab had recovered, or while nothing can be save
   };
   expect(await look(31, { storage: { ...storage, save } })).toEqual([]);
   await deleteForGood(store, storage, [id]);
+  expect(store.hasRow('recipes', id)).toBe(true);
+});
+
+it('says only which ones it deleted, not one that a merge brought back meanwhile', async () => {
+  const { store, storage, look, id } = await setUp();
+  await look(0);
+  const merge: typeof storage.merge = async (action) => {
+    const merged = await storage.merge(action);
+    addRecipe(store, pastaInput(), { ...deps, newId: () => id });
+    return merged;
+  };
+  expect(await look(31, { storage: { ...storage, merge } })).toEqual([]);
   expect(store.hasRow('recipes', id)).toBe(true);
 });
 

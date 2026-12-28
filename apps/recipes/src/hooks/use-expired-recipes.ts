@@ -6,73 +6,57 @@ import { deleteExpired, LOOK_EVERY_MS } from '@/store/delete-expired';
 import type { ClockReading } from '@/store/deletion-clock';
 import { useDeletedRecipes } from '@/store/hooks';
 import { useAppStore, useDeviceStorage } from '@/store/store-provider';
-import { useSync } from '@/sync/sync-provider';
-import type { AppSyncState } from '@/sync/sync-switch';
+import { useUpToDate } from '@/sync/sync-provider';
 
 import { forgetRecipeChat } from './use-recipe-chat';
 import { useMembership } from './use-membership';
-
-/** Whether an exchange has just ended with nothing left to do, so what others did is all here. */
-const isUpToDate = (state: AppSyncState) =>
-  state.status === 'synced' &&
-  !state.isWorking &&
-  !state.hasProblem &&
-  state.recipesLeft === 0 &&
-  state.heldUntil === undefined;
 
 /**
  * Deletes for good the recently deleted recipes whose 30 days are over. Use it once, in the
  * layout.
  *
- * In a space it only looks just after an exchange, by the server's clock: at any other
- * moment, someone may have recovered a recipe and this device not know yet.
+ * In a space it only looks when the server has just said that this device has everything, once
+ * for each connection, and by the server's clock: at any other moment, someone may have
+ * recovered a recipe and this device not know yet.
  */
 export function useExpiredRecipes(): void {
   const store = useAppStore();
   const storage = useDeviceStorage();
   const membership = useMembership();
-  const { state } = useSync();
   const marks = JSON.stringify(useDeletedRecipes().map(({ id, deletedAt }) => [id, deletedAt]));
   const isAlone = membership.status === 'none';
-  const isSynced = membership.status === 'member' && isUpToDate(state);
 
-  function readClock(): ClockReading | undefined {
-    if (isAlone) {
-      return { now: Date.now(), isServer: false };
-    }
-    const now = membership.status === 'member' ? membership.access.serverNow?.() : undefined;
-    return now === undefined ? undefined : { now, isServer: true };
+  function look(readClock: () => ClockReading | undefined) {
+    void deleteExpired({ store, storage, memory: deviceStorage, readClock }).then((ids) =>
+      ids.forEach(forgetRecipeChat),
+    );
   }
 
-  const look = useEffectEvent((signal: AbortSignal) => {
-    void deleteExpired({
-      store,
-      storage,
-      memory: deviceStorage,
-      readClock: () => (signal.aborted ? undefined : readClock()),
-    }).then((ids) => ids.forEach(forgetRecipeChat));
+  useUpToDate((isStillUpToDate) => {
+    if (membership.status === 'member') {
+      const { id: space, access } = membership;
+      look(() => {
+        const now = isStillUpToDate() ? access.serverNow?.() : undefined;
+        return now === undefined ? undefined : { now, space };
+      });
+    }
   });
 
-  useEffect(() => {
-    if (!isSynced) {
-      return undefined;
-    }
-    const over = new AbortController();
-    look(over.signal);
-    return () => over.abort();
-  }, [isSynced]);
-
+  const lookAlone = useEffectEvent((signal: AbortSignal) =>
+    look(() => (signal.aborted ? undefined : { now: Date.now() })),
+  );
   useEffect(() => {
     if (!isAlone) {
       return undefined;
     }
     const over = new AbortController();
-    look(over.signal);
-    const timer = setInterval(() => look(over.signal), LOOK_EVERY_MS);
+    const lookNow = () => lookAlone(over.signal);
+    lookNow();
+    const timer = setInterval(lookNow, LOOK_EVERY_MS);
     // Timers stop while the app is in the background.
     const subscription = AppState.addEventListener('change', (appState) => {
       if (appState === 'active') {
-        look(over.signal);
+        lookNow();
       }
     });
     return () => {

@@ -4,14 +4,14 @@ import { AppState } from 'react-native';
 import type { MembershipState } from '@/lib/sync/membership';
 import { createFirstSyncMark, createSyncAccess } from '@/lib/sync/sync-access';
 import { deleteExpired } from '@/store/delete-expired';
-import type { AppSyncState } from '@/sync/sync-switch';
 import { renderHook } from '@/test-utils/render-hook';
 
 import { useExpiredRecipes } from '../use-expired-recipes';
 
-const mockNow: { membership: MembershipState; state: AppSyncState; deleted: object[] } = {
+type OnUpToDate = (isStillUpToDate: () => boolean) => void;
+const mockNow: { membership: MembershipState; tellUpToDate: OnUpToDate; deleted: object[] } = {
   membership: { status: 'none' },
-  state: { status: 'off' },
+  tellUpToDate: () => undefined,
   deleted: [],
 };
 jest.mock('@/store/delete-expired', () => ({
@@ -26,17 +26,12 @@ jest.mock('@/store/store-provider', () => ({
 jest.mock('@/store/hooks', () => ({ useDeletedRecipes: () => mockNow.deleted }));
 jest.mock('../use-membership', () => ({ useMembership: () => mockNow.membership }));
 jest.mock('../use-recipe-chat', () => ({ forgetRecipeChat: jest.fn() }));
-jest.mock('@/sync/sync-provider', () => ({ useSync: () => ({ state: mockNow.state }) }));
+jest.mock('@/sync/sync-provider', () => ({
+  useUpToDate: (onUpToDate: OnUpToDate) => (mockNow.tellUpToDate = onUpToDate),
+}));
 
 const look = jest.mocked(deleteExpired);
 const readClock = () => look.mock.lastCall?.[0].readClock();
-const SYNCED = {
-  status: 'synced',
-  isWorking: false,
-  recipesLeft: 0,
-  hasProblem: false,
-} as const;
-
 let monotonic = 0;
 const membership = {
   status: 'member',
@@ -56,7 +51,8 @@ let tellActive: (state: 'active') => void;
 beforeEach(() => {
   jest.useFakeTimers({ now: 1_000 });
   look.mockClear();
-  Object.assign(mockNow, { membership: { status: 'none' }, state: { status: 'off' }, deleted: [] });
+  tellActive = () => undefined;
+  Object.assign(mockNow, { membership: { status: 'none' }, deleted: [] });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
     tellActive = listener;
     return { remove: () => undefined };
@@ -70,7 +66,7 @@ afterEach(() => {
 it('looks at its own clock alone: on opening, each hour, on coming back and after a deletion', async () => {
   const hook = await renderHook(useExpiredRecipes);
   expect(look).toHaveBeenCalledTimes(1);
-  expect(readClock()).toEqual({ now: 1_000, isServer: false });
+  expect(readClock()).toEqual({ now: 1_000 });
   await act(async () => jest.advanceTimersByTime(3_600_000));
   expect(look).toHaveBeenCalledTimes(2);
   await act(async () => tellActive('active'));
@@ -82,37 +78,22 @@ it('looks at its own clock alone: on opening, each hour, on coming back and afte
   expect(readClock()).toBeUndefined();
 });
 
-it('in a space only looks when an exchange ends, by the clock of the server', async () => {
-  Object.assign(mockNow, { membership, state: { status: 'connecting' } });
+it('in a space only looks when told that all is here, by the clock of the server', async () => {
+  mockNow.membership = membership;
   const hook = await renderHook(useExpiredRecipes);
-  const become = (state: AppSyncState) => {
-    mockNow.state = state;
-    return hook.rerender(useExpiredRecipes);
-  };
-  for (const state of [
-    { ...SYNCED, isWorking: true },
-    { ...SYNCED, hasProblem: true },
-    { ...SYNCED, recipesLeft: 1 },
-    { ...SYNCED, heldUntil: 9_000 },
-    { status: 'firstSync', done: 0, total: 0, hasProblem: false },
-    { status: 'waiting', reason: 'noConnection' },
-    { status: 'stopped', reason: 'revoked' },
-  ] as const satisfies readonly AppSyncState[]) {
-    await become(state);
-  }
   await act(async () => jest.advanceTimersByTime(7_200_000));
+  await act(async () => tellActive('active'));
   expect(look).not.toHaveBeenCalled();
 
-  await become(SYNCED);
+  let isStillUpToDate = true;
+  mockNow.tellUpToDate(() => isStillUpToDate);
   expect(look).toHaveBeenCalledTimes(1);
   expect(readClock()).toBeUndefined(); // No ticket yet, so no time.
   await membership.access.getTicket(new AbortController().signal);
   monotonic += 70;
   jest.setSystemTime(Date.UTC(2090, 0)); // Its own clock doesn't count.
-  expect(readClock()).toEqual({ now: 5_070, isServer: true });
-  await become({ ...SYNCED, isWorking: true });
+  expect(readClock()).toEqual({ now: 5_070, space: 'one' });
+  isStillUpToDate = false;
   expect(readClock()).toBeUndefined();
-  await become(SYNCED);
-  expect(look).toHaveBeenCalledTimes(2);
   await hook.unmount();
 });

@@ -13,14 +13,11 @@ import { randomFrom } from './helpers';
 const DAY = 24 * 60 * 60_000;
 const START = Date.UTC(2026, 11, 1);
 
-type Look = Readonly<{ day: number; isServer?: boolean }>;
+type Look = Readonly<{ day: number; space?: string }>;
 type Mark = Readonly<{ id: string; deletedAt: number }>;
 
 const A: Mark = { id: 'a', deletedAt: START };
-const reading = ({ day, isServer = false }: Look): ClockReading => ({
-  now: START + day * DAY,
-  isServer,
-});
+const reading = ({ day, ...rest }: Look): ClockReading => ({ now: START + day * DAY, ...rest });
 /** Looks on each of these days, with the same recipes deleted. */
 function look(looks: readonly Look[], marks: readonly Mark[] = [A], clock = NEW_CLOCK) {
   return looks.reduce<DeletionClock>(
@@ -45,16 +42,18 @@ describe('a device that does not sync', () => {
     // The clock stays wrong: it still takes the 29 days that were left.
     expect(expiredRecipes(look(everyDay(jump + 2, jump + 29), [A], jumped))).toEqual([]);
     expect(expiredRecipes(look(everyDay(jump + 2, jump + 30), [A], jumped))).toEqual(['a']);
-    // Or it is put right.
-    expect(expiredRecipes(look(everyDay(1, 29), [A], jumped))).toEqual([]);
-    expect(expiredRecipes(look(everyDay(1, 30), [A], jumped))).toEqual(['a']);
+    // Or it is put right: nothing counts until it gets again to where it was, so it stays longer.
+    const right = look(everyDay(1, 5), [A], jumped);
+    expect(right.counted).toBe(DAY);
+    expect(expiredRecipes(right)).toEqual([]);
   });
 
   it('is not fooled by a clock that goes back and forth', () => {
     const days = Array.from({ length: 20 }, (_day, index) => ({ day: index % 2 === 0 ? 1 : 7 }));
     const clock = look(days);
-    expect(clock.counted).toBeGreaterThan(30 * DAY);
-    expect(expiredRecipes(clock)).toEqual([]);
+    expect(clock.counted).toBe(6 * DAY);
+    // With a date from long ago, only the count protects it.
+    expect(expiredRecipes(look(days, [{ id: 'a', deletedAt: 1 }]))).toEqual([]);
   });
 
   it('counts from when it saw it deleted, if the date is from a clock that was behind', () => {
@@ -78,7 +77,7 @@ describe('a device that does not sync', () => {
 });
 
 describe('a device in a space', () => {
-  const server = (...days: number[]) => days.map((day) => ({ day, isServer: true }));
+  const server = (...days: number[]) => days.map((day) => ({ day, space: 'one' }));
 
   it('trusts the clock of the server, however long it was closed', () => {
     expect(expiredRecipes(look(server(0, 29.9)))).toEqual([]);
@@ -97,10 +96,27 @@ describe('a device in a space', () => {
     expect(expiredRecipes(look([{ day: 0 }, ...server(31, 61)]))).toEqual(['a']);
   });
 
-  it('deletes nothing by its own clock after leaving, until it is in one again', () => {
-    const left = look([...server(0), ...everyDay(1, 90)]);
+  it('deletes nothing by its own clock after leaving, and starts from zero if it joins again', () => {
+    const left = look([...server(0, 20), ...everyDay(21, 90)]);
     expect(expiredRecipes(left)).toEqual([]);
-    expect(expiredRecipes(look(server(91), [A], left))).toEqual(['a']);
+    const again = (...days: number[]) => days.map((day) => ({ day, space: 'one again' }));
+    expect(expiredRecipes(look(again(91), [A], left))).toEqual([]);
+    expect(expiredRecipes(look(again(91, 120), [A], left))).toEqual([]);
+    expect(expiredRecipes(look(again(91, 121), [A], left))).toEqual(['a']);
+  });
+
+  it('does not count the days before it was in any, as with the recipes of a backup', () => {
+    const alone = look(everyDay(0, 29));
+    expect(expiredRecipes(look(server(31), [A], alone))).toEqual([]);
+    expect(expiredRecipes(look(server(31, 61), [A], alone))).toEqual(['a']);
+  });
+
+  it('starts from zero in another space, also with no look in between', () => {
+    const before = look(server(0, 29));
+    const other = (...days: number[]) => days.map((day) => ({ day, space: 'other' }));
+    expect(expiredRecipes(look(other(31), [A], before))).toEqual([]);
+    expect(expiredRecipes(look(other(31, 60), [A], before))).toEqual([]);
+    expect(expiredRecipes(look(other(31, 61), [A], before))).toEqual(['a']);
   });
 });
 
