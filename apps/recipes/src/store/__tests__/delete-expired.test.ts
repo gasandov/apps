@@ -36,12 +36,14 @@ async function setUp() {
   return { ...device, id, kept, texts, look, stopClock: () => (clock = undefined) };
 }
 
-it('keeps the photo for the 30 days, and then deletes it with the recipe, saved', async () => {
+it('keeps the photo for the 60 days, and then deletes it with the recipe, saved', async () => {
   const { store, look, id, kept, photos, disk } = await setUp();
   expect(await look(0)).toEqual([]);
-  expect(await look(29)).toEqual([]);
+  for (const day of [29, 31, 59]) {
+    expect(await look(day)).toEqual([]);
+  }
   expect([...photos.keys()]).toEqual(['photo:a', 'photo:b']);
-  expect(await look(30)).toEqual([id]);
+  expect(await look(60)).toEqual([id]);
   expect(store.getRowIds('recipes')).toEqual([kept]);
   expect([...photos.keys()]).toEqual(['photo:b']);
   expect((await openDevice(disk)).store.getRowIds('recipes')).toEqual([kept]);
@@ -63,12 +65,12 @@ it('keeps the photo until the deletion is saved', async () => {
 it('does not delete what another tab had recovered, or while nothing can be saved', async () => {
   const { store, storage, look, id } = await setUp();
   await look(0);
-  expect(await look(31, { storage: { ...storage, save: async () => false } })).toEqual([]);
+  expect(await look(61, { storage: { ...storage, save: async () => false } })).toEqual([]);
   const save = async () => {
     recoverRecipe(store, id); // Saving reads what the other tabs saved.
     return storage.save();
   };
-  expect(await look(31, { storage: { ...storage, save } })).toEqual([]);
+  expect(await look(61, { storage: { ...storage, save } })).toEqual([]);
   await deleteForGood(store, storage, [id]);
   expect(store.hasRow('recipes', id)).toBe(true);
 });
@@ -81,7 +83,7 @@ it('says only which ones it deleted, not one that a merge brought back meanwhile
     addRecipe(store, pastaInput(), { ...deps, newId: () => id });
     return merged;
   };
-  expect(await look(31, { storage: { ...storage, merge } })).toEqual([]);
+  expect(await look(61, { storage: { ...storage, merge } })).toEqual([]);
   expect(store.hasRow('recipes', id)).toBe(true);
 });
 
@@ -92,7 +94,7 @@ it('does nothing if the moment passed while it saved, or if it can not remember'
     stopClock();
     return storage.save();
   };
-  expect(await look(31, { storage: { ...storage, save } })).toEqual([]);
+  expect(await look(61, { storage: { ...storage, save } })).toEqual([]);
   const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   const memory = {
     getItem: () => null,
@@ -100,7 +102,7 @@ it('does nothing if the moment passed while it saved, or if it can not remember'
       throw new Error('Full');
     },
   };
-  expect(await look(31, { memory })).toEqual([]);
+  expect(await look(61, { memory })).toEqual([]);
   expect(error).toHaveBeenCalledTimes(1);
   error.mockRestore();
 });

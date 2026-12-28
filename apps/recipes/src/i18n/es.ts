@@ -613,7 +613,7 @@ export const es = {
       'Al recuperar una receta vuelve todo lo suyo, también su lugar en tus menús. Las guardamos unos 30 días; después pueden eliminarse para siempre.',
     space: 'Mientras están aquí, siguen ocupando espacio.',
     empty: 'No hay recetas eliminadas.',
-    /** With 0 it may stay much longer, on a device that doesn't sync. */
+    /** With 0 it stays for 30 days more, or longer on a device that doesn't sync. */
     daysLeft: (days: number) =>
       days === 0
         ? 'Ya pasaron los 30 días, pero sigue aquí: puedes recuperarla o eliminarla para siempre.'
