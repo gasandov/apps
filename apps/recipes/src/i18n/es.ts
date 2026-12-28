@@ -13,6 +13,165 @@ export const es = {
   backup: {
     /** Name of the backup file. `date` is "2026-12-27". */
     fileName: (date: string) => `recetas-${date}.zip`,
+    /** In the storage card. */
+    intro:
+      'Guarda una copia en un archivo para recuperar tus recetas, fotos y menús si pierdes este dispositivo o cambias a otro.',
+    notIncluded: 'La copia no incluye las conversaciones con CHEF ni tus ajustes.',
+    save: 'Guardar una copia',
+    restore: 'Restaurar una copia',
+    unreadableStorage:
+      'Ahora no puedes guardar ni restaurar una copia, porque no pudimos leer tus datos guardados. Cierra la app y vuelve a abrirla.',
+    refusedStorage:
+      'Para restaurar una copia, este navegador debe permitir que la app guarde datos. Revisa si bloquea el almacenamiento o si estás en modo privado.',
+    /** Only what is in the app now, which will be lost on closing it. */
+    refusedSave:
+      'Aquí tus recetas se perderán al cerrar la app. Guarda una copia para conservarlas.',
+    close: 'Cerrar',
+    cancel: 'Cancelar',
+    done: 'Listo',
+    percent: (percent: number) => `${percent} %`,
+    making: 'Haciendo la copia…',
+    made: {
+      title: 'Tu copia está lista',
+      contents: (recipes: number, photos: number) =>
+        `Tiene ${recipes === 1 ? '1 receta' : `${recipes} recetas`} y ${photos === 0 ? 'ninguna foto' : photos === 1 ? '1 foto' : `${photos} fotos`}.`,
+      browser: {
+        notYet: 'Falta descargarla.',
+        pending: 'Descargando…',
+        shared: (fileName: string) =>
+          `Revisa que «${fileName}» esté en tus descargas. Pásalo a otro lugar seguro, como la nube o tu correo.`,
+        failed: 'No pudimos descargarla. Inténtalo de nuevo.',
+        action: 'Descargar',
+        again: 'Descargar otra vez',
+      },
+      phone: {
+        notYet:
+          'Falta guardarla: elige un lugar fuera de este dispositivo, como la nube o tu correo.',
+        pending: 'Abriendo…',
+        shared: (fileName: string) =>
+          `Revisa que «${fileName}» haya llegado al lugar que elegiste. Si cancelaste, guárdala otra vez.`,
+        failed: 'No pudimos abrir las opciones para guardarla. Inténtalo de nuevo.',
+        action: 'Guardar o enviar',
+        again: 'Guardar otra vez',
+      },
+    },
+    notMade: {
+      title: 'No pudimos hacer la copia',
+      failed: 'Quizá falta espacio. Libera un poco e inténtalo de nuevo. Tus recetas siguen aquí.',
+      retry: 'Reintentar',
+    },
+    /** Its code is a file of its own, which on web needs a connection. */
+    notLoaded:
+      'No pudimos cargar lo necesario. Revisa tu conexión e inténtalo de nuevo. Si sigue igual, recarga la app.',
+    choosing: {
+      title: 'Restaurar una copia',
+      message:
+        'Elige el archivo de tu copia. Su nombre empieza con «recetas». Antes de cambiar algo, verás un resumen.',
+      choose: 'Elegir archivo',
+      chooseAnother: 'Elegir otro archivo',
+      opening: 'Abriendo…',
+    },
+    /** Why a file can't be restored, and what to do. */
+    fileProblems: {
+      title: 'No pudimos usar ese archivo',
+      notBackup:
+        'No es una copia de Recetas. Busca uno que empiece con «recetas». Si otro programa lo cambió, usa el archivo original.',
+      damaged:
+        'El archivo está dañado o incompleto. Si otro programa lo cambió, usa el original. También puedes descargarlo otra vez de donde lo guardaste o elegir otra copia.',
+      newerVersion:
+        'Esta copia se hizo con una versión más nueva de la app. Actualiza la app e inténtalo de nuevo.',
+      tooBig: 'El archivo es demasiado grande para ser una copia de Recetas. Elige otro.',
+      notOpened:
+        'No pudimos abrirlo. Si está en la nube, descárgalo primero. Si falta espacio, libera un poco e inténtalo de nuevo.',
+    },
+    reading: 'Revisando la copia…',
+    summary: {
+      title: '¿Restaurar esta copia?',
+      madeOn: (day: string, year: number) => `Copia del ${day} de ${year}.`,
+      nothingDeleted: 'No se eliminará ninguna receta.',
+      synced: 'El cambio llegará a todos tus dispositivos sincronizados, pero sin las fotos.',
+      /** On a device that isn't connected: what it restores may be deleted when it joins. */
+      joinFirst: {
+        title: '¿Tienes recetas en otro dispositivo?',
+        message:
+          'Si sincronizas con un código, conecta primero este dispositivo y restaura la copia después. Al revés, podrían eliminarse recetas que recuperes ahora.',
+      },
+      isCut: 'El archivo está incompleto, así que pueden faltar fotos.',
+      confirm: 'Restaurar',
+      nothingTitle: 'No hay nada que restaurar',
+      nothing: 'Restaurar esta copia no cambiaría nada en este dispositivo.',
+      empty: 'Esta copia no tiene recetas que podamos leer. Prueba con otra.',
+      failedTitle: 'No se restauró la copia',
+      failed: 'No cambió ninguna receta. Quizá falta espacio: libera un poco e inténtalo de nuevo.',
+      retry: 'Reintentar',
+    },
+    restoring: 'Restaurando la copia…',
+    keepOpen: 'Mantén la app abierta hasta que termine.',
+    restored: {
+      title: 'Copia restaurada',
+      joinLater:
+        'Si después conectas este dispositivo con un código y te falta alguna receta, restaura la copia otra vez.',
+      notSavedTitle: 'Falta guardar los cambios',
+      notSaved:
+        'Ya puedes ver las recetas de la copia, pero no pudimos guardarlas y se perderán si cierras la app. Libera espacio, cierra esta ventana y toca «Reintentar» en el aviso de abajo.',
+    },
+    /** For the summary and for the result, in the order in which they are shown. */
+    counts: {
+      new: (count: number) => (count === 1 ? '1 receta nueva' : `${count} recetas nuevas`),
+      update: (count: number) =>
+        count === 1
+          ? '1 receta que en la copia es más reciente'
+          : `${count} recetas que en la copia son más recientes`,
+      comesBack: (count: number) =>
+        count === 1
+          ? '1 receta eliminada que se recupera'
+          : `${count} recetas eliminadas que se recuperan`,
+      photos: (count: number) => (count === 1 ? '1 foto nueva' : `${count} fotos nuevas`),
+      weeks: (count: number) =>
+        count === 1 ? 'Menú y lista de 1 semana' : `Menús y listas de ${count} semanas`,
+      favorites: (count: number) =>
+        count === 1 ? '1 receta marcada como favorita' : `${count} recetas marcadas como favoritas`,
+      newerHere: (count: number) =>
+        count === 1
+          ? '1 receta se queda como está: aquí es más reciente'
+          : `${count} recetas se quedan como están: aquí son más recientes`,
+      same: (count: number) =>
+        count === 1 ? '1 receta ya está igual aquí' : `${count} recetas ya están iguales aquí`,
+      deletedSample: (count: number) =>
+        count === 1
+          ? '1 receta de ejemplo que eliminaste no vuelve'
+          : `${count} recetas de ejemplo que eliminaste no vuelven`,
+    },
+    andMore: (names: string, count: number) => `${names} y ${count} más`,
+    /** Each one may go on with ": «Mole», «Pozole» y 3 más". */
+    problems: {
+      recipe: (count: number) =>
+        count === 1
+          ? 'No pudimos leer 1 receta de la copia'
+          : `No pudimos leer ${count} recetas de la copia`,
+      photo: (count: number) =>
+        count === 1 ? 'No pudimos recuperar 1 foto' : `No pudimos recuperar ${count} fotos`,
+      week: (count: number) =>
+        count === 1
+          ? 'No pudimos leer parte del menú de 1 semana'
+          : `No pudimos leer parte del menú de ${count} semanas`,
+      duplicate: (count: number) =>
+        count === 1
+          ? '1 receta está repetida en la copia, y usamos la más reciente'
+          : `${count} recetas están repetidas en la copia, y usamos las más recientes`,
+      recentlyDeleted: (count: number) =>
+        count === 1
+          ? '1 receta ya estaba eliminada al hacer la copia y no vuelve'
+          : `${count} recetas ya estaban eliminadas al hacer la copia y no vuelven`,
+    },
+    makingProblems: {
+      recipe: (count: number) =>
+        count === 1
+          ? '1 receta está dañada y no se podrá recuperar de la copia'
+          : `${count} recetas están dañadas y no se podrán recuperar de la copia`,
+      photo: (count: number) =>
+        count === 1 ? 'No pudimos incluir 1 foto' : `No pudimos incluir ${count} fotos`,
+    },
   },
   /** The notice under every screen when changes aren't being saved on the device. */
   storage: {
