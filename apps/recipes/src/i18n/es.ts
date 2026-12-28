@@ -1044,7 +1044,7 @@ export const es = {
         spaceFull: {
           title: 'Tu espacio en la nube está lleno',
           detail:
-            'Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Puedes eliminar las que no uses, después eliminarlas para siempre en «Eliminadas recientemente» y tocar «Reintentar», aunque eso libera poco espacio. También se eliminarán en tus otros dispositivos.',
+            'Las recetas de este dispositivo no se borraron, pero ya no se sincronizan. Para tener espacio otra vez, toca «Desconectar este dispositivo» y después «Crear un código». Luego desconecta cada uno de tus otros dispositivos y únelo con «Tengo un código» y el código nuevo. Sus recetas y fotos se conservan. Si ya creaste el código nuevo en otro dispositivo, úsalo aquí. Si el espacio nuevo también se llena, elimina para siempre las recetas que no uses y repite estos pasos.',
         },
         tooManyConnections: {
           title: 'Hay demasiadas conexiones abiertas',
@@ -1083,7 +1083,8 @@ export const es = {
       spaceDeleted:
         'Se eliminó la copia de la nube. Las recetas y fotos de este dispositivo siguen aquí.',
       revoked: 'Sus recetas no se borraron, pero ya no se sincronizan.',
-      spaceFull: 'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron.',
+      spaceFull:
+        'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron. En Ajustes te decimos qué hacer.',
       partTooLarge: 'Este dispositivo dejó de sincronizarse. Sus recetas no se borraron.',
       longText: 'Este dispositivo no se sincronizará hasta que lo acortes.',
       longTextDeleted:

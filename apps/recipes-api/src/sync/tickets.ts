@@ -14,6 +14,10 @@ export interface TicketOwner {
 /** Tickets a device may ask for each day (UTC). Each one costs up to three written rows. */
 export const DAILY_TICKETS = 200;
 
+/** One more row to read, by its key. */
+const CREATED_AT =
+  '(SELECT created_at FROM sync_spaces WHERE id = sync_devices.space_id) AS space_created_at';
+
 export type IssuedTicket =
   /** `serverTime` (ms) lets the app notice that its own clock is wrong before it syncs. */
   | {
@@ -21,6 +25,8 @@ export type IssuedTicket =
       readonly serverTime: number;
       /** Whether the code that the device keeps still leads to its space. Only if it sent one. */
       readonly codeIsCurrent?: boolean;
+      /** When the space was created (ms), so that the app leaves out what is older and not needed. */
+      readonly spaceCreatedAt?: number;
     }
   | { readonly error: 'invalid_token' | 'daily_limit' };
 
@@ -55,10 +61,12 @@ export async function issueTicket(
       )
       .bind(await hashSecret(ticket), now + TICKET_TTL_MS, day, tokenHash, DAILY_TICKETS),
     code === undefined
-      ? db.prepare('SELECT id FROM sync_devices WHERE token_hash = ?').bind(tokenHash)
+      ? db
+          .prepare(`SELECT id, ${CREATED_AT} FROM sync_devices WHERE token_hash = ?`)
+          .bind(tokenHash)
       : db
           .prepare(
-            `SELECT id, EXISTS (
+            `SELECT id, ${CREATED_AT}, EXISTS (
                SELECT 1 FROM sync_codes WHERE code_hash = ? AND space_id = sync_devices.space_id
              ) AS is_current
              FROM sync_devices WHERE token_hash = ?`,
@@ -67,9 +75,13 @@ export async function issueTicket(
   ]);
   if (issued?.results.length) {
     const [row] = device?.results ?? [];
-    return code !== undefined && isRecord(row)
-      ? { ticket, serverTime: now, codeIsCurrent: row.is_current === 1 }
-      : { ticket, serverTime: now };
+    const { is_current: isCurrent, space_created_at: spaceCreatedAt } = isRecord(row) ? row : {};
+    return {
+      ticket,
+      serverTime: now,
+      ...(isCurrent !== undefined && { codeIsCurrent: isCurrent === 1 }),
+      ...(typeof spaceCreatedAt === 'number' && { spaceCreatedAt }),
+    };
   }
   return { error: device?.results.length ? 'daily_limit' : 'invalid_token' };
 }

@@ -242,7 +242,12 @@ it('names the recipe with the text that is too long, and says what to do', () =>
   }
   const full = see({ status: 'stopped', reason: 'spaceFull' });
   expect(full.title).toBe('Tu espacio en la nube está lleno');
-  expect(full.detail).toContain('También se eliminarán en tus otros dispositivos.');
+  // The steps, in order, with the names that the buttons have.
+  const { disconnect, create, join } = es.sync;
+  const steps = [disconnect, create, join].map((name) => full.detail?.indexOf(`«${name}»`) ?? -1);
+  expect(steps).not.toContain(-1);
+  expect(steps).toEqual([...steps].sort((a, b) => a - b));
+  expect(full.detail).toContain('Sus recetas y fotos se conservan.');
 });
 
 describe('recipes with changes that were lost', () => {

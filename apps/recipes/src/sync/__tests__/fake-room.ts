@@ -201,11 +201,13 @@ type FakeAppOptions = Readonly<{
   joined?: boolean;
   isVisible?: boolean;
   kept?: Map<string, string>;
+  /** What the server says with each ticket. */
+  spaceCreatedAt?: number;
 }>;
 
 export function createFakeApp(
   room: FakeRoom,
-  { fill, joined = true, isVisible = true, kept = new Map() }: FakeAppOptions = {},
+  { fill, joined = true, isVisible = true, kept = new Map(), spaceCreatedAt }: FakeAppOptions = {},
 ): FakeApp {
   const store = createAppStore();
   fill?.(store);
@@ -223,7 +225,11 @@ export function createFakeApp(
     tickets: 0,
     async answer() {
       await pause(DELAY_MS);
-      return { ticket: `${SECRET}-${app.tickets}`, serverTime: serverStart + performance.now() };
+      return {
+        ticket: `${SECRET}-${app.tickets}`,
+        serverTime: serverStart + performance.now(),
+        ...(spaceCreatedAt !== undefined && { spaceCreatedAt }),
+      };
     },
     isOnline: true,
     canSave: true,

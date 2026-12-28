@@ -127,10 +127,10 @@ export function createSyncConnection({
     }
   }
 
-  function getRelay(serverNow: number): Relay {
+  function getRelay(serverNow: number, spaceCreatedAt?: number): Relay {
     if (relay === undefined) {
       isFirstSync = !access.firstSyncDone();
-      const created = isFirstSync ? createFirstRelay() : createRelay();
+      const created = isFirstSync ? createFirstRelay(spaceCreatedAt) : createRelay(spaceCreatedAt);
       if (!isFirstSync && !memory.startsEmpty) {
         copyToRelay(store, created, serverNow);
       }

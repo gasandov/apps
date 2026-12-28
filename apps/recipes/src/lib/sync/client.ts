@@ -1,6 +1,7 @@
 import { isRecord, parseSyncCode } from '@apps/shared';
 
 import type { TicketAnswer } from '@/sync/access';
+import { MAX_CLOCK_ERROR_MS } from '@/sync/server-clock';
 
 import { callApi, type GuestDeps, guestHeaders } from '../api-call';
 
@@ -173,13 +174,19 @@ export function createSyncClient({
         throw new Error(`No ticket: ${error}`);
       }
       const ticket = readText(reply.fields.ticket);
-      const { serverTime, codeIsCurrent } = reply.fields;
+      const { serverTime, codeIsCurrent, spaceCreatedAt } = reply.fields;
       if (ticket === undefined || typeof serverTime !== 'number') {
         throw new Error('No ticket: the answer has another shape');
       }
-      return typeof codeIsCurrent === 'boolean'
-        ? { ticket, serverTime, codeIsCurrent }
-        : { ticket, serverTime };
+      return {
+        ticket,
+        serverTime,
+        ...(typeof codeIsCurrent === 'boolean' && { codeIsCurrent }),
+        // With a date that can't be, everything is uploaded, as with an older server.
+        ...(typeof spaceCreatedAt === 'number' &&
+          spaceCreatedAt > 0 &&
+          spaceCreatedAt <= serverTime + MAX_CLOCK_ERROR_MS && { spaceCreatedAt }),
+      };
     },
   };
 }

@@ -175,6 +175,21 @@ describe('getTicket', () => {
     }
   });
 
+  it('says when the space was created, if that can be true', async () => {
+    const serverTime = 1_800_000_000_000;
+    const ask = async (spaceCreatedAt: unknown) => {
+      const { client } = setUp(reply(201, { ticket: TICKET, serverTime, spaceCreatedAt }));
+      return client.getTicket(TOKEN, signal);
+    };
+    // Two servers' clocks differ a little, and a new space asks for its first ticket at once.
+    for (const good of [serverTime - 1, serverTime + 1_000]) {
+      expect(await ask(good)).toEqual({ ticket: TICKET, serverTime, spaceCreatedAt: good });
+    }
+    for (const strange of [undefined, null, '5', 0, -1, serverTime + 3_600_000]) {
+      expect(await ask(strange)).toEqual({ ticket: TICKET, serverTime });
+    }
+  });
+
   it('says when the device was removed or has no more today', async () => {
     const removed = setUp(reply(401, { error: 'invalid_token' })).client;
     expect(await removed.getTicket(TOKEN, signal)).toEqual({ error: 'revoked' });

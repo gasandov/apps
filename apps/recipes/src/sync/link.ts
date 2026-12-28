@@ -39,8 +39,11 @@ type LinkOptions = Pick<
   Readonly<{
     access: SyncAccess;
     surroundings: Surroundings;
-    /** The relay to connect. `serverNow` is the server's clock (ms). */
-    getRelay: (serverNow: number) => Relay;
+    /**
+     * The relay to connect. `serverNow` is the server's clock (ms), and `spaceCreatedAt` when the
+     * space was created, if the server said it.
+     */
+    getRelay: (serverNow: number, spaceCreatedAt?: number) => Relay;
     partSize: number;
     onOpen: () => void;
     /** See `ConnectionOptions`. */
@@ -135,7 +138,7 @@ export function openLink({
       return;
     }
     const serverNow = createServerClock(answer.serverTime, monotonicNow);
-    await openWith(answer.ticket, getRelay(serverNow()), serverNow);
+    await openWith(answer.ticket, getRelay(serverNow(), answer.spaceCreatedAt), serverNow);
   }
 
   async function openWith(ticket: string, relay: Relay, serverNow: () => number) {
