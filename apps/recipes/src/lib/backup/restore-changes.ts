@@ -191,8 +191,9 @@ export function changesToRestore(
     const photoUri = photoUris.get(id);
     const photo = photoUri === undefined ? {} : { photoUri };
     if (action === 'new' || action === 'comesBack') {
-      const { createdAt: created, deletedAt } = recipe;
-      const cells = { ...editedCells(recipe), ...photo, ...(endsDeleted && { deletedAt }) };
+      const { createdAt: created } = recipe;
+      const deletedAt = endsDeleted ? recipe.deletedAt : null;
+      const cells = { ...editedCells(recipe), ...photo, deletedAt };
       writer.addRow('recipes', id, { createdAt: created }, cells, time);
     } else {
       const edited = action === 'update' ? editedCells(recipe) : {};

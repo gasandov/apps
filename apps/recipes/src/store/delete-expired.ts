@@ -11,7 +11,7 @@ import {
 import { deleteMarkedRecipes } from './deletion-rule';
 import type { DeviceStorage } from './device-storage';
 import { mergeChanges } from './mergeable-content';
-import { deletedRecipesFromTable, isRecentlyDeleted } from './recently-deleted';
+import { deletedRecipesFromTable } from './recently-deleted';
 
 export const DELETION_CLOCK_KEY = 'recipes.deletionClock';
 
@@ -31,10 +31,7 @@ export async function deleteForGood(
     mergeChanges(
       store,
       // Now, and not when it was asked: a merge may have recovered one meanwhile.
-      deleteMarkedRecipes(
-        store,
-        recipeIds.filter((id) => isRecentlyDeleted(store, id)),
-      ),
+      deleteMarkedRecipes(store, recipeIds),
     ),
   );
   // The merge saves by itself, but maybe before it knows which photos have to go.

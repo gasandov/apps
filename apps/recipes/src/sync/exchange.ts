@@ -71,7 +71,10 @@ export function createExchange(
     }
   }
 
-  /** Only those that are really deleted: the copy leaves out a deletion dated too far ahead. */
+  /**
+   * Only those that are really deleted. The copy leaves out a deletion dated too far ahead,
+   * and one that is older than a recovery made here.
+   */
   function reportLost(candidates: readonly LostRecipe[]) {
     const lost = candidates.filter(({ id }) => !hasRecipe(store, id));
     if (lost.length > 0) {
