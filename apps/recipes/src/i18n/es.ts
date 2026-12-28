@@ -10,6 +10,10 @@ export const es = {
     back: 'Regresar',
   },
   loading: 'Cargando…',
+  backup: {
+    /** Name of the backup file. `date` is "2026-12-27". */
+    fileName: (date: string) => `recetas-${date}.zip`,
+  },
   /** The notice under every screen when changes aren't being saved on the device. */
   storage: {
     saveFailed: {

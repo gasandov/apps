@@ -1,4 +1,4 @@
-import { deletePhoto, putPhoto } from './photo-db.web';
+import { deletePhoto, getPhoto, putPhoto } from './photo-db.web';
 import {
   fitWithin,
   KEPT_PHOTO_PREFIX,
@@ -53,7 +53,11 @@ export async function keepPhoto(uri: string): Promise<string> {
   }
   const image = await loadImage(uri);
   const photo = await shrink(image, PHOTO_MAX_SIDE);
-  const thumbnail = await shrink(image, THUMBNAIL_MAX_SIDE);
+  return putBoth(photo, await shrink(image, THUMBNAIL_MAX_SIDE));
+}
+
+/** Saves a photo and its thumbnail in the photo database. Returns the photo's URI. */
+async function putBoth(photo: Blob, thumbnail: Blob): Promise<string> {
   const key = newId();
   // The thumbnail goes first: a photo is only kept once both are in place.
   try {
@@ -64,6 +68,29 @@ export async function keepPhoto(uri: string): Promise<string> {
     throw error;
   }
   return `${KEPT_PHOTO_PREFIX}${key}`;
+}
+
+/** The bytes of a kept photo, to put it in a backup. Undefined if it isn't on this device. */
+export async function readPhoto(uri: string): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  const key = keptPhotoKey(uri);
+  const photo = key === undefined ? undefined : await getPhoto(key);
+  return photo && new Uint8Array(await photo.arrayBuffer());
+}
+
+/**
+ * Keeps a photo of a backup as it is, since it was already shrunk, and makes its
+ * thumbnail. Returns its new URI, or undefined if it can't be shown. Rejects if
+ * it can't be saved.
+ */
+export async function restorePhoto(bytes: Uint8Array<ArrayBuffer>): Promise<string | undefined> {
+  const photo = new Blob([bytes], { type: 'image/jpeg' });
+  const url = URL.createObjectURL(photo);
+  try {
+    const image = await loadImage(url).catch(() => undefined);
+    return image && (await putBoth(photo, await shrink(image, THUMBNAIL_MAX_SIDE)));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 /** Deletes a kept photo and its thumbnail, once no recipe uses them. A failure only leaves strays. */
