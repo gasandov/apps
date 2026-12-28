@@ -101,7 +101,7 @@ In a full space, deleting and small edits still work (large deletions in parts t
 
 **Wrong clocks:** `POST /sync/ticket` also replies `serverTime` (ms), so the app can check its own clock before it connects.
 
-**Age of the space:** `POST /sync/ticket` also replies `spaceCreatedAt` (ms), which tells the app what a new space doesn't need. It reads one more row in D1 for each ticket and writes none. An older app ignores it, and an older server doesn't send it: then the app uploads everything.
+**Age of the space:** `POST /sync/ticket` also replies `spaceCreatedAt` (ms), which tells the app what a new space doesn't need. It reads one more row in D1 for each ticket, or two if the space has a Google account (`google`, below), and writes none. An older app ignores it, and an older server doesn't send it: then the app uploads everything.
 
 **Old codes:** the app sends the code that it keeps to `POST /sync/ticket`, in the body, and gets `codeIsCurrent` too. It says only whether the code is of the device's own space, and is left out if no valid code came, as from older apps. It costs one more read row in D1 for each ticket, and no written ones: 200 a day per device at most, out of the 5 million of the free plan. While a code is in doubt, each open tab spends one of the device's daily tickets on checking it.
 
@@ -113,7 +113,7 @@ In a full space, deleting and small edits still work (large deletions in parts t
 
 1. It notes the deletion in its own storage, with an alarm for a minute later. Until then nothing has changed.
 2. It closes every connection with 4008 `space_deleted`, which means that the space is deleted or surely will be, saves nothing more and lets nobody in, not even with a ticket that was still good.
-3. It deletes the space in D1, and with it its codes, devices and tickets. So does its link to a Google account.
+3. It deletes the space in D1, and with it its codes, devices, tickets and link to a Google account, whose unfinished sign-ins go too.
 4. The photos in R2 go here (S8), when nobody can upload another one.
 5. It deletes its whole storage at once, the note and the alarm included.
 
@@ -121,7 +121,7 @@ If it stops after the first step, the alarm goes on by itself, then every 30 min
 
 ### Google sign-in
 
-A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). It is off until the owner sets its three secrets: [auth-setup.md](auth-setup.md). For now the API only asks Google who the person is. Entering a space with that comes next (S6.2), so no app uses it yet.
+A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). It is off until the owner sets its three secrets: [auth-setup.md](auth-setup.md). Google only says who the person is. After that the device has a token like any other, and the rest of sync is the same. No app uses it yet (S7).
 
 | Route | What it does |
 | --- | --- |
@@ -131,11 +131,36 @@ A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). 
 
 The last two are opened in the browser, never with `fetch`, and reply 404 while Google is off. If the answer isn't of a sign-in that this browser started, a page says to go back to the app.
 
+With a grant, the app calls these with `fetch`. The first three take `{ grant, verifier }`, where the verifier is the token that the app kept:
+
+| Route | What it does | If it can't |
+| --- | --- | --- |
+| `POST /sync/google/enter` | Joins the account's space: 201 `{ token }`. A device that comes from another space sends its token there in `Authorization` | 404 `account_without_space`: never creates one unasked. 409 `already_here`: that token is of the same space |
+| `POST /sync/google/create` | Makes a space for an account that has none: 201 `{ code, token }` | 409 `account_has_space` |
+| `POST /sync/google/link` | Gives the account to this device's space: 204 | 409 `account_has_space`: it has another one, which the device may enter. 409 `space_has_account`: this space has another account. 401 `invalid_token` |
+| `DELETE /sync/google/link` | Takes the account away from this device's space, whose devices stay: 204, also if there was none | 401 `invalid_token` |
+
+A grant that is unknown, spent, expired or of another device gets 400 `invalid_grant`. Each of the three is one transaction of D1, which spends the grant only if it did what was asked. So after any 404 or 409 nothing has changed, and the app may ask the person and go on with the same grant.
+
+If the answer is lost, signing in again solves it. `enter` gives the device a new token in place of the one that never arrived, also after `create`, whose code nobody saw: `POST /sync/code` makes another. After `link`, the next ticket says whether it was done. The token of the old space stays good all along.
+
+**Moving to the account's space** is done by each device, and the old space is kept ([ADR 0024](decisions/0024-sync-code-and-google.md)). When one enters with the token of its old space, the server notes the time there, and `POST /sync/ticket` tells it to the others as `spaceMovedAt`, so that the app can suggest the same. It stops once the old space has an account of its own.
+
+**Not losing the only way in:** `POST /sync/ticket` also says `google`, for the app to warn a person before it happens:
+
+| `google` | Meaning | Replacing the code |
+| --- | --- | --- |
+| `none` | The space has no account | Nothing more |
+| `this_device` | It has, and this device got in with that account or linked it | The account stays: its other devices are disconnected, but can come back with Google |
+| `other_device` | It has, but this device got in with a code | The account goes too, or whoever was disconnected could come back with it. `POST /sync/code` replies `googleRemoved: true` |
+
+A device that got in with Google doesn't know the code. If the account is taken away, it stays in until it leaves, and then can't come back without a code. So the app must warn before leaving with `none` and no code, and before taking the account away. The server can't tell who is on no device at that moment: they find an account without a space.
+
 **The grant** is good once, for 10 minutes, and only together with the token that the app kept. So it is worth nothing to someone who only sees the address, and nobody can get another person into their own account by sending them a link. Each sign-in gives one at most, even if Google's answer is sent again. It doesn't protect from whoever starts the sign-in and also gets the answer, so that must be only our app. On the web it is. On phones any app may register `recipes://`, so signing in from them is off until S7.3 decides how.
 
 **What is stored:** Google's number for the account (`sub`), in D1. No name, address, picture or token of Google, and no session: Better Auth runs without a database, and only `src/google/better-auth.ts` knows about it. An expired grant is deleted by the next sign-in of anyone.
 
-**Limits and costs:** 50 starts a day per IP address (`GOOGLE_START_IP_LIMIT`). Each one writes one row of Durable Objects, and none once the limit is reached. Only a person going to the page counts: other sites can't use the starts up with pictures or frames, except in browsers too old to say so. Coming back from Google has no limit of its own, which we accept: it needs the cookie of a start, good for 10 minutes, and repeating it costs a call to Google and its CPU, but gives no second grant. Coming back from Google writes two rows in D1, plus those of the expired grants that it deletes. `/sync/ways` reads nothing.
+**Limits and costs:** 50 starts a day per IP address (`GOOGLE_START_IP_LIMIT`). Each one writes one row of Durable Objects, and none once the limit is reached. Only a person going to the page counts: other sites can't use the starts up with pictures or frames, except in browsers too old to say so. Coming back from Google has no limit of its own, which we accept: it needs the cookie of a start, good for 10 minutes, and repeating it costs a call to Google and its CPU, but gives no second grant. Coming back from Google writes two rows in D1, plus those of the expired grants that it deletes. `/sync/ways` reads nothing. Entering and creating have the same bot check and daily limits as with a code, and count together with those. Linking has neither, as each link spends a grant, and a refused one writes nothing. In D1, creating writes 13 rows, entering 6 or 7, and linking 5.
 
 **CPU** (on a Mac; Cloudflare may be slower): the library is loaded when the Worker starts, which has 1 s of CPU, because a request has 10 ms and the first sign-in would take 18 ms otherwise. Nothing waits for it, so if it failed or never ended the rest of the API would work. With it loaded, the first start takes 6 ms and the first way back 7 ms; later ones, 2 and 3 (the whole local process, D1 included). If Cloudflare shows error 1102 there, replace the library: only `better-auth.ts` changes.
 
