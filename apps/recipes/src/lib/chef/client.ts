@@ -120,7 +120,7 @@ type PostOptions = SendOptions &
   }>;
 
 /** A whole answer: its JSON body and the uses left today, if the API said so. */
-type Reply = Readonly<{ body: unknown; remaining: number | undefined }>;
+type Reply = Readonly<{ body: unknown; remaining?: number }>;
 
 /**
  * The `signal` of an import or a transcription cancels it until it is sent, so leaving in time

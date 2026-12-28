@@ -42,7 +42,7 @@ export type SyncState =
       /** Recipes still to upload, after a long time offline for example. */
       recipesLeft: number;
       /** Some changes wait until then (ms), as their time is too far ahead: a clock is or was wrong. */
-      heldUntil: number | undefined;
+      heldUntil?: number;
       /** The last exchange failed. It is tried again by itself. */
       hasProblem: boolean;
     }>
@@ -50,7 +50,7 @@ export type SyncState =
       status: 'waiting';
       reason: WaitReason | 'hidden';
       /** When it tries again by itself (ms, by this device's clock). None while the app is hidden. */
-      retryAt: number | undefined;
+      retryAt?: number;
     }>
   /** It doesn't try again by itself while the app stays open. */
   | Readonly<{ status: 'stopped'; reason: StopReason }>;
