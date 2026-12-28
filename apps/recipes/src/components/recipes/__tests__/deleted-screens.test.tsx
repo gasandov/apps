@@ -9,6 +9,7 @@ import type { RecipeForm } from '@/components/recipes/recipe-form';
 import { createTestRoot } from '@/components/sync/__tests__/react-root';
 import { es } from '@/i18n/es';
 import { type AppStore, createAppStore } from '@/store/create-store';
+import { daysLeft } from '@/store/deletion-clock';
 import { TinyBaseProvider } from '@/store/hooks';
 import { isRecentlyDeleted, moveToRecentlyDeleted, recoverRecipe } from '@/store/recently-deleted';
 import { addRecipe } from '@/store/recipes';
@@ -195,4 +196,19 @@ describe('«Eliminadas recientemente»', () => {
     expect(error).toHaveBeenCalledTimes(1);
     error.mockRestore();
   });
+});
+
+it('keeps one whose 30 days are over in the list, the last one, and it can be recovered', async () => {
+  const newer = addRecipe(store, pastaInput({ title: 'Flan' }), deps);
+  const deletedAt = Date.now() - 45 * 24 * 60 * 60_000;
+  moveToRecentlyDeleted(store, id, () => deletedAt);
+  moveToRecentlyDeleted(store, newer);
+  await open(Deleted);
+  expect(mockScreen.rows.map(({ recipe }) => recipe.id)).toEqual([newer, id]);
+  const texts = mockScreen.rows.map(({ recipe, today }) =>
+    es.deletedRecipes.daysLeft(daysLeft(recipe.deletedAt, today.getTime()) ?? -1),
+  );
+  expect(texts).toEqual(['Quedan 30 días', expect.stringMatching(/^Ya pasaron los 30 días/)]);
+  await press(mockScreen.rows.at(-1)?.onRecover);
+  expect(isRecentlyDeleted(store, id)).toBe(false);
 });
