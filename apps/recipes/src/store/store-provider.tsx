@@ -98,9 +98,9 @@ export function useAppStore(): AppStore {
 
 /**
  * Saving on this device. Changes save on their own; use this only when something
- * depends on the result.
+ * depends on the result. `merge` is only for what comes from elsewhere (see `DeviceStorage`).
  */
-export function useDeviceStorage(): Pick<DeviceStorage, 'save' | 'whenSaved'> {
+export function useDeviceStorage(): Pick<DeviceStorage, 'save' | 'whenSaved' | 'merge'> {
   const storage = useContext(DeviceStorageContext);
   if (storage === null) {
     throw new Error('useDeviceStorage must be used inside StoreProvider');

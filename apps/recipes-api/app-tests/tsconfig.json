@@ -1,0 +1,6 @@
+{
+  // The app's options, as these tests import its code. The Worker's own code can't import it.
+  "extends": "../../recipes/tsconfig.json",
+  "compilerOptions": { "types": [], "noEmit": true },
+  "include": ["*.ts", "../src/sync/cloudflare-workers.d.ts"]
+}

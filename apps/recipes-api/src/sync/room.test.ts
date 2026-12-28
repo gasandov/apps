@@ -1,51 +1,22 @@
-import { fileURLToPath } from 'node:url';
 import { isRecord, SYNC_PING } from '@apps/shared';
 import { createMergeableStore, type MergeableStore } from 'tinybase';
 import { createWsSynchronizer } from 'tinybase/synchronizers/synchronizer-ws-client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createTestHarness } from 'wrangler';
 import { CLOSE, MAX_CONNECTIONS } from './connections';
 import { MAX_WAITED_MS, REPLY_MS } from './reply-waits';
 import { hashSecret, newToken } from './secrets';
+import { createTestServer } from './test-server';
 
 const ROOM = { name: 'space' };
 
-const server = createTestHarness({
-  workers: [
-    {
-      // Like wrangler.jsonc, but without Workers AI, which would need an account.
-      config: {
-        name: 'recipes-api-test',
-        main: fileURLToPath(new URL('./test-room.ts', import.meta.url)),
-        compatibility_date: '2026-12-20',
-        durable_objects: {
-          bindings: [
-            { name: 'DEVICE_COUNTER', class_name: 'DeviceCounter' },
-            { name: 'SYNC_SPACE', class_name: 'TestRoom' },
-          ],
-        },
-        migrations: [{ tag: 'v1', new_sqlite_classes: ['DeviceCounter', 'TestRoom'] }],
-        d1_databases: [
-          {
-            binding: 'DB',
-            database_name: 'test',
-            database_id: 'test',
-            migrations_dir: fileURLToPath(new URL('../../migrations', import.meta.url)),
-          },
-        ],
-      },
-    },
-  ],
-});
+const { server, worker, start } = createTestServer();
 
 /** What can only be trusted in Cloudflare's own runtime, run locally: sleeping, pings and time. */
 describe('sync room in the real runtime', () => {
   let url: URL;
-  const worker = server.getWorker();
 
   beforeAll(async () => {
-    ({ url } = await server.listen());
-    await worker.applyD1Migrations('DB');
+    url = await start();
     const { DB } = await worker.getEnv();
     await DB.prepare(
       "INSERT INTO sync_spaces (id, created_at) VALUES ('space', 0), ('large', 0)",
@@ -171,7 +142,6 @@ describe('sync room in the real runtime', () => {
   });
 
   it('makes room for a new connection by closing those without a recent ping', async () => {
-    const { SYNC_SPACE } = await worker.getEnv();
     const token = await addDevice('many');
     // One after another: a new ticket replaces the device's previous one.
     const openFully = async () => {
@@ -186,7 +156,7 @@ describe('sync room in the real runtime', () => {
     while (alive.length < MAX_CONNECTIONS - 1) alive.push(await openFully());
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     await Promise.all(alive.map(ping));
-    await SYNC_SPACE.get(SYNC_SPACE.idFromName(ROOM.name)).setClock(SYNC_PING.lostAfterMs - 1_000);
+    await fetch(new URL(`/test/clock/${SYNC_PING.lostAfterMs - 1_000}`, url), { method: 'POST' });
     const added = await openFully();
     await vi.waitFor(() => expect(lost.seen.code).toBe(CLOSE.unchecked));
     for (const connection of [...alive, added]) {

@@ -69,7 +69,7 @@ export type SyncConnection = Readonly<{
   stop: () => void;
 }>;
 
-type ConnectionOptions = Readonly<{
+export type ConnectionOptions = Readonly<{
   store: AppStore;
   /** The store's own: `merge` makes deletions win and `save` writes to the device. */
   storage: Pick<DeviceStorage, 'merge' | 'save'>;

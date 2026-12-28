@@ -95,6 +95,8 @@ In a full space, deleting and small edits still work (large deletions in parts t
 
 **Unfinished answers:** while the room waits, it keeps what the device already answered, even if the device leaves. All of a room's unfinished exchanges together may hold 4 million characters, some 17 MB (`MAX_HELD`); each object or array counts for 30 more, as tiny cells take more memory than text. Past that, the device that sends more is cut off: 4006 `message_too_large` if its own exchange is that large, 4005 if others take up the room, which lasts 30 seconds at most after they stop. So a hostile device can make others wait, but not use up the memory.
 
+**Tests with the real room:** `apps/recipes-api/app-tests/` runs the app's own sync code against the real routes and room in Cloudflare's local runtime, without an account or a network, as part of `pnpm test`. It covers each close code except 4007. Only the bot check, the device's disk and the length of the app's pauses are fake. The case of the slow device lowers the room's 30 seconds (`REPLY_SECONDS`, only in `test-room.ts`). To run only these: `pnpm --filter @apps/recipes-api test app-tests`.
+
 **Wrong clocks:** `POST /sync/ticket` also replies `serverTime` (ms), so the app can check its own clock before it connects.
 
 **Removed devices** are disconnected right away (4001 `revoked`). If that fails, the access check does it within 30 minutes. If the check fails too, it is repeated for up to about 100 seconds and then every connection of the space closes (4005 `unchecked`); devices that still have access connect again.

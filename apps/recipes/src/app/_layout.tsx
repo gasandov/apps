@@ -27,6 +27,7 @@ import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
 import { useValue } from '@/store/hooks';
 import { StoreProvider } from '@/store/store-provider';
+import { SyncProvider } from '@/sync/sync-provider';
 
 void SplashScreen.preventAutoHideAsync();
 
@@ -152,7 +153,7 @@ export default function RootLayout() {
         {/* One loading screen for both waits, so the spinner doesn't restart. */}
         {fontsReady ? null : <LoadingScreen />}
         <StoreProvider fallback={fontsReady ? <LoadingScreen /> : null} onReady={markStoreReady}>
-          {fontsReady ? <ThemedApp /> : null}
+          <SyncProvider>{fontsReady ? <ThemedApp /> : null}</SyncProvider>
         </StoreProvider>
       </GestureHandlerRootView>
     </SafeAreaListener>
