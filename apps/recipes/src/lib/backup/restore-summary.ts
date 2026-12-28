@@ -21,6 +21,8 @@ export type RestoreSummary = Readonly<{
   counts: RestoreCounts;
   /** False if restoring would leave everything as it is. */
   hasChanges: boolean;
+  /** Whether it changes something that syncs. Photos don't. */
+  reachesOtherDevices: boolean;
 }>;
 
 /** What a plan does, in numbers. It changes nothing. */
@@ -30,7 +32,9 @@ export function summarizeRestore(
   data: Pick<BackupData, 'createdAt'>,
   now: number,
 ): RestoreSummary {
+  // Without the photos, so all of it syncs.
   const changes = changesToRestore(store, plan, data, new Map(), now);
+  const reachesOtherDevices = Object.keys(changes).length > 0;
   const countedAs = ({ action, isRecovered, endsDeleted }: PlannedRecipe) => {
     if (isRecovered) {
       return 'comesBack';
@@ -56,6 +60,7 @@ export function summarizeRestore(
       favorites: Object.keys(changes.favorites ?? {}).filter((id) => store.hasRow('recipes', id))
         .length,
     },
-    hasChanges: photos > 0 || Object.keys(changes).length > 0,
+    hasChanges: photos > 0 || reachesOtherDevices,
+    reachesOtherDevices,
   };
 }

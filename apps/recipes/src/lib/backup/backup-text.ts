@@ -72,12 +72,6 @@ export function photoLines(
   ];
 }
 
-/** Whether a restore changes something that syncs. Photos don't. */
-export function reachesOtherDevices(counts: RestoreCounts): boolean {
-  const { new: added, update, repaired, comesBack, recentlyDeleted, weeks, favorites } = counts;
-  return added + update + repaired + comesBack + recentlyDeleted + weeks + favorites > 0;
-}
-
 /** The day a backup was made: "27 de diciembre de 2026". */
 export function dayOfBackup(createdAt: number): string {
   const date = new Date(createdAt);

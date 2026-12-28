@@ -887,6 +887,23 @@ describe('recently deleted recipes', () => {
     expect(isFavorite(device.store, old.id)).toBe(true);
   });
 
+  it('reach other devices only if they change something here', async () => {
+    const device = await fullDevice();
+    const { store } = device;
+    mark(store, device.id);
+    const { data } = await takeBackup(device);
+    const summary = (at: AppStore) => summarizeRestore(at, planRestore(at, data), data, now());
+    expect(summary(store)).toMatchObject({
+      counts: { recentlyDeleted: 1 },
+      reachesOtherDevices: false,
+      hasChanges: false,
+    });
+    // Without its photo here, only the photo is added, which doesn't sync.
+    store.setCell('recipes', device.id, 'photoUri', '');
+    expect(summary(store)).toMatchObject({ reachesOtherDevices: false, hasChanges: true });
+    expect(summary((await openDevice()).store)).toMatchObject({ reachesOtherDevices: true });
+  });
+
   it('never delete one that is here', async () => {
     const device = await fullDevice();
     mark(device.store, device.id);
