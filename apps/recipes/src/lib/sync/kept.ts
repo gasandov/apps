@@ -1,14 +1,18 @@
+import { isRecord } from '@apps/shared';
+
 import type { KeyValueStorage } from '../chef/device-id';
 
+/** Each call says the `id` of the membership that it is about (see `MembershipState`). */
 export type Kept<Value> = Readonly<{
-  /** The same object until something changes. */
-  getState: () => Value;
+  /** The same object until something changes. Empty if what is kept is of another membership. */
+  getState: (id: string) => Value;
   /** Calls back after each change, also one made in another tab. Returns a way to stop. */
   watch: (onChange: () => void) => () => void;
-  /** Changes nothing if it gets the same object back. */
-  update: (change: (now: Value) => Value) => void;
-  /** Writes nothing if nothing is kept. */
-  clear: () => void;
+  /**
+   * Replaces what is kept of another membership. Changes nothing if it gets the same object back,
+   * and leaves nothing written if it gets the empty one.
+   */
+  update: (id: string, change: (now: Value) => Value) => void;
 }>;
 
 type KeptOptions<Value> = Readonly<{
@@ -22,8 +26,10 @@ type KeptOptions<Value> = Readonly<{
 }>;
 
 /**
- * Something small that this device remembers after closing the app, and never syncs. Nothing is read
- * until someone asks. If it can't be written, it lasts as long as the app is open.
+ * Something small that this device remembers of its place in a space after closing the app, and
+ * never syncs. It is kept with the membership's id, so nobody has to clear it on leaving: a tab that
+ * was asleep can't know whether what it finds is of the old place or already of the new one.
+ * Nothing is read until someone asks. If it can't be written, it lasts as long as the app is open.
  */
 export function createKept<Value>({
   key,
@@ -32,27 +38,26 @@ export function createKept<Value>({
   parse,
   empty,
 }: KeptOptions<Value>): Kept<Value> {
+  type Owned = Readonly<{ id: string; value: Value }>;
   const watchers = new Set<() => void>();
   let stopWatching: (() => void) | undefined;
   /** What the device has. Undefined until it is read. */
   let knownText: string | undefined;
-  let state = empty;
+  let owned: Owned | undefined;
 
-  function setState(next: Value) {
-    if (next !== state) {
-      state = next;
-      [...watchers].forEach((watcher) => watcher());
-    }
+  function setOwned(next: Owned | undefined) {
+    owned = next;
+    [...watchers].forEach((watcher) => watcher());
   }
 
-  function parseText(text: string): Value {
-    if (text === '') {
-      return empty;
-    }
+  function parseText(text: string): Owned | undefined {
     try {
-      return parse(JSON.parse(text));
+      const saved: unknown = JSON.parse(text);
+      return isRecord(saved) && typeof saved.id === 'string'
+        ? { id: saved.id, value: parse(saved.value) }
+        : undefined;
     } catch {
-      return empty;
+      return undefined;
     }
   }
 
@@ -64,42 +69,29 @@ export function createKept<Value>({
     } catch {
       return;
     }
-    if (text !== (knownText ?? '')) {
-      knownText = text;
-      setState(parseText(text));
-    }
+    const isNew = text !== (knownText ?? '');
     knownText = text;
+    if (isNew) {
+      setOwned(text === '' ? undefined : parseText(text));
+    }
   }
 
-  function update(change: (now: Value) => Value) {
-    refresh(); // Another tab may have changed it.
-    const next = change(state);
-    if (next === state) {
-      return;
-    }
-    const text = next === empty ? '' : JSON.stringify(next);
-    if (text !== (knownText ?? '')) {
-      try {
-        storage.setItem(key, text);
-        knownText = text;
-      } catch {
-        // It is still remembered until the app closes.
-      }
-    }
-    setState(next);
-  }
+  const valueOf = (id: string) => (owned?.id === id ? owned.value : empty);
 
   return {
-    getState() {
+    getState(id) {
       if (knownText === undefined) {
         refresh();
         knownText ??= '';
       }
-      return state;
+      return valueOf(id);
     },
     watch(onChange) {
       watchers.add(onChange);
-      stopWatching ??= watch(key, refresh);
+      if (stopWatching === undefined) {
+        stopWatching = watch(key, refresh);
+        refresh(); // Nobody was listening until now.
+      }
       return () => {
         watchers.delete(onChange);
         if (watchers.size === 0) {
@@ -108,7 +100,24 @@ export function createKept<Value>({
         }
       };
     },
-    update,
-    clear: () => update(() => empty),
+    update(id, change) {
+      refresh(); // Another tab may have changed it.
+      const before = valueOf(id);
+      const value = change(before);
+      if (value === before) {
+        return;
+      }
+      const next = value === empty ? undefined : { id, value };
+      const text = next === undefined ? '' : JSON.stringify(next);
+      if (text !== (knownText ?? '')) {
+        try {
+          storage.setItem(key, text);
+          knownText = text;
+        } catch {
+          // It is still remembered until the app closes.
+        }
+      }
+      setOwned(next);
+    },
   };
 }

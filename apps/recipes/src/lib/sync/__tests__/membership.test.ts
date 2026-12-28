@@ -93,6 +93,7 @@ function accessOf(membership: MembershipStore) {
 
 const member = (letter: string, codeMayBeOld = false): MembershipState => ({
   status: 'member',
+  id: expect.any(String),
   code: shown(letter),
   codeMayBeOld,
   access: expect.any(Object),
