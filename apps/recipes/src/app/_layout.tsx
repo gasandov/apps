@@ -19,11 +19,10 @@ import { ICON_FONTS } from '@/components/icon';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { LoadingScreen } from '@/components/loading-screen';
 import { ScreenHeader } from '@/components/navigation/screen-header';
+import { NoticeBar } from '@/components/notice-bar';
 import { TabBar } from '@/components/navigation/tab-bar';
 import { AddRecipeProvider } from '@/components/recipes/add/add-recipe-provider';
-import { StorageBanner } from '@/components/storage-banner';
 import { AppSync } from '@/components/sync/app-sync';
-import { LostRecipesNotice } from '@/components/sync/lost-recipes-notice';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { es } from '@/i18n/es';
 import { parseColorScheme } from '@/lib/color-scheme';
@@ -96,8 +95,7 @@ function AppNavigator() {
           </Stack>
         </View>
         {/* Here and not in a screen: forms close before a save finishes. */}
-        <StorageBanner />
-        <LostRecipesNotice />
+        <NoticeBar />
         <TabBar />
       </View>
     </ThemeProvider>

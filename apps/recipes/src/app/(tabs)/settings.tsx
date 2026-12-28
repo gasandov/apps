@@ -1,9 +1,11 @@
-import { ScrollView, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { type HostInstance, ScrollView, type ScrollViewInstance, View } from 'react-native';
 
 import { useChefUsage } from '@/hooks/use-chef-usage';
 import { ChoiceChips, type ChipOption } from '@/components/recipes/choice-chips';
 import { SafeAreaView } from '@/components/safe-area-view';
 import { StorageCard } from '@/components/storage-card';
+import { useSyncSection } from '@/components/notice-bar';
 import { SyncCard } from '@/components/sync/sync-card';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
@@ -13,6 +15,7 @@ import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { es } from '@/i18n/es';
 import { COLOR_SCHEMES, parseColorScheme, type ColorScheme } from '@/lib/color-scheme';
+import { focusOn } from '@/lib/focus-on';
 import { rememberColorScheme } from '@/lib/remember-color-scheme';
 import { useValue } from '@/store/hooks';
 import { useAppStore } from '@/store/store-provider';
@@ -100,10 +103,19 @@ function ChefUsage() {
 
 export default function SettingsScreen() {
   const strings = es.settings;
+  const scroll = useRef<ScrollViewInstance>(null);
+  const syncHeading = useRef<HostInstance>(null);
+  /** Undefined until the sync card is drawn. */
+  const [syncTop, setSyncTop] = useState<number>();
+  useSyncSection(syncTop !== undefined, () => {
+    scroll.current?.scrollTo({ y: syncTop, animated: false });
+    focusOn(syncHeading.current);
+  });
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       {/* Scrolls, so the last card stays reachable with large text or a short screen. */}
       <ScrollView
+        ref={scroll}
         contentContainerClassName={`w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS} self-center gap-6 py-6`}
       >
         <Heading size="2xl">{strings.title}</Heading>
@@ -124,7 +136,9 @@ export default function SettingsScreen() {
           {/* After the choices, so it explains an option the user has just seen. */}
           <Text className="text-muted-foreground">{strings.appearanceHint}</Text>
         </VStack>
-        <SyncCard />
+        <View onLayout={({ nativeEvent }) => setSyncTop(nativeEvent.layout.y)}>
+          <SyncCard heading={syncHeading} />
+        </View>
         <StorageCard />
       </ScrollView>
     </SafeAreaView>

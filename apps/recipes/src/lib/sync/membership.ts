@@ -41,6 +41,8 @@ export type MembershipState =
   | Readonly<{ status: 'unreadable' }>
   | Readonly<{
       status: 'member';
+      /** Another one each time that the device joins. Not a secret. */
+      id: string;
       /** To show it, with its dashes. Never log it. */
       code: string;
       /**
@@ -153,7 +155,7 @@ export function createMembershipStore({
         ? state.access
         : createSyncAccess(next, client, firstSync);
     const { code, codeMayBeOld } = next;
-    return { status: 'member', code: formatSyncCode(code), codeMayBeOld, access };
+    return { status: 'member', id: next.id, code: formatSyncCode(code), codeMayBeOld, access };
   }
 
   function take(text: string | null): MembershipState {

@@ -5,6 +5,7 @@ import type * as Card from '@/components/sync/sync-card';
 import { es } from '@/i18n/es';
 import type { Entry } from '@/lib/sync/client';
 import type * as Membership from '@/lib/sync/membership';
+import type { TooLarge } from '@/lib/sync/too-large';
 import type { AppSyncState } from '@/sync/sync-switch';
 
 import { createTestRoot } from './react-root';
@@ -21,7 +22,7 @@ const mockClient = {
   getTicket: jest.fn(),
 };
 const mockDevice: { kept: string | null; canWrite: boolean } = { kept: null, canWrite: true };
-const mockSync: { state: AppSyncState; retry: jest.Mock } = {
+const mockSync: { state: AppSyncState; retry: jest.Mock; tooLarge?: TooLarge } = {
   state: { status: 'off' },
   retry: jest.fn(),
 };
@@ -67,6 +68,9 @@ jest.mock('@/lib/sync/app-membership', () => {
   };
 });
 jest.mock('@/sync/sync-provider', () => ({ useSync: () => mockSync }));
+jest.mock('@/components/sync/app-sync', () => ({
+  useSyncNotices: () => ({ tooLarge: mockSync.tooLarge }),
+}));
 jest.mock('@/store/store-provider', () => ({ useStorageStatus: () => mockStorage.status }));
 
 const mockInside = ({ children }: PropsWithChildren) => children;
@@ -161,7 +165,7 @@ async function draw() {
   mockScreen.field = undefined;
   mockScreen.close = undefined;
   mockScreen.closing = [];
-  await act(async () => root.render(<SyncCard key="card" />));
+  await act(async () => root.render(<SyncCard key="card" heading={{ current: null }} />));
 }
 async function press(label: string) {
   const button = mockScreen.buttons.get(label);
@@ -341,6 +345,15 @@ describe('in a space', () => {
     await start({ isMember: true });
     await press(strings.retry);
     expect(mockSync.retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the recipe that does not fit', async () => {
+    mockSync.state = { status: 'stopped', reason: 'spaceFull' };
+    mockSync.tooLarge = { kind: 'recipe', id: 'a', title: 'Sopa' };
+    await start({ isMember: true });
+    mockSync.tooLarge = undefined;
+    expect(mockScreen.texts).toContain('«Sopa» tiene un texto demasiado largo');
+    expect(mockScreen.texts).not.toContain(strings.status.stopped.spaceFull.title);
   });
 
   it('leaves at once, before the server answers, and offers the code first', async () => {

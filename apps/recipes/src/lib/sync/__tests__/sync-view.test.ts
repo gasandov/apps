@@ -3,7 +3,7 @@ import type { SyncState } from '@/sync/connection';
 import type { StopReason, WaitReason } from '@/sync/policy';
 import type { AppSyncState } from '@/sync/sync-switch';
 
-import { addLostRecipes, lostRecipesText } from '../lost-recipes-text';
+import { addLostRecipes, lostRecipesText, parseLostRecipes } from '../lost-recipes-text';
 import { textOfSyncError, viewOfSync, whyCannotStart } from '../sync-view';
 
 type Synced = Extract<SyncState, { status: 'synced' }>;
@@ -22,9 +22,10 @@ const see = (
     storageStatus = 'ok',
     isOnline = true,
     isWeb = true,
+    tooLarge,
     now = AT,
   }: Partial<Parameters<typeof viewOfSync>[1]> = {},
-) => viewOfSync(state, { storageStatus, isOnline, isWeb, now });
+) => viewOfSync(state, { storageStatus, isOnline, isWeb, tooLarge, now });
 
 const WAIT_REASONS: Record<WaitReason | 'notLoaded', true> = {
   noConnection: true,
@@ -176,6 +177,20 @@ it('says why it stopped, and lets the person try unless the device was removed',
   expect(new Set(views.map(({ title }) => title)).size).toBe(reasons.length);
 });
 
+it('names the recipe with the text that is too long, and says what to do', () => {
+  for (const reason of ['spaceFull', 'partTooLarge'] as const) {
+    const state = { status: 'stopped', reason } as const;
+    const recipe = see(state, { tooLarge: { kind: 'recipe', id: 'a', title: 'Sopa' } });
+    expect(recipe.title).toBe('«Sopa» tiene un texto demasiado largo');
+    expect(recipe).toMatchObject({ canRetry: true, detail: expect.stringMatching(/Acórtalo/) });
+    expect(see(state, { tooLarge: { kind: 'other' } }).detail).toContain('Siempre tengo');
+    expect(see(state).title).not.toContain('Sopa');
+  }
+  const full = see({ status: 'stopped', reason: 'spaceFull' });
+  expect(full.title).toBe('Tu espacio en la nube está lleno');
+  expect(full.detail).toContain('También se eliminarán en tus otros dispositivos.');
+});
+
 describe('recipes with changes that were lost', () => {
   const lost = (id: string, title = id) => ({ id, title });
 
@@ -196,6 +211,24 @@ describe('recipes with changes that were lost', () => {
     const five = ['A', 'B', 'C', 'D', 'E'].map((title) => lost(title));
     expect(lostRecipesText(five)?.title).toMatch(/^Se eliminaron 5 recetas/);
     expect(lostRecipesText(five)?.message).toMatch(/: «A», «B», «C», 2 más\.$/);
+  });
+
+  it('are only so many, with short titles, so that the device keeps little', () => {
+    const many = Array.from({ length: 900 }, (_, index) => lost(`${index}`, 'é'.repeat(5_000)));
+    const kept = addLostRecipes([], many);
+    expect(JSON.stringify(kept).length).toBeLessThan(10_000);
+    expect(addLostRecipes(kept, many)).toEqual(kept);
+    expect(parseLostRecipes(JSON.parse(JSON.stringify(kept)))).toEqual(kept);
+    expect(lostRecipesText(kept)?.title).toMatch(/^Se eliminaron más de 50 recetas/);
+    expect(lostRecipesText(kept)?.message).toMatch(/…», entre otras\.$/);
+    expect(lostRecipesText(kept.slice(0, 50))?.title).toMatch(/^Se eliminaron 50 recetas/);
+  });
+
+  it('are read from the device only if they make sense', () => {
+    expect(parseLostRecipes({ id: 'a' })).toEqual([]);
+    expect(parseLostRecipes([null, 'x', { id: 1, title: 'x' }, { id: 'a' }, lost('b')])).toEqual([
+      lost('b'),
+    ]);
   });
 
   it('may be old ones, so nothing says that the changes are recent', () => {

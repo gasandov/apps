@@ -2,23 +2,134 @@ import {
   createContext,
   type PropsWithChildren,
   useContext,
-  useMemo,
+  useEffect,
   useState,
   useSyncExternalStore,
 } from 'react';
 
-import { addLostRecipes } from '@/lib/sync/lost-recipes-text';
+import { deviceStorage } from '@/lib/chef/device-storage';
+import { createKept, type Kept } from '@/lib/sync/kept';
+import { addLostRecipes, NONE_LOST, parseLostRecipes } from '@/lib/sync/lost-recipes-text';
 import type { MembershipStore } from '@/lib/sync/membership';
+import { membershipStorage } from '@/lib/sync/membership-storage';
+import {
+  addDismissed,
+  delayOf,
+  isOfOneTab,
+  NONE_DISMISSED,
+  parseDismissed,
+  seeSync,
+  stillDismissed,
+  type SyncProblem,
+} from '@/lib/sync/sync-problem';
+import { findTooLarge, type TooLarge } from '@/lib/sync/too-large';
+import { useAppStore } from '@/store/store-provider';
 import type { LostRecipe } from '@/sync/lost-recipes';
-import { SyncProvider } from '@/sync/sync-provider';
+import { SyncProvider, useSync } from '@/sync/sync-provider';
 
-export type LostRecipes = Readonly<{ recipes: readonly LostRecipe[]; dismiss: () => void }>;
+export const LOST_RECIPES_KEY = 'recipes.syncLostRecipes';
+export const DISMISSED_KEY = 'recipes.syncDismissed';
 
-const LostRecipesContext = createContext<LostRecipes>({ recipes: [], dismiss: () => undefined });
+/** Next to the recipes and not in the secure storage: only the secrets need that one. */
+const place = { storage: deviceStorage, watch: membershipStorage.watch };
+const keptLost = createKept({
+  ...place,
+  key: LOST_RECIPES_KEY,
+  parse: parseLostRecipes,
+  empty: NONE_LOST,
+});
+const keptDismissed = createKept({
+  ...place,
+  key: DISMISSED_KEY,
+  parse: parseDismissed,
+  empty: NONE_DISMISSED,
+});
+
+export type SyncNotices = Readonly<{
+  /** The recipes with changes that another device deleted, until dismissed. */
+  lost: Readonly<{ recipes: readonly LostRecipe[]; dismiss: () => void }>;
+  /** Why sync needs the person, once it has lasted a while and until dismissed. */
+  problem?: SyncProblem;
+  dismissProblem: () => void;
+  /** The text that made sync stop, if that was it. At once, also if the notice was dismissed. */
+  tooLarge?: TooLarge;
+}>;
+
+const SyncNoticesContext = createContext<SyncNotices>({
+  lost: { recipes: NONE_LOST, dismiss: () => undefined },
+  dismissProblem: () => undefined,
+});
+
+const noWatch = () => () => undefined;
+
+/** Reads nothing on a device that isn't in a space. */
+function useKept<Value>(kept: Kept<Value>, empty: Value, id?: string): Value {
+  const getState = () => (id === undefined ? empty : kept.getState(id));
+  return useSyncExternalStore(id === undefined ? noWatch : kept.watch, getState, getState);
+}
+
+/** The same problem, once it has lasted a while. */
+function useLasting(problem?: SyncProblem): SyncProblem | undefined {
+  const [lasting, setLasting] = useState<SyncProblem>();
+  useEffect(() => {
+    if (problem === undefined) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setLasting(problem), delayOf(problem));
+    return () => clearTimeout(timer);
+  }, [problem]);
+  return lasting === problem ? problem : undefined;
+}
+
+type SyncNoticesProviderProps = Readonly<PropsWithChildren<{ membershipId?: string }>>;
+
+function SyncNoticesProvider({ membershipId, children }: SyncNoticesProviderProps) {
+  const store = useAppStore();
+  const { state } = useSync();
+  const find = () => findTooLarge(store);
+  const [seen, setSeen] = useState(() => ({ membershipId, ...seeSync(state, find) }));
+  const isSamePlace = seen.membershipId === membershipId;
+  if (!isSamePlace || seen.state !== state) {
+    setSeen({ membershipId, ...seeSync(state, find, isSamePlace ? seen : undefined) });
+  }
+  const { tooLarge, dismissedHere } = seen;
+  const recipes = useKept(keptLost, NONE_LOST, membershipId);
+  const dismissed = useKept(keptDismissed, NONE_DISMISSED, membershipId);
+  const lasting = useLasting(seen.problem);
+  const isDismissed =
+    lasting !== undefined && [...dismissed, ...dismissedHere].includes(lasting.key);
+  const problem = membershipId === undefined || isDismissed ? undefined : lasting;
+
+  useEffect(() => {
+    if (membershipId !== undefined) {
+      keptDismissed.update(membershipId, (before) => stillDismissed(before, state));
+    }
+  }, [membershipId, state]);
+
+  function dismissLost() {
+    if (membershipId !== undefined) {
+      keptLost.update(membershipId, () => NONE_LOST);
+    }
+  }
+
+  function dismissProblem() {
+    if (problem === undefined || membershipId === undefined) {
+      return;
+    }
+    if (isOfOneTab(problem)) {
+      setSeen((now) => ({ ...now, dismissedHere: addDismissed(now.dismissedHere, problem) }));
+    } else {
+      keptDismissed.update(membershipId, (before) => addDismissed(before, problem));
+    }
+  }
+
+  const notices = { lost: { recipes, dismiss: dismissLost }, problem, dismissProblem, tooLarge };
+  return <SyncNoticesContext value={notices}>{children}</SyncNoticesContext>;
+}
 
 /**
- * Connects the app to its sync space while this device is in one, and keeps the recipes whose
- * changes were lost until the person has seen the notice. Use inside StoreProvider.
+ * Connects the app to its sync space while this device is in one, and knows what the notices have to
+ * say about it. Use inside StoreProvider.
  *
  * It gets the membership instead of importing it, so that the layout must create it, which is
  * before the recipes load: the first sync's mark is read then (see `createFirstSyncMark`).
@@ -28,17 +139,21 @@ export function AppSync({
   children,
 }: Readonly<PropsWithChildren<{ membership: MembershipStore }>>) {
   const state = useSyncExternalStore(membership.watch, membership.getState, membership.getState);
-  const [recipes, setRecipes] = useState<readonly LostRecipe[]>([]);
-  const lost = useMemo(() => ({ recipes, dismiss: () => setRecipes([]) }), [recipes]);
+  const membershipId = state.status === 'member' ? state.id : undefined;
   return (
     <SyncProvider
       access={state.status === 'member' ? state.access : undefined}
-      onRecipesLost={(added) => setRecipes((before) => addLostRecipes(before, added))}
+      onRecipesLost={(added) => {
+        if (membershipId !== undefined) {
+          keptLost.update(membershipId, (before) => addLostRecipes(before, added));
+        }
+      }}
     >
-      <LostRecipesContext value={lost}>{children}</LostRecipesContext>
+      <SyncNoticesProvider membershipId={membershipId}>{children}</SyncNoticesProvider>
     </SyncProvider>
   );
 }
 
-/** The recipes with recent changes that another device deleted, until dismissed. */
-export const useLostRecipes = () => useContext(LostRecipesContext);
+/** What the person should know about sync outside Ajustes. */
+export const useSyncNotices = () => useContext(SyncNoticesContext);
+export const useLostRecipes = () => useSyncNotices().lost;

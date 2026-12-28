@@ -40,3 +40,34 @@ export function storageNotice(facts: StorageFacts): StorageNotice | undefined {
     ? 'firstRecipes'
     : undefined;
 }
+
+type NoticeFacts = Readonly<{
+  storage?: StorageNotice;
+  /** Sync needs the person, who hasn't been told where they are now. */
+  hasSyncProblem: boolean;
+  hasLostRecipes: boolean;
+}>;
+
+/**
+ * Only one notice shows at a time, or they would cover a small phone. The others wait for it to be
+ * dismissed or solved. First, what loses changes right now. Then the recipes that were lost: nothing
+ * else says it, and it is there as soon as the app opens, while a sync problem takes some seconds
+ * and would take its place under the person's finger. Then that problem, which Ajustes says too.
+ * And last, what may happen or is good to know.
+ */
+export function firstNotice({
+  storage,
+  hasSyncProblem,
+  hasLostRecipes,
+}: NoticeFacts): 'storage' | 'syncProblem' | 'lostRecipes' | undefined {
+  if (storage !== undefined && storage !== 'lowSpace' && storage !== 'firstRecipes') {
+    return 'storage';
+  }
+  if (hasLostRecipes) {
+    return 'lostRecipes';
+  }
+  if (hasSyncProblem) {
+    return 'syncProblem';
+  }
+  return storage === undefined ? undefined : 'storage';
+}

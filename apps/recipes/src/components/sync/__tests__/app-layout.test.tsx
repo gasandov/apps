@@ -4,6 +4,7 @@ import type * as Layout from '@/app/_layout';
 import type * as AppSync from '@/components/sync/app-sync';
 import { MEMBERSHIP_KEY } from '@/lib/sync/membership';
 import { FIRST_SYNC_KEY } from '@/lib/sync/sync-access';
+import type { SyncState } from '@/sync/connection';
 import type { AppConnectionOptions } from '@/sync/app-connection';
 import { loadSyncCode } from '@/sync/load-sync-code';
 
@@ -12,15 +13,22 @@ import { createTestRoot } from './react-root';
 /** What was read, in order. Its name lets the mocks below use it. */
 const mockReads: string[] = [];
 const mockKept = new Map<string, string>();
-const mockWatch = jest.fn(() => () => undefined);
+/** What isn't secret, with the recipes. */
+const mockTexts = new Map<string, string>();
+/** Another tab, or the app shown again: something may have changed. */
+const mockOnChange = new Map<string, () => void>();
+const mockWatch = (key: string, onChange: () => void) => {
+  mockOnChange.set(key, onChange);
+  return () => undefined;
+};
 
 jest.mock('@/lib/chef/device-storage', () => ({
   deviceStorage: {
     getItem(key: string) {
       mockReads.push(key);
-      return null;
+      return mockTexts.get(key) ?? null;
     },
-    setItem: () => undefined,
+    setItem: (key: string, value: string) => void mockTexts.set(key, value),
   },
 }));
 jest.mock('@/lib/sync/membership-storage', () => ({
@@ -55,7 +63,7 @@ jest.mock('@/components/chef/turnstile-host', () => ({ TurnstileHost: () => null
 jest.mock('@/components/loading-screen', () => ({ LoadingScreen: () => null }));
 jest.mock('@/components/navigation/screen-header', () => ({}));
 jest.mock('@/components/navigation/tab-bar', () => ({}));
-jest.mock('@/components/storage-banner', () => ({}));
+jest.mock('@/components/notice-bar', () => ({}));
 jest.mock('@/components/ui/gluestack-ui-provider', () => ({ GluestackUIProvider: mockInside }));
 jest.mock('@/components/recipes/add/add-recipe-provider', () => ({
   AddRecipeProvider: () => <MockScreens />,
@@ -63,14 +71,16 @@ jest.mock('@/components/recipes/add/add-recipe-provider', () => ({
 
 // Not normal imports, which would run before what the mocks above use.
 const { default: RootLayout } = jest.requireActual<typeof Layout>('@/app/_layout');
-const { useLostRecipes } = jest.requireActual<typeof AppSync>('@/components/sync/app-sync');
+const { useSyncNotices, LOST_RECIPES_KEY, DISMISSED_KEY } = jest.requireActual<typeof AppSync>(
+  '@/components/sync/app-sync',
+);
 
 /** What the screens get, each time. */
-const seen: AppSync.LostRecipes[] = [];
-const note = (now: AppSync.LostRecipes) => void seen.push(now);
+const seen: AppSync.SyncNotices[] = [];
+const note = (now: AppSync.SyncNotices) => void seen.push(now);
 /** In the place of all the screens. */
 function MockScreens() {
-  note(useLostRecipes());
+  note(useSyncNotices());
   return null;
 }
 
@@ -80,6 +90,7 @@ const open = () => act(async () => root.render(<RootLayout />));
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, __DEV__: false });
   mockKept.clear();
+  mockTexts.clear();
   jest.mocked(loadSyncCode).mockReset();
   root = createTestRoot();
 });
@@ -92,25 +103,179 @@ it('reads the mark of the first sync before the recipes, and nothing else of syn
   expect(mockReads).toEqual([FIRST_SYNC_KEY, 'recipes']);
   expect(loadSyncCode).not.toHaveBeenCalled();
   expect(fetchSpy).not.toHaveBeenCalled();
+  expect(mockTexts.size).toBe(0);
   fetchSpy.mockRestore();
 });
 
-it('connects a device that is in a space, and keeps the recipes lost until seen', async () => {
+/** Opens the app on a device that is in a space, with a connection that says what the test wants. */
+async function openMember(first: SyncState = { status: 'connecting' }) {
+  let state = first;
+  let tell: () => void = () => undefined;
   const connect = jest.fn((_options: AppConnectionOptions) => ({
-    getState: () => ({ status: 'connecting' }) as const,
-    watch: () => () => undefined,
+    getState: () => state,
+    watch(onChange: () => void) {
+      tell = onChange;
+      return () => undefined;
+    },
     retry: () => undefined,
     stop: () => undefined,
   }));
   jest.mocked(loadSyncCode).mockResolvedValue(connect);
   mockKept.set(MEMBERSHIP_KEY, JSON.stringify({ id: 'one', code: 'A', token: 'secret' }));
+  mockOnChange.get(MEMBERSHIP_KEY)?.();
   await open();
+  return {
+    connect,
+    become: (next: SyncState) =>
+      act(async () => {
+        state = next;
+        tell();
+      }),
+    lose: (title: string) =>
+      act(async () => connect.mock.calls[0]?.[0].onRecipesLost([{ id: title, title }])),
+  };
+}
+const leave = () =>
+  act(async () => {
+    mockKept.clear();
+    mockOnChange.get(MEMBERSHIP_KEY)?.();
+  });
+const titles = () => seen.at(-1)?.lost.recipes.map(({ title }) => title);
+const problem = () => seen.at(-1)?.problem?.kind;
+const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
+
+it('connects a device that is in a space, and keeps the recipes lost until seen', async () => {
+  const { connect, lose } = await openMember();
   expect(connect).toHaveBeenCalledTimes(1);
-  const tell = connect.mock.calls[0]?.[0].onRecipesLost;
-  await act(async () => tell?.([{ id: 'a', title: 'Sopa' }]));
-  await act(async () => tell?.([{ id: 'b', title: 'Flan' }]));
-  expect(seen.at(-1)?.recipes.map(({ title }) => title)).toEqual(['Sopa', 'Flan']);
-  await act(async () => seen.at(-1)?.dismiss());
-  expect(seen.at(-1)?.recipes).toEqual([]);
+  await lose('Sopa');
+  await lose('Flan');
+  expect(titles()).toEqual(['Sopa', 'Flan']);
+  // As another tab, or the app when it opens again, would find it.
+  expect(JSON.parse(mockTexts.get(LOST_RECIPES_KEY) ?? '')).toMatchObject({
+    id: 'one',
+    value: [{ title: 'Sopa' }, { title: 'Flan' }],
+  });
+  await act(async () => seen.at(-1)?.lost.dismiss());
+  expect(titles()).toEqual([]);
+  expect(mockTexts.get(LOST_RECIPES_KEY)).toBe('');
   expect(connect).toHaveBeenCalledTimes(1);
+});
+
+/** What another tab, or this one before, left on the device. */
+const keep = (key: string, id: string, value: unknown) =>
+  mockTexts.set(key, JSON.stringify({ id, value }));
+const FLAN = [{ id: 'b', title: 'Flan' }];
+
+it('does not erase what another tab kept, when it wakes up and finds that the device joined', async () => {
+  await open();
+  await leave(); // This tab saw it out of any space.
+  keep(LOST_RECIPES_KEY, 'one', FLAN);
+  keep(DISMISSED_KEY, 'one', ['spaceFull']);
+  const before = [...mockTexts];
+  await openMember();
+  expect(titles()).toEqual(['Flan']);
+  expect([...mockTexts]).toEqual(before);
+});
+
+it('shows nothing of a space that the device left', async () => {
+  keep(LOST_RECIPES_KEY, 'an earlier one', FLAN);
+  const { lose } = await openMember();
+  expect(titles()).toEqual([]);
+  await lose('Sopa');
+  expect(titles()).toEqual(['Sopa']);
+  await leave();
+  expect(titles()).toEqual([]);
+});
+
+describe('a problem that needs the person', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  const WRONG_CLOCK = { status: 'waiting', reason: 'wrongClock', retryAt: 1 } as const;
+  const SYNCED = {
+    status: 'synced',
+    isWorking: false,
+    recipesLeft: 0,
+    heldUntil: undefined,
+    hasProblem: false,
+  } as const;
+
+  it('is told only if it lasts', async () => {
+    const { become } = await openMember();
+    await become(WRONG_CLOCK);
+    await wait(4_000);
+    expect(problem()).toBeUndefined();
+    await become(SYNCED);
+    await wait(60_000);
+    expect(problem()).toBeUndefined();
+    await become(WRONG_CLOCK);
+    await wait(3_000);
+    await become({ status: 'connecting' });
+    await become(WRONG_CLOCK);
+    await wait(3_000);
+    expect(problem()).toBe('wrongClock');
+  });
+
+  it('stays dismissed, also after opening the app again, until it is solved', async () => {
+    await openMember(WRONG_CLOCK);
+    await wait(6_000);
+    await act(async () => seen.at(-1)?.dismissProblem());
+    expect(problem()).toBeUndefined();
+    await act(async () => root.unmount());
+    root = createTestRoot();
+    const again = await openMember(WRONG_CLOCK);
+    await wait(60_000);
+    expect(problem()).toBeUndefined();
+    await again.become(SYNCED);
+    expect(mockTexts.get(DISMISSED_KEY)).toBe('');
+    await again.become(WRONG_CLOCK);
+    await wait(6_000);
+    expect(problem()).toBe('wrongClock');
+  });
+
+  it('goes away once it is solved', async () => {
+    const { become } = await openMember(WRONG_CLOCK);
+    await wait(6_000);
+    expect(problem()).toBe('wrongClock');
+    await become({ status: 'connecting' });
+    expect(problem()).toBe('wrongClock');
+    await become(SYNCED);
+    expect(problem()).toBeUndefined();
+  });
+
+  it('stays dismissed in this tab, although another one syncs, if it is only of this tab', async () => {
+    const TOO_MANY = { status: 'stopped', reason: 'tooManyConnections' } as const;
+    const { become } = await openMember(TOO_MANY);
+    await wait(6_000);
+    expect(problem()).toBe('tooManyConnections');
+    await act(async () => seen.at(-1)?.dismissProblem());
+    expect(problem()).toBeUndefined();
+    expect(mockTexts.get(DISMISSED_KEY)).toBeUndefined(); // The other tabs don't know.
+    mockTexts.set(DISMISSED_KEY, ''); // What a tab that syncs leaves.
+    await act(async () => mockOnChange.get(DISMISSED_KEY)?.());
+    await become({ status: 'connecting' });
+    await become(TOO_MANY);
+    await wait(60_000);
+    expect(problem()).toBeUndefined();
+    await become(SYNCED);
+    await become(TOO_MANY);
+    await wait(6_000);
+    expect(problem()).toBe('tooManyConnections');
+  });
+
+  it('is not taken to another space', async () => {
+    const { become } = await openMember({ status: 'stopped', reason: 'revoked' });
+    await wait(6_000);
+    await become({ status: 'connecting' });
+    mockKept.set(MEMBERSHIP_KEY, JSON.stringify({ id: 'two', code: 'B', token: 'other' }));
+    await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
+    expect(problem()).toBeUndefined();
+  });
+
+  it('ends with the space', async () => {
+    await openMember({ status: 'stopped', reason: 'revoked' });
+    await wait(6_000);
+    expect(problem()).toBe('revoked');
+    await leave();
+    expect(problem()).toBeUndefined();
+  });
 });

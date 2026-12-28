@@ -1,9 +1,10 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react';
+import { type RefObject, useCallback, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, type HostInstance, Platform } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Announcer, useSpokenText } from '@/components/sync/announcer';
+import { useSyncNotices } from '@/components/sync/app-sync';
 import { CreateSpaceDialog } from '@/components/sync/create-space-dialog';
 import { DisconnectDialog } from '@/components/sync/disconnect-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
@@ -113,18 +114,23 @@ function CodeSection({ code }: Readonly<{ code?: string }>) {
 
 type OpenDialog = 'create' | 'join' | 'disconnect';
 
+type SyncCardProps = Readonly<{
+  /** Its title, which gets the focus when the card is opened or a button of it goes away. */
+  heading: RefObject<HostInstance | null>;
+}>;
+
 /** The Ajustes card that connects this device to the others, says how it goes, and disconnects it. */
-export function SyncCard() {
+export function SyncCard({ heading }: SyncCardProps) {
   const strings = es.sync;
   const membership = useMembership();
   const { state, retry } = useSync();
   const storageStatus = useStorageStatus();
+  const { tooLarge } = useSyncNotices();
   const [dialog, setDialog] = useState<OpenDialog>();
   /** Another number is another dialog, with nothing typed. */
   const [joinings, setJoinings] = useState(0);
   const [hasLeft, setHasLeft] = useState(false);
   const [hasRetriedReading, setHasRetriedReading] = useState(false);
-  const heading = useRef<HostInstance>(null);
   /** The status whose buttons opened the dialog. */
   const openedFrom = useRef<typeof membership.status>(undefined);
   const creation = useSpaceRequest();
@@ -138,6 +144,7 @@ export function SyncCard() {
     storageStatus,
     isOnline: useSyncExternalStore(watchIsOnline, isOnline, isOnline),
     isWeb,
+    tooLarge,
   });
   const cannotStart = whyCannotStart(storageStatus, isWeb);
   /** The browser blocks everything, so there may never have been anything to read. */
