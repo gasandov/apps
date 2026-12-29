@@ -27,6 +27,9 @@ export const DAYS_TO_RECOVER = 30;
  */
 export const DAYS_TO_DELETE = 60;
 const DELETE_AFTER_MS = DAYS_TO_DELETE * DAY_MS;
+/** The same for a photo that was replaced or taken away: a week more than what is promised (decision 0034). */
+export const DAYS_TO_DELETE_PHOTO = 37;
+export const DELETE_PHOTO_AFTER_MS = DAYS_TO_DELETE_PHOTO * DAY_MS;
 /** By its own clock, a longer time between two looks doesn't count. */
 export const LONGEST_STEP_MS = 7 * DAY_MS;
 
@@ -83,23 +86,28 @@ export function lookAtClock(
   };
 }
 
-/** The recipes to delete for good, as their 60 days are over for sure. Call it just after `lookAtClock`. */
-export function expiredRecipes({ last, hasSynced, counted, seen }: DeletionClock): string[] {
+/**
+ * The recipes to delete for good, as their 60 days are over for sure, or the time given. Call it just
+ * after `lookAtClock`.
+ */
+export function expiredRecipes(
+  { last, hasSynced, counted, seen }: DeletionClock,
+  afterMs = DELETE_AFTER_MS,
+): string[] {
   if (last === undefined || (hasSynced && last.space === undefined)) {
     return [];
   }
   return [...seen].flatMap(([id, { deletedAt, from }]) => {
     const sinceDate = last.now - deletedAt;
     // A date in the future is of a wrong clock and says nothing.
-    const isDateOver = sinceDate < 0 || sinceDate >= DELETE_AFTER_MS;
-    return isDateOver && counted - from >= DELETE_AFTER_MS ? [id] : [];
+    const isDateOver = sinceDate < 0 || sinceDate >= afterMs;
+    return isDateOver && counted - from >= afterMs ? [id] : [];
   });
 }
 
 /**
  * How many of the promised days are left to recover it, by its date; 0 if they are over, and
- * then it stays until `DAYS_TO_DELETE`. Undefined if the date
- * is in the future, as only the count of `lookAtClock` knows then. Not for less than a day: the
+ * then it stays until `DAYS_TO_DELETE`, or `DAYS_TO_DELETE_PHOTO`. Undefined if the date is in the future, as only the count of `lookAtClock` knows then. Not for less than a day: the
  * screen's `now` may be of this morning, and clocks are never exactly the same.
  */
 export function daysLeft(deletedAt: number, now: number): number | undefined {

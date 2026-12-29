@@ -108,6 +108,7 @@ function editedCells({
   createdAt: _createdAt,
   photo: _photo,
   photoUrl: _photoUrl,
+  photoPickedAt: _photoPickedAt,
   favoriteAt: _favoriteAt,
   deletedAt: _deletedAt,
   ingredients: _ingredients,
@@ -189,7 +190,9 @@ export function changesToRestore(
     const { recipe, id, action, isRecovered, endsDeleted } = planned;
     const time = timeAt(recipe.updatedAt, recipe);
     const photoUri = photoUris.get(id);
-    const photo = photoUri === undefined ? {} : { photoUri };
+    // Never that of now: a photo from an old backup must not win over those picked since then.
+    const pickedAt = Math.min(Math.max(1, recipe.photoPickedAt ?? recipe.updatedAt), now);
+    const photo = photoUri === undefined ? {} : { photoUri, photoPickedAt: pickedAt };
     if (action === 'new' || action === 'comesBack') {
       const { createdAt: created } = recipe;
       const deletedAt = endsDeleted ? recipe.deletedAt : null;

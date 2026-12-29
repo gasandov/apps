@@ -36,6 +36,8 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
         prepMinutes: { type: 'number', allowNull: true, default: null },
         cookMinutes: { type: 'number', allowNull: true, default: null },
         photoUri: { type: 'string', default: '' },
+        // When the person picked `photoUri` (`dateOfPick`); 0 if there is none, or it is from before this.
+        photoPickedAt: { type: 'number', default: 0 },
         sourceUrl: { type: 'string', default: '' },
         sourceType: { enum: [...SOURCE_TYPES], default: 'manual' },
         createdAt: { type: 'number', default: 0 },
@@ -56,6 +58,17 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
         recipeId: { type: 'string', default: '' },
         position: { type: 'number', default: 0 },
         text: { type: 'string', default: '' },
+      },
+      // The photos of recipes in the cloud, by their id (`recipe-photos.ts`).
+      recipePhotos: {
+        recipeId: { type: 'string', default: '' },
+        pickedAt: { type: 'number', default: 0 },
+        // Since when it isn't the recipe's photo any more; null if it is.
+        replacedAt: { type: 'number', allowNull: true, default: null },
+      },
+      // The space that has each of those photos, as far as this device knows. It never syncs.
+      photoPlaces: {
+        space: { type: 'string', default: '' },
       },
       ingredients: {
         name: { type: 'string', default: '' },

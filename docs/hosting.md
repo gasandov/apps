@@ -75,7 +75,7 @@ To keep CHEF and imports working, all rooms together may write at most 60,000 ro
 | Limit                                | Value                                                               | Close code                                          |
 | ------------------------------------ | ------------------------------------------------------------------- | --------------------------------------------------- |
 | Rows a space may write per day (UTC) | 2,000: about 150 full recipes saved one by one                     | 4002 `daily_rows`                                   |
-| Size of a space                      | about 900 full recipes (12 ingredients, 8 steps)                    | 4003 `too_large`                                    |
+| Size of a space                      | about 900 full recipes (12 ingredients, 8 steps), 888 with a photo  | 4003 `too_large`                                    |
 | Size of a record                     | about 120 KB of text                                                | 4003 `too_large`                                    |
 | One message                          | 2 million characters, about 250 full recipes; no TinyBase fragments, at most 100,000 objects and arrays | 4006 `message_too_large`                            |
 | Open connections per device          | 10, then lost ones close, or else the new one                       | 4004 `too_many`                                     |

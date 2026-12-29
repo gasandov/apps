@@ -52,17 +52,17 @@ function sizeOf(content: unknown): number {
 
 /**
  * What to keep in one part: each recipe with its rows, and then every other row
- * by itself. The recipe comes after its rows, so that if it doesn't fit in one
+ * by itself, those of photos the last. The recipe comes after its rows, so that if it doesn't fit in one
  * part, other devices show it only when it is complete.
  */
 function groupRows(
   rows: RowHashes,
   store: StampedStore,
   relay: StampedStore,
-): Readonly<{ recipes: Row[][]; others: Row[][] }> {
+): Readonly<{ recipes: Row[][]; others: Row[][]; photos: Row[][] }> {
   const recipes = new Map<string, Row[]>();
   const others: Row[][] = [];
-  const { recipes: recipeRows, ...otherTables } = rows;
+  const { recipes: recipeRows, recipePhotos, ...otherTables } = rows;
   for (const [tableId, hashes] of [
     ...Object.entries(otherTables),
     ['recipes', recipeRows],
@@ -83,7 +83,10 @@ function groupRows(
       }
     }
   }
-  return { recipes: [...recipes.values()], others };
+  const photos = Object.keys(recipePhotos ?? {}).map((rowId) => [
+    { tableId: 'recipePhotos', rowId },
+  ]);
+  return { recipes: [...recipes.values()], others, photos };
 }
 
 /**
@@ -99,6 +102,10 @@ function groupRows(
  * A recipe goes with all its rows. If it is larger than a part, it gets parts of
  * its own, cut between rows; a single row is never cut, even if it is larger.
  *
+ * The rows of photos never share a part with anything else, and go when there is
+ * nothing else to copy. The room refuses a whole message, so if the space is full,
+ * a photo must not take a recipe with it.
+ *
  * If the room refuses a part, the relay already has it and would send it whole
  * again. Connect a new relay, let it download, and go on with a smaller `size`.
  * `now` is the server's time, as in `copyToRelay`.
@@ -110,7 +117,7 @@ export function copyPartToRelay(
 ): PartResult {
   assertCanUpload(relay);
   const clock = createCopyClock(now);
-  const { recipes, others } = groupRows(differingRows(store, relay), store, relay);
+  const { recipes, others, photos } = groupRows(differingRows(store, relay), store, relay);
 
   const part: Changes = {};
   let partSize = ENVELOPE_SIZE;
@@ -132,34 +139,53 @@ export function copyPartToRelay(
     partSize += size;
   };
 
-  for (const [index, group] of [...recipes, ...others].entries()) {
-    const rows = readGroup(group);
-    if (rows.length === 0 || fits(rows.reduce((sum, { size }) => sum + size, 0))) {
-      rows.forEach(add);
-      continue;
-    }
-    if (isEmpty()) {
-      for (const row of rows) {
-        if (!isEmpty() && !fits(row.size)) {
-          break;
-        }
-        add(row);
+  /** Adds groups while they fit. Returns the index of the first one left out, if any. */
+  const addGroups = (groups: readonly (readonly Row[])[]): number | undefined => {
+    for (const [index, group] of groups.entries()) {
+      const rows = readGroup(group);
+      if (rows.length === 0 || fits(rows.reduce((sum, { size }) => sum + size, 0))) {
+        rows.forEach(add);
+        continue;
       }
+      if (isEmpty()) {
+        for (const row of rows) {
+          if (!isEmpty() && !fits(row.size)) {
+            break;
+          }
+          add(row);
+        }
+      }
+      return index;
     }
+    return undefined;
+  };
+  const notDone = (index: number): PartResult => ({
+    ...clock.result(),
+    done: false,
+    size: partSize,
+    recipesLeft: Math.max(0, recipes.length - index),
+  });
+
+  const leftOut = addGroups([...recipes, ...others]);
+  if (leftOut !== undefined) {
     applyStamped(relay, part);
-    return {
-      ...clock.result(),
-      done: false,
-      size: partSize,
-      recipesLeft: Math.max(0, recipes.length - index),
-    };
+    return notDone(leftOut);
   }
 
   const values = newerValues(store, relay, clock);
-  const hasValues = Object.keys(values).length > 0;
-  const valuesSize = hasValues ? sizeOf(values) : 0;
-  const done = isEmpty() || fits(valuesSize);
-  applyStamped(relay, part, done ? values : {});
-  const size = partSize + (done ? valuesSize : 0);
-  return { ...clock.result(), done, size: size === ENVELOPE_SIZE ? 0 : size, recipesLeft: 0 };
+  const valuesSize = Object.keys(values).length > 0 ? sizeOf(values) : 0;
+  const isWithValues = isEmpty() || fits(valuesSize);
+  applyStamped(relay, part, isWithValues ? values : {});
+  if (!isWithValues) {
+    return notDone(recipes.length);
+  }
+  partSize += valuesSize;
+  if (!isEmpty()) {
+    const done = photos.every((group) => readGroup(group).length === 0);
+    return { ...notDone(recipes.length), done };
+  }
+
+  const isAll = addGroups(photos) === undefined;
+  applyStamped(relay, part);
+  return { ...notDone(recipes.length), done: isAll, size: isEmpty() ? 0 : partSize };
 }

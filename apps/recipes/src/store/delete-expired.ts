@@ -4,6 +4,7 @@ import type { AppStore } from './create-store';
 import {
   type ClockReading,
   clockToText,
+  DELETE_PHOTO_AFTER_MS,
   expiredRecipes,
   lookAtClock,
   parseClock,
@@ -12,8 +13,10 @@ import { deleteMarkedRecipes } from './deletion-rule';
 import type { DeviceStorage } from './device-storage';
 import { mergeChanges } from './mergeable-content';
 import { deletedRecipesFromTable, hasRecipe } from './recently-deleted';
+import { deleteReplacedPhotos, replacedPhotos } from './recipe-photos';
 
 export const DELETION_CLOCK_KEY = 'recipes.deletionClock';
+export const PHOTO_CLOCK_KEY = 'recipes.photoClock';
 
 /** Looking more often than this changes nothing, and each look saves the store. */
 export const LOOK_EVERY_MS = 60 * 60_000;
@@ -75,59 +78,108 @@ export type ExpiryOptions = Readonly<{
   readClock: () => ClockReading | undefined;
 }>;
 
+/** Something that is deleted for good some time after it was marked with a date. */
+type Expiring = Readonly<{
+  key: string;
+  /** How long it is kept; that of a recipe by default. */
+  afterMs?: number;
+  marks: () => readonly Readonly<{ id: string; deletedAt: number }>[];
+  deleteThem: (ids: readonly string[]) => Promise<void>;
+  isThere: (id: string) => boolean;
+}>;
+
+/** Looks at the clock, and deletes those whose time is over. Returns the ids of those deleted. */
+async function expire(
+  { storage, memory, readClock }: ExpiryOptions,
+  { key, afterMs, marks, deleteThem, isThere }: Expiring,
+): Promise<readonly string[]> {
+  if (!isTimeToLook(marks(), () => parseClock(memory.getItem(key)), readClock())) {
+    return [];
+  }
+  // Saving also brings what other tabs did, such as recovering one. And if nothing can
+  // be saved, what is here may not be all there is.
+  if (!(await storage.save())) {
+    return [];
+  }
+  // From here to the deletion nothing waits for an event, so nothing can arrive in between.
+  const reading = readClock();
+  if (reading === undefined) {
+    return [];
+  }
+  const clock = lookAtClock(parseClock(memory.getItem(key)), marks(), reading);
+  memory.setItem(key, clockToText(clock));
+  const expired = expiredRecipes(clock, afterMs);
+  if (expired.length > 0) {
+    await deleteThem(expired);
+  }
+  // A merge may have recovered one while others were deleted.
+  return expired.filter((id) => !isThere(id));
+}
+
 /**
  * Looks at the clock, and deletes for good the recipes whose 60 days are over (see
  * `deletion-clock.ts`). Returns the ids of those deleted. Never rejects: it is tried again another time.
  */
-export async function deleteExpired({
-  store,
-  storage,
-  memory,
-  readClock,
-}: ExpiryOptions): Promise<readonly string[]> {
+export async function deleteExpired(options: ExpiryOptions): Promise<readonly string[]> {
+  const { store, storage } = options;
   try {
-    if (!isTimeToLook(store, memory, readClock())) {
-      return [];
-    }
-    // Saving also brings what other tabs did, such as recovering one. And if nothing can
-    // be saved, what is here may not be all there is.
-    if (!(await storage.save())) {
-      return [];
-    }
-    // From here to the deletion nothing waits for an event, so nothing can arrive in between.
-    const reading = readClock();
-    if (reading === undefined) {
-      return [];
-    }
-    const marks = deletedRecipesFromTable(store.getTable('recipes'));
-    const clock = lookAtClock(parseClock(memory.getItem(DELETION_CLOCK_KEY)), marks, reading);
-    memory.setItem(DELETION_CLOCK_KEY, clockToText(clock));
-    const expired = expiredRecipes(clock);
-    if (expired.length > 0) {
-      await deleteForGood(store, storage, expired);
-    }
-    // A merge may have recovered one while others were deleted.
-    return expired.filter((id) => !store.hasRow('recipes', id));
+    return await expire(options, {
+      key: DELETION_CLOCK_KEY,
+      marks: () => deletedRecipesFromTable(store.getTable('recipes')),
+      deleteThem: (ids) => deleteForGood(store, storage, ids),
+      isThere: (id) => store.hasRow('recipes', id),
+    });
   } catch (error) {
     console.error('The recently deleted recipes could not be checked', error);
     return [];
   }
 }
 
+/**
+ * The same for the photos that were replaced, whose 37 days are counted in the same way. Their
+ * deletion tells the room to delete them from the cloud, so only a device of a space does it: ask it
+ * with the server's clock. Nothing calls it yet (task S8.5 of the spec).
+ */
+export async function deleteExpiredPhotos(options: ExpiryOptions): Promise<readonly string[]> {
+  const { store, storage } = options;
+  // Of the space whose clock it is: what is said of a photo that isn't there tells nobody anything.
+  const marks = () =>
+    replacedPhotos(store, options.readClock()?.space).map(({ id, replacedAt }) => ({
+      id,
+      deletedAt: replacedAt,
+    }));
+  try {
+    if (marks().length === 0) {
+      return [];
+    }
+    return await expire(options, {
+      key: PHOTO_CLOCK_KEY,
+      afterMs: DELETE_PHOTO_AFTER_MS,
+      marks,
+      deleteThem: async (ids) => {
+        await storage.merge(() => mergeChanges(store, deleteReplacedPhotos(store, ids)));
+      },
+      isThere: (id) => store.hasRow('recipePhotos', id),
+    });
+  } catch (error) {
+    console.error('The replaced photos could not be checked', error);
+    return [];
+  }
+}
+
 function isTimeToLook(
-  store: AppStore,
-  memory: KeyValueStorage,
+  marks: ReturnType<Expiring['marks']>,
+  readLast: () => ReturnType<typeof parseClock>,
   reading: ClockReading | undefined,
 ): boolean {
   if (reading === undefined) {
     return false;
   }
-  const marks = deletedRecipesFromTable(store.getTable('recipes'));
   const isServer = reading.space !== undefined;
   if (marks.length === 0 && !isServer) {
     return false;
   }
-  const { last, hasSynced, seen } = parseClock(memory.getItem(DELETION_CLOCK_KEY));
+  const { last, hasSynced, seen } = readLast();
   if (isServer && !hasSynced) {
     return true;
   }

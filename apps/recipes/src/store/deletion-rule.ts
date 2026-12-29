@@ -44,6 +44,8 @@ const TABLE_RULES: {
   recipes: { marker: 'createdAt' },
   recipeIngredients: { marker: 'recipeId', recipe: 'recipeId' },
   recipeSteps: { marker: 'recipeId', recipe: 'recipeId' },
+  recipePhotos: { marker: 'recipeId', recipe: 'recipeId' },
+  photoPlaces: undefined, // Nothing deletes them.
   // Nothing in the app adds, edits or deletes these rows yet. Whatever does must
   // first choose a marker: a name may be corrected, so it isn't one.
   ingredients: undefined,
@@ -222,7 +224,7 @@ function changedSince(last: CheckedRows | undefined, rows: RowHashes): RowHashes
 }
 
 /** The cells to delete in a row that was deleted, which are those still there. */
-function deleteRest(left: Cells, deletedAt: string): Cells {
+export function deleteRest(left: Cells, deletedAt: string): Cells {
   return mapIds(left, ([, time = '']): Cells[string] => [undefined, timeToDelete(deletedAt, time)]);
 }
 

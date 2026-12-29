@@ -1,11 +1,13 @@
 import { type AppStore, createAppStore } from '@/store/create-store';
 import { checkDeletions } from '@/store/deletion-rule';
 import { exportContent, mergeContent } from '@/store/mergeable-content';
+import { photoSent } from '@/store/recipe-photos';
 import { addRecipe, deleteRecipe, getRecipe, listRecipeIds, updateRecipe } from '@/store/recipes';
 import { addSampleRecipes } from '@/store/sample-recipes';
 import { orphansIn, pastaInput, randomFrom, SAMPLE_IDS } from '@/store/__tests__/helpers';
 
 import { MAX_WAIT_MS, QUIET_MS } from '../scheduler';
+import { SPACE } from './fake-room';
 import {
   createFakeDevice,
   createFakeSpace,
@@ -170,6 +172,46 @@ it('lets a deletion win over an edit made meanwhile, on every device and in the 
   expectEqual(one, two);
 });
 
+it('leaves one photo for a recipe when two devices picked one each', async () => {
+  const one = await settledDevice(fillWith(1));
+  const two = await settledDevice();
+  const [recipeId = ''] = one.store.getRowIds('recipes');
+  for (const [index, { store }] of [one, two].entries()) {
+    store.setCell('recipes', recipeId, 'photoUri', 'photo:x'); // Without one, it was taken away.
+    photoSent(store, { photoId: `photo ${index}`, recipeId, pickedAt: index }, SPACE, Date.now());
+  }
+  await pass(MINUTE);
+  expectEqual(one, two);
+  const { 'photo 0': older, 'photo 1': newer } = one.store.getTable('recipePhotos');
+  expect([typeof older?.replacedAt, newer?.replacedAt]).toEqual(['number', null]);
+});
+
+it('corrects the date of a photo that was picked with a clock ahead', async () => {
+  const one = await settledDevice(fillWith(1));
+  const [recipeId = ''] = one.store.getRowIds('recipes');
+  one.store.setCell('recipes', recipeId, 'photoPickedAt', Date.now() + 1e10);
+  await pass(MINUTE);
+  expect(one.store.getCell('recipes', recipeId, 'photoPickedAt')).toBeLessThanOrEqual(Date.now());
+});
+
+it('sends which photo was replaced also if the other one comes at the very end', async () => {
+  const one = await settledDevice(fillWith(1));
+  const [recipeId = ''] = one.store.getRowIds('recipes');
+  one.store.setCell('recipes', recipeId, 'photoUri', 'photo:x');
+  photoSent(one.store, { photoId: 'mine', recipeId, pickedAt: 1 }, SPACE, Date.now());
+  one.onStep = (step) => {
+    // Only the last `receive` comes after this.
+    if (step === 'send' && !space.server.hasRow('recipePhotos', 'theirs')) {
+      const row = { recipeId, pickedAt: 2, replacedAt: null };
+      space.server.setRow('recipePhotos', 'theirs', row);
+      one.relay.merge(space.server);
+    }
+  };
+  await pass(MINUTE);
+  expect(typeof space.server.getCell('recipePhotos', 'mine', 'replacedAt')).toBe('number');
+  expect(space.server.getCell('recipePhotos', 'theirs', 'replacedAt')).toBeNull();
+});
+
 it('also deletes from the server what only a newer version of the app knows', async () => {
   const [one, two] = [await settledDevice(fillWith(2)), await settledDevice()];
   const [id = ''] = listRecipeIds(one.store);
@@ -208,6 +250,24 @@ describe('a large upload', () => {
     expect(falling).toEqual([...falling].sort((a, b) => b - a));
     expect(lastOf(device.progress)).toMatchObject({ isWorking: false, recipesLeft: 0 });
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('sends a photo once the server has its recipe, however small both are', async () => {
+    const device = await settledDevice(fillWith(1));
+    const seen: number[][] = [];
+    device.onStep = (step) => {
+      if (step === 'send') {
+        seen.push(['recipes', 'recipePhotos'].map((id) => space.server.getRowIds(id).length));
+      }
+    };
+    const recipeId = addRecipe(device.store, pastaInput());
+    photoSent(device.store, { photoId: 'one', recipeId, pickedAt: 1 }, SPACE, Date.now());
+    await pass(MINUTE);
+    expect(seen.slice(0, 2)).toEqual([
+      [1, 0],
+      [2, 0],
+    ]);
+    expect(space.server.getRowIds('recipePhotos')).toEqual(['one']);
   });
 
   it('takes a smaller size for the next parts', async () => {

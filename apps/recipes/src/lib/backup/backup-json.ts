@@ -30,6 +30,8 @@ export type BackupRecipe = Omit<Recipe, 'photoUri' | 'ingredients' | 'steps'> &
     photo?: string;
     /** A photo that is a link to the web, as some imports have. */
     photoUrl?: string;
+    /** When the person picked that photo or link. A file of before this doesn't say it. */
+    photoPickedAt?: number;
     /** When it was marked as a favorite, if it is one. */
     favoriteAt?: number;
     /** When it was deleted, if it is in «Eliminadas recientemente». */
@@ -109,6 +111,8 @@ export function backupToJson({ createdAt, recipes, weeks }: BackupData): string 
       ...recipe,
       createdAt: dateText(recipe.createdAt),
       updatedAt: dateText(recipe.updatedAt),
+      photoPickedAt:
+        recipe.photoPickedAt === undefined ? undefined : dateText(recipe.photoPickedAt),
       favoriteAt: recipe.favoriteAt === undefined ? undefined : dateText(recipe.favoriteAt),
       deletedAt: recipe.deletedAt === undefined ? undefined : dateText(recipe.deletedAt),
     })),
@@ -177,7 +181,7 @@ function parseIngredient(fields: Fields) {
 
 /** Throws if anything in it is wrong. */
 function parseRecipe(fields: Fields): BackupRecipe {
-  const { photo, photoUrl, favoriteAt, deletedAt } = fields;
+  const { photo, photoUrl, photoPickedAt, favoriteAt, deletedAt } = fields;
   const text = (id: string) => check(fields[id] ?? '', isText);
   const updatedAt = parseDateOrOldest(fields.updatedAt);
   const recipe: BackupRecipe = {
@@ -201,6 +205,7 @@ function parseRecipe(fields: Fields): BackupRecipe {
     })),
     ...(typeof photo === 'string' && { photo }),
     ...(typeof photoUrl === 'string' && isWebUrl(photoUrl) && { photoUrl }),
+    ...(photoPickedAt !== undefined && { photoPickedAt: parseDateOrOldest(photoPickedAt) }),
     ...(favoriteAt !== undefined && { favoriteAt: parseDateOrOldest(favoriteAt) }),
     // Whatever it says, the recipe was deleted: it must never show as a normal one. 0 is no date.
     ...(deletedAt !== undefined &&
@@ -260,6 +265,7 @@ export function canRestoreRecipe(recipe: BackupRecipe): boolean {
   const {
     createdAt,
     updatedAt,
+    photoPickedAt: _photoPickedAt,
     favoriteAt: _favoriteAt,
     deletedAt: _deletedAt,
     ...fields

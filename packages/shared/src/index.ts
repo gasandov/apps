@@ -7,6 +7,7 @@ export {
   bytesOf,
   type GoogleAccess,
   MAX_RECORD,
+  MAX_ROOM,
   readGoogleAccess,
   SYNC_PING,
   weighCell,

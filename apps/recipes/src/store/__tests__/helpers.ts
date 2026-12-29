@@ -51,10 +51,10 @@ export function expectSame(a: AppStore, b: AppStore): void {
 
 /** Rows that belong to a recipe that isn't there. */
 export function orphansIn(store: AppStore): string[] {
-  const { recipeIngredients, recipeSteps, menuItems, recipeMessages, favorites } =
+  const { recipeIngredients, recipeSteps, recipePhotos, menuItems, recipeMessages, favorites } =
     store.getTables();
-  const owners = [recipeIngredients, recipeSteps, menuItems, recipeMessages].flatMap((rows) =>
-    Object.values(rows ?? {}).map((row) => row.recipeId),
+  const owners = [recipeIngredients, recipeSteps, recipePhotos, menuItems, recipeMessages].flatMap(
+    (rows) => Object.values(rows ?? {}).map((row) => row.recipeId),
   );
   return [...owners, ...Object.keys(favorites ?? {})].filter((id) => !store.hasRow('recipes', id));
 }

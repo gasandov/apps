@@ -15,7 +15,7 @@ Deleting a recipe is final, and with sync it reaches every device, also when som
 ## Decision
 Option 1. A deleted recipe is only marked with the date, which syncs like any other change. It leaves the lists, the menu and the grocery list, and shows in «Eliminadas recientemente», from where any device can recover it. After 30 days it is really deleted.
 
-The same 30 days apply to a photo that loses against another one: when two devices have different photos for one recipe, the most recent one shows and the other can be recovered (task S8).
+The same 30 days apply to a photo that loses against another one: when two devices have different photos for one recipe, the most recent one shows and the other can be recovered (task S8). It is really deleted after 37 ([0034](0034-photos-in-the-cloud.md)).
 
 ## Amendment: really deleted after 60 days (2026-12-28)
 A recipe recovered on a device without internet could still be lost: another device deleted it for good after 30 days, and that deletion won. The owner chose to **wait 60 days before deleting automatically**. The other options were that a recovery always wins, which needs more rules, or leaving it as it was.

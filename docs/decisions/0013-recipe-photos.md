@@ -63,5 +63,5 @@ approved adding `expo-image-manipulator`.
   size. Deleting a photo deletes its thumbnail.
 - Sync (0009) must upload photos to R2. `photo:` URIs are local to one device,
   so `photoUri` never syncs ([0028](0028-sync-through-a-relay-store.md)): it is
-  always this device's own copy. A separate `remotePhoto` cell will sync the
-  photo itself (spec task S8).
+  always this device's own copy. The photos in the cloud have a table of their
+  own ([0034](0034-photos-in-the-cloud.md)).

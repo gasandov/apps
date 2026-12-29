@@ -25,8 +25,9 @@ const SYNCED_TABLES = {
     baseServings: true,
     prepMinutes: true,
     cookMinutes: true,
-    // Points to a file that only this device has, so it never syncs (decision 0013).
+    // Points to a file that only this device has, so it never syncs (decision 0013). What syncs is `recipePhotos`.
     photoUri: false,
+    photoPickedAt: false,
     sourceUrl: true,
     sourceType: true,
     createdAt: true,
@@ -35,6 +36,9 @@ const SYNCED_TABLES = {
   },
   recipeIngredients: true,
   recipeSteps: true,
+  recipePhotos: true,
+  // What this device knows. In another space it isn't true.
+  photoPlaces: false,
   ingredients: true,
   favorites: true,
   menus: true,

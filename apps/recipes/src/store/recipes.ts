@@ -6,6 +6,7 @@ import type { Table } from 'tinybase/with-schemas';
 
 import type { AppSchemas, AppStore } from './create-store';
 import { hasRecipe, liveRecipes } from './recently-deleted';
+import { dateOfPick } from './recipe-photos';
 
 export type { SourceType };
 
@@ -79,7 +80,8 @@ export function validateRecipe(input: RecipeInput): void {
   }
 }
 
-function recipeCells(input: RecipeInput) {
+/** `photoPickedAt` is that of `input.photoUri`. */
+function recipeCells(input: RecipeInput, photoPickedAt: number) {
   return {
     title: input.title.trim(),
     description: input.description ?? '',
@@ -90,6 +92,7 @@ function recipeCells(input: RecipeInput) {
     prepMinutes: input.prepMinutes ?? null,
     cookMinutes: input.cookMinutes ?? null,
     photoUri: input.photoUri ?? '',
+    photoPickedAt: input.photoUri ? photoPickedAt : 0,
     sourceUrl: input.sourceUrl ?? '',
     sourceType: input.sourceType ?? 'manual',
   };
@@ -97,7 +100,7 @@ function recipeCells(input: RecipeInput) {
 
 function childRowIds(
   store: AppStore,
-  tableId: 'recipeIngredients' | 'recipeSteps' | 'menuItems' | 'recipeMessages',
+  tableId: 'recipeIngredients' | 'recipeSteps' | 'recipePhotos' | 'menuItems' | 'recipeMessages',
   recipeId: string,
 ): string[] {
   return store
@@ -172,7 +175,7 @@ export function addRecipe(
   store.transaction(() => {
     // Every cell is written: a default has no time, so after a deletion it would not count.
     const dates = { createdAt: now, updatedAt: now, deletedAt: null };
-    store.setRow('recipes', id, { ...recipeCells(input), ...dates });
+    store.setRow('recipes', id, { ...recipeCells(input, dateOfPick(store, id, now)), ...dates });
     writeChildren(store, id, input, deps);
   });
   return id;
@@ -207,7 +210,7 @@ export function recipeFromTables(id: string, tables: RecipeTables): Recipe | und
     .filter((step) => step.recipeId === id)
     .sort((a, b) => a.position - b.position)
     .map((step) => step.text);
-  const { deletedAt: _deletedAt, ...saved } = row;
+  const { deletedAt: _deletedAt, photoPickedAt: _pickedAt, ...saved } = row;
   return { id, ...saved, ingredients, steps };
 }
 
@@ -268,9 +271,12 @@ export function updateRecipe(
   // Always later than the version it replaces, also after a wrong clock was corrected:
   // restoring a backup compares these dates to find the most recent edit.
   const lastUpdate = store.getCell('recipes', id, 'updatedAt') ?? 0;
-  const updatedAt = Math.max(deps.now(), lastUpdate + 1);
+  const now = deps.now();
+  const updatedAt = Math.max(now, lastUpdate + 1);
+  const { photoUri, photoPickedAt } = store.getRow('recipes', id);
+  const pickedAt = photoUri === input.photoUri ? (photoPickedAt ?? 0) : dateOfPick(store, id, now);
   store.transaction(() => {
-    store.setPartialRow('recipes', id, { ...recipeCells(input), updatedAt });
+    store.setPartialRow('recipes', id, { ...recipeCells(input, pickedAt), updatedAt });
     writeChildren(store, id, input, deps);
   });
   return true;
@@ -292,6 +298,9 @@ export function deleteRecipe(store: AppStore, id: string): boolean {
     }
     for (const rowId of childRowIds(store, 'recipeMessages', id)) {
       store.delRow('recipeMessages', rowId);
+    }
+    for (const rowId of childRowIds(store, 'recipePhotos', id)) {
+      store.delRow('recipePhotos', rowId);
     }
     store.delRow('favorites', id);
     store.delRow('recipes', id);
