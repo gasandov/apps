@@ -1,5 +1,5 @@
 import { Link } from 'expo-router';
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useMemo, useRef, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { FieldButton } from '@/components/fields/field-button';
@@ -13,6 +13,7 @@ import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useChefCook } from '@/hooks/use-chef-cook';
+import { useOnChange } from '@/hooks/use-on-change';
 import { es } from '@/i18n/es';
 import {
   MAX_COOK_INGREDIENTS,
@@ -45,8 +46,9 @@ export default function CookWithScreen() {
   const [available, setAvailable] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
-  const resultsTop = useRef(0);
-  const scrollToResults = useRef(false);
+  const [resultsTop, setResultsTop] = useState(0);
+  // Only what the person does in the pager: changing the ingredients also goes to the first page.
+  const [pageTurns, setPageTurns] = useState(0);
   const strings = es.cookWith;
 
   const saved = useMemo(
@@ -87,16 +89,11 @@ export default function CookWithScreen() {
 
   function changePage(next: number) {
     setPage(next);
-    scrollToResults.current = true;
+    setPageTurns((turns) => turns + 1);
   }
 
   // After the new page is drawn: it can be shorter, and iOS keeps the scroll within the content.
-  useEffect(() => {
-    if (scrollToResults.current) {
-      scrollToResults.current = false;
-      scrollView.current?.scrollTo({ y: resultsTop.current, animated: false });
-    }
-  }, [page]);
+  useOnChange(pageTurns, () => scrollView.current?.scrollTo({ y: resultsTop, animated: false }));
 
   function add(text: string) {
     const added = parseIngredientInput(text, available);
@@ -138,7 +135,7 @@ export default function CookWithScreen() {
       <View
         className="gap-5"
         onLayout={({ nativeEvent: { layout } }) => {
-          resultsTop.current = layout.y + layout.height;
+          setResultsTop(layout.y + layout.height);
         }}
       >
         <Text className="text-muted-foreground">{strings.intro}</Text>
