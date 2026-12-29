@@ -11,6 +11,7 @@ type ServingsStepperProps = Readonly<{
   servings: number;
   /** Defaults to "Porciones"; the recipe form says what the number stands for. */
   label?: string;
+  isDisabled?: boolean;
   onChange: (servings: number) => void;
 }>;
 
@@ -18,6 +19,7 @@ type ServingsStepperProps = Readonly<{
 export function ServingsStepper({
   servings,
   label = es.recipeDetail.servings,
+  isDisabled = false,
   onChange,
 }: ServingsStepperProps) {
   function change(step: number) {
@@ -38,7 +40,7 @@ export function ServingsStepper({
           variant="secondary"
           className="h-11 w-11 rounded-full p-0"
           accessibilityLabel={es.recipeDetail.fewerServings}
-          isDisabled={servings <= MIN_SERVINGS}
+          isDisabled={isDisabled || servings <= MIN_SERVINGS}
           onPress={() => change(-1)}
         >
           <Icon name="minus" size={20} colorClassName="accent-secondary-foreground" />
@@ -55,7 +57,7 @@ export function ServingsStepper({
         <Button
           className="h-11 w-11 rounded-full p-0"
           accessibilityLabel={es.recipeDetail.moreServings}
-          isDisabled={servings >= MAX_SERVINGS}
+          isDisabled={isDisabled || servings >= MAX_SERVINGS}
           onPress={() => change(1)}
         >
           <Icon name="plus" size={20} colorClassName="accent-primary-foreground" />

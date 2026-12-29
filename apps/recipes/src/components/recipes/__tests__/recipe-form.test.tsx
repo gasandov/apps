@@ -1,10 +1,16 @@
-import { act, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
+import {
+  act,
+  type ComponentProps,
+  type PropsWithChildren,
+  type ReactNode,
+  StrictMode,
+} from 'react';
 
 import type { PhotoPicker } from '@/components/recipes/photo-picker';
 import type * as Form from '@/components/recipes/recipe-form';
 import { createTestRoot } from '@/components/sync/__tests__/react-root';
 import { es } from '@/i18n/es';
-import { draftFromRecipe } from '@/lib/recipe-draft';
+import { draftFromRecipe, emptyDraft } from '@/lib/recipe-draft';
 import { createAppStore } from '@/store/create-store';
 import { addRecipe, getRecipe } from '@/store/recipes';
 import { pastaInput, testDeps } from '@/store/__tests__/helpers';
@@ -149,6 +155,8 @@ it('saves nothing yet if it is deleted while the photo is saved', async () => {
   expect(mockShown.message).toBe(deleted.message);
   expect(onSave).not.toHaveBeenCalled();
   expect(onSaveAsNew).not.toHaveBeenCalled();
+  await press(deleted.saveAsNew);
+  expect(onSaveAsNew).toHaveBeenCalledTimes(1);
 });
 
 /** A photo that takes until the test says so. */
@@ -275,4 +283,20 @@ describe('a recipe that can not be saved', () => {
     expect(mockShown.message).toBe(saveFailed);
     expect(mockRemoveUnused).not.toHaveBeenCalled();
   });
+});
+
+it('is saved once also as React runs it in development', async () => {
+  await act(async () => root.unmount());
+  root = createTestRoot();
+  const draft = { ...emptyDraft(), title: 'Mole', steps: ['Muele.'] };
+  await act(async () =>
+    root.render(
+      <StrictMode>
+        <RecipeForm initialDraft={draft} onCancel={onCancel} onSave={onSave} />
+      </StrictMode>,
+    ),
+  );
+  await pressTwice();
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(onLeave).toHaveBeenCalledTimes(1);
 });

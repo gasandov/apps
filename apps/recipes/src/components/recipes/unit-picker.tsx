@@ -1,4 +1,7 @@
+import { use } from 'react';
+
 import { SelectField } from '@/components/fields/select-field';
+import { FormLockContext } from '@/components/recipes/form-lock';
 import { es } from '@/i18n/es';
 import { UNIT_CODES, type UnitCode } from '@apps/shared';
 
@@ -30,6 +33,7 @@ export function UnitPicker({ value, quantity, label, onChange }: UnitPickerProps
         label: unit === 'toTaste' ? es.recipeForm.toTaste : es.units[unit][form],
       }))}
       value={value}
+      isDisabled={use(FormLockContext)}
       onChange={onChange}
     />
   );
