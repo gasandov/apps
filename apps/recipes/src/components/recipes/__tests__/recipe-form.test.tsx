@@ -17,10 +17,21 @@ const mockPhoto = {
   release: jest.fn(),
   remove: jest.fn(),
 };
+/** The guard that asks before leaving: whether it is on, as `usePreventRemove` does it. */
+const mockGuard = { isWanted: false, isOn: false };
+const mockRemoveUnused = jest.fn();
 const mockInside = ({ children }: PropsWithChildren) => children;
 const mockNothing = () => null;
 
-jest.mock('expo-router', () => ({ usePreventRemove: () => () => undefined }));
+jest.mock('expo-router', () => ({
+  usePreventRemove(isWanted: boolean) {
+    jest.requireActual('react').useEffect(() => {
+      Object.assign(mockGuard, { isWanted, isOn: isWanted });
+    }, [isWanted]); // Once turned off by hand, only a change turns it on again.
+    return () => void (mockGuard.isOn = false);
+  },
+}));
+jest.mock('@/hooks/use-remove-photo', () => ({ useRemovePhoto: () => mockRemoveUnused }));
 jest.mock('react-native', () => ({
   Platform: { OS: 'web' },
   KeyboardAvoidingView: mockInside,
@@ -68,12 +79,13 @@ jest.mock('@/lib/photo-storage', () => ({
 // Not a normal import, which would run before what the mocks above use.
 const { RecipeForm } = jest.requireActual<typeof Form>('@/components/recipes/recipe-form');
 
-const { save, cancel, saving, photoSaveFailed, deleted } = es.recipeForm;
+const { save, cancel, saving, photoSaveFailed, saveFailed, deleted } = es.recipeForm;
 const press = (label: string) => act(async () => mockButtons.get(label)?.());
 let root: ReturnType<typeof createTestRoot>;
 let isDeleted: boolean;
-const onSave = jest.fn();
-const onSaveAsNew = jest.fn();
+const onLeave = jest.fn();
+const onSave = jest.fn(() => onLeave);
+const onSaveAsNew = jest.fn(() => onLeave);
 const onCancel = jest.fn();
 
 beforeEach(async () => {
@@ -214,4 +226,53 @@ it('frees each picked photo once it is not shown, and the last one on closing', 
   expect(mockPhoto.release).not.toHaveBeenCalledWith('blob:b');
   await act(async () => root.unmount());
   expect(mockPhoto.release).toHaveBeenCalledWith('blob:b');
+});
+
+describe('a recipe that can not be saved', () => {
+  const failure = new Error('No');
+  const fail = () => {
+    throw failure;
+  };
+  let error: jest.SpyInstance;
+  beforeEach(() => {
+    error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockPhoto.keptAs = (uri) => (uri === 'blob:a' ? 'photo:kept' : uri);
+  });
+  afterEach(() => error.mockRestore());
+
+  it.each([
+    ['the original', save, onSave],
+    ['a new one', deleted.saveAsNew, onSaveAsNew],
+  ])('says so, goes on asking before leaving, and can try again: %s', async (_, label, saver) => {
+    await act(async () => mockShown.photo?.onChange('blob:a'));
+    expect(mockGuard.isOn).toBe(true);
+    if (label !== save) {
+      isDeleted = true;
+      await press(save);
+    }
+    saver.mockImplementationOnce(fail);
+    await press(label);
+    expect(mockShown.message).toBe(saveFailed);
+    expect(error).toHaveBeenCalledWith(expect.any(String), failure);
+    expect(mockGuard.isOn).toBe(true);
+    expect(onLeave).not.toHaveBeenCalled();
+    // What was picked is still there, and what was kept of it isn't needed.
+    expect(mockShown.photo?.uri).toBe('blob:a');
+    expect(mockPhoto.release).not.toHaveBeenCalledWith('blob:a');
+    expect(mockRemoveUnused).toHaveBeenCalledWith('photo:kept');
+
+    await press(label);
+    expect(saver).toHaveBeenCalledTimes(2);
+    expect(saver).toHaveBeenLastCalledWith(expect.objectContaining({ photoUri: 'photo:kept' }));
+    expect(onLeave).toHaveBeenCalledTimes(1);
+    expect(mockGuard.isOn).toBe(false);
+  });
+
+  it('never deletes the photo that the recipe already had', async () => {
+    await act(async () => mockShown.photo?.onChange('photo:old'));
+    onSave.mockImplementationOnce(fail);
+    await press(save);
+    expect(mockShown.message).toBe(saveFailed);
+    expect(mockRemoveUnused).not.toHaveBeenCalled();
+  });
 });

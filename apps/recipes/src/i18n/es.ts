@@ -424,6 +424,7 @@ export const es = {
     photoFailed: 'No se pudo cargar la foto. Intenta de nuevo.',
     saving: 'Guardando…',
     photoSaveFailed: 'No se pudo guardar la foto. Intenta de nuevo o quítala.',
+    saveFailed: 'No se pudo guardar la receta. Lo que escribiste sigue aquí; intenta de nuevo.',
     fixErrors: 'Revisa los campos marcados.',
     /** The recipe being edited was deleted in another tab. */
     deleted: {
@@ -723,6 +724,7 @@ export const es = {
     repeated: (title: string) => `«${title}» ya está en ese día y tiempo de comida.`,
     meal: 'Tiempo de comida',
     add: 'Agregar al menú',
+    addFailed: 'No se pudo agregar el platillo. Intenta de nuevo.',
     save: 'Guardar',
     cancel: 'Cancelar',
     remove: 'Quitar del menú',

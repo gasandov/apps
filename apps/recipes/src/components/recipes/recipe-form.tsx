@@ -15,6 +15,7 @@ import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useFormRows } from '@/hooks/use-form-rows';
+import { useRemovePhoto } from '@/hooks/use-remove-photo';
 import { es } from '@/i18n/es';
 import { createFormSaving } from '@/lib/form-saving';
 import { removeAt, replaceAt } from '@/lib/list-edit';
@@ -32,18 +33,24 @@ import { fieldsToReview } from '@/lib/import/review';
 import type { MissingField } from '@apps/shared';
 import type { RecipeInput } from '@/store/recipes';
 
+/**
+ * Saves the recipe, or throws. Returns how to leave the form, which is called only then: until it
+ * is saved, leaving still asks first. After an error it may be called again for the same recipe.
+ */
+type SaveRecipe = (input: RecipeInput) => () => void;
+
 type RecipeFormProps = Readonly<{
   initialDraft: RecipeDraft;
   /** Set for an imported draft: what the import did not find. Shows the review banner. */
   review?: readonly MissingField[];
-  onSave: (input: RecipeInput) => void;
+  onSave: SaveRecipe;
   onCancel: () => void;
   /** Set when editing a saved recipe, which another tab may change or delete meanwhile. */
   editing?: Readonly<{
     isDeleted: () => boolean;
     /** The photo to keep in place of `uri`, in case that one is gone. */
     photoToKeep: (uri: string) => string;
-    onSaveAsNew: (input: RecipeInput) => void;
+    onSaveAsNew: SaveRecipe;
   }>;
 }>;
 
@@ -56,7 +63,7 @@ const NO_ERRORS: DraftErrors = { fields: {}, ingredients: {} };
 export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: RecipeFormProps) {
   const [draft, setDraft] = useState(initialDraft);
   const [triedToSave, setTriedToSave] = useState(false);
-  const [photoError, setPhotoError] = useState<string | undefined>();
+  const [saveError, setSaveError] = useState<string | undefined>();
   // Found out when saving, and said. From then on it saves a new recipe, unless the original
   // is recovered meanwhile.
   const [deleted, setDeleted] = useState(false);
@@ -75,6 +82,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
   const flag = (...fields: MissingField[]) =>
     fields.some((field) => toReview.includes(field)) ? 'border-highlight' : 'border-border';
   const scrollView = useRef<ScrollViewInstance>(null);
+  const removeUnusedPhoto = useRemovePhoto();
 
   function update(changes: Partial<RecipeDraft>) {
     setDraft((current) => ({ ...current, ...changes }));
@@ -121,7 +129,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
       return;
     }
     formSaving.start();
-    setPhotoError(undefined);
+    setSaveError(undefined);
     const pickedUri = result.input.photoUri ?? '';
     let photoUri: string;
     try {
@@ -130,16 +138,28 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
     } catch {
       if (!formSaving.isClosed()) {
         formSaving.stop();
-        setPhotoError(form.photoSaveFailed);
+        setSaveError(form.photoSaveFailed);
       }
       return;
     }
     const isGone = editing?.isDeleted() === true;
     const deletedMeanwhile = !deleted && isGone;
     if (!formSaving.isClosed() && !deletedMeanwhile) {
+      const saveRecipe = isGone && editing ? editing.onSaveAsNew : onSave;
+      let leaveForm: () => void;
+      try {
+        leaveForm = saveRecipe({ ...result.input, photoUri });
+      } catch (error) {
+        console.error('The recipe could not be saved', error);
+        if (photoUri !== pickedUri) {
+          removeUnusedPhoto(photoUri); // The next try keeps the picked one again.
+        }
+        formSaving.stop();
+        setSaveError(form.saveFailed);
+        return;
+      }
       stopGuarding();
-      const handOver = isGone && editing ? editing.onSaveAsNew : onSave;
-      handOver({ ...result.input, photoUri });
+      leaveForm();
       return;
     }
     if (photoUri !== pickedUri) {
@@ -182,7 +202,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
         <PhotoPicker
           uri={draft.photoUri}
           onChange={(photoUri) => {
-            setPhotoError(undefined);
+            setSaveError(undefined);
             update({ photoUri });
           }}
         />
@@ -340,7 +360,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
           space="sm"
           className={`w-full self-center py-3 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
         >
-          <FieldError message={showErrors ? form.fixErrors : (photoError ?? deletedMessage)} />
+          <FieldError message={showErrors ? form.fixErrors : (saveError ?? deletedMessage)} />
           <HStack space="md">
             <Button variant="outline" className="min-h-12" isDisabled={saving} onPress={cancel}>
               <ButtonText>{review ? es.importReview.discard : form.cancel}</ButtonText>

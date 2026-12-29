@@ -1,6 +1,7 @@
 import { act, type ComponentProps, type PropsWithChildren, type Ref } from 'react';
 
 import type * as EditScreen from '@/app/recipes/edit/[id]';
+import type * as NewScreen from '@/app/recipes/new';
 import type * as DetailScreen from '@/app/recipes/[id]';
 import type * as DeletedScreen from '@/app/recipes/deleted';
 import type { ConfirmDialog } from '@/components/confirm-dialog';
@@ -83,7 +84,7 @@ jest.mock('@/hooks/use-recipe-chat', () => ({ forgetRecipeChat: jest.fn() }));
 jest.mock('@/hooks/use-remove-photo', () => ({ useRemovePhoto: () => jest.fn() }));
 jest.mock('@/hooks/use-today', () => ({ useToday: () => new Date() }));
 jest.mock('@/lib/focus-on', () => ({ focusOn: (element: unknown) => mockFocusOn(element) }));
-jest.mock('@/lib/uuid', () => ({}));
+jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
 jest.mock('@/store/store-provider', () => ({
   useAppStore: () => mockNow.store,
   useDeviceStorage: () => ({ merge: mockNow.merge, save: async () => true }),
@@ -91,6 +92,7 @@ jest.mock('@/store/store-provider', () => ({
 
 // Not normal imports, which would run before what the mocks above use.
 const { default: Edit } = jest.requireActual<typeof EditScreen>('@/app/recipes/edit/[id]');
+const { default: New } = jest.requireActual<typeof NewScreen>('@/app/recipes/new');
 const { default: Detail } = jest.requireActual<typeof DetailScreen>('@/app/recipes/[id]');
 const { default: Deleted } = jest.requireActual<typeof DeletedScreen>('@/app/recipes/deleted');
 
@@ -152,6 +154,23 @@ it('editing a recipe that is recently deleted finds it deleted, until it is reco
   expect(mockScreen.form?.editing?.isDeleted()).toBe(true);
   recoverRecipe(store, id);
   expect(mockScreen.form?.editing?.isDeleted()).toBe(false);
+});
+
+it.each([
+  ['a new recipe', New, () => mockScreen.form?.onSave],
+  ['a deleted one, as new', Edit, () => mockScreen.form?.editing?.onSaveAsNew],
+])('saving %s again after an error leaves only one', async (_, Screen, save) => {
+  await open(Screen);
+  const failing = store.addTableListener('recipes', () => {
+    throw new Error('No');
+  });
+  expect(() => save()?.(pastaInput({ title: 'Pozole' }))).toThrow('No');
+  store.delListener(failing);
+  save()?.(pastaInput({ title: 'Pozole rojo' }));
+  const added = Object.entries(store.getTable('recipes')).filter(([rowId]) => rowId !== id);
+  expect(added).toMatchObject([[expect.any(String), { title: 'Pozole rojo' }]]);
+  const lines = Object.values(store.getTable('recipeIngredients'));
+  expect(lines.filter(({ recipeId }) => recipeId !== id)).toHaveLength(2);
 });
 
 describe('«Eliminadas recientemente»', () => {
