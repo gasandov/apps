@@ -170,6 +170,19 @@ it('lets a deletion win over an edit made meanwhile, on every device and in the 
   expectEqual(one, two);
 });
 
+it('leaves one photo for a recipe when two devices picked one each', async () => {
+  const one = await settledDevice(fillWith(1));
+  const two = await settledDevice();
+  const [recipeId = ''] = one.store.getRowIds('recipes');
+  for (const [index, { store }] of [one, two].entries()) {
+    store.setRow('recipePhotos', `photo ${index}`, { recipeId, pickedAt: index, replacedAt: null });
+  }
+  await pass(MINUTE);
+  expectEqual(one, two);
+  const { 'photo 0': older, 'photo 1': newer } = one.store.getTable('recipePhotos');
+  expect([typeof older?.replacedAt, newer?.replacedAt]).toEqual(['number', null]);
+});
+
 it('also deletes from the server what only a newer version of the app knows', async () => {
   const [one, two] = [await settledDevice(fillWith(2)), await settledDevice()];
   const [id = ''] = listRecipeIds(one.store);
@@ -211,16 +224,20 @@ describe('a large upload', () => {
   });
 
   it('sends a photo once the server has its recipe, however small both are', async () => {
-    const device = newDevice(fillWith(1));
-    const [recipeId = ''] = device.store.getRowIds('recipes');
-    device.store.setRow('recipePhotos', 'one', { recipeId, pickedAt: 1, replacedAt: null });
-    const seen: string[][] = [];
+    const device = await settledDevice(fillWith(1));
+    const seen: number[][] = [];
     device.onStep = (step) => {
-      if (step === 'send') seen.push(space.server.getTableIds().sort());
+      if (step === 'send') {
+        seen.push(['recipes', 'recipePhotos'].map((id) => space.server.getRowIds(id).length));
+      }
     };
-    device.connect();
+    const recipeId = addRecipe(device.store, pastaInput());
+    device.store.setRow('recipePhotos', 'one', { recipeId, pickedAt: 1, replacedAt: null });
     await pass(MINUTE);
-    expect(seen).toEqual([[], ['recipeIngredients', 'recipeSteps', 'recipes']]);
+    expect(seen.slice(0, 2)).toEqual([
+      [1, 0],
+      [2, 0],
+    ]);
     expect(space.server.getRowIds('recipePhotos')).toEqual(['one']);
   });
 
