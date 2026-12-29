@@ -1,8 +1,9 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError } from '@/lib/chef/client';
 import type { ChefErrorKind, CookReply, CookRequest } from '@/lib/chef/types';
+import { createLock } from '@/lib/lock';
 
 export type ChefCook = Readonly<{
   pending: boolean;
@@ -10,40 +11,39 @@ export type ChefCook = Readonly<{
   error: ChefErrorKind | null;
   reply: CookReply | null;
   ask: (request: CookRequest) => void;
+  /** Forgets the tips, also those CHEF is still writing. */
   reset: () => void;
 }>;
 
+type Status = Pick<ChefCook, 'pending' | 'error' | 'reply'>;
+
+const IDLE: Status = { pending: false, error: null, reply: null };
+
 /** Asks CHEF for tips on the best local matches. One CHEF use per call. */
 export function useChefCook(): ChefCook {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<ChefErrorKind | null>(null);
-  const [reply, setReply] = useState<CookReply | null>(null);
+  const [status, setStatus] = useState(IDLE);
+  // Each request uses one of the day, so a second press must not send another.
+  const [lock] = useState(createLock);
 
-  const ask = useCallback(
-    (request: CookRequest) => {
-      if (pending) return;
-      setPending(true);
-      setError(null);
-      chefClient
-        .cook(request)
-        .then(
-          (tips) => {
-            if (tips.picks.length === 0) setError('unavailable');
-            else setReply(tips);
-          },
-          (failure: unknown) => {
-            setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
-          },
-        )
-        .finally(() => setPending(false));
-    },
-    [pending],
-  );
+  function ask(request: CookRequest) {
+    const endWait = lock.take();
+    if (!endWait) return;
+    setStatus((current) => ({ ...current, pending: true, error: null }));
+    // After a `reset` nobody waits for it, so its tips or error are ignored.
+    const finish = (result: Partial<Status>) => {
+      if (endWait()) setStatus((current) => ({ ...current, ...result, pending: false }));
+    };
+    chefClient.cook(request).then(
+      (tips) => finish(tips.picks.length === 0 ? { error: 'unavailable' } : { reply: tips }),
+      (failure: unknown) =>
+        finish({ error: failure instanceof ChefApiError ? failure.kind : 'unavailable' }),
+    );
+  }
 
-  const reset = useCallback(() => {
-    setReply(null);
-    setError(null);
-  }, []);
+  function reset() {
+    lock.free();
+    setStatus(IDLE);
+  }
 
-  return { pending, error, reply, ask, reset };
+  return { ...status, ask, reset };
 }
