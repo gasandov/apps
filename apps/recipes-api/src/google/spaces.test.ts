@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CLOSE } from '../sync/connections';
 import { hashSecret, newToken } from '../sync/secrets';
 import { createTestServer } from '../sync/test-server';
@@ -15,6 +15,8 @@ const { server, worker, start } = createTestServer({
   SYNC_CREATE_IP_LIMIT: 1000,
   SYNC_JOIN_IP_LIMIT: 1000,
 });
+// Less than the server's: here nothing waits for long, so a broken one fails soon.
+vi.setConfig({ testTimeout: 15_000 });
 let url: URL;
 beforeAll(async () => {
   url = await start();
@@ -218,6 +220,16 @@ describe('moving from another space', () => {
     expect(await tablet.ticket(stays.token)).not.toHaveProperty('spaceMovedAt');
   });
 
+  it('tells nobody to leave a space that has an account of its own', async () => {
+    const { space } = await accountWithSpace('ana');
+    const { code, device, token } = await accountWithSpace('beto');
+    const phone = newDevice();
+    const old = await phone.join(code);
+    expect(await spaceOf(await phone.enter(await signIn('ana'), old.token))).toBe(space);
+    expect((await device.ticket(token)).status).toBe(201);
+    expect(await device.ticket(token)).not.toHaveProperty('spaceMovedAt');
+  });
+
   it('changes nothing for a device that is already there', async () => {
     const { device, token } = await accountWithSpace('ana');
     const before = await everything();
@@ -252,6 +264,7 @@ describe('linking', () => {
     const phone = newDevice();
     const { token } = await phone.createSpace();
     const proof = await signIn('ana');
+    await run('UPDATE sync_spaces SET moved_at = 1'); // A refusal keeps the mark too.
     const before = await everything();
     expect(await phone.link(token, proof)).toMatchObject({
       status: 409,
@@ -267,6 +280,7 @@ describe('linking', () => {
     const phone = newDevice();
     const { token } = await phone.join(code);
     const proof = await signIn('beto');
+    await run('UPDATE sync_spaces SET moved_at = 1'); // A refusal keeps the mark too.
     const before = await everything();
     expect(await phone.link(token, proof)).toMatchObject({
       status: 409,

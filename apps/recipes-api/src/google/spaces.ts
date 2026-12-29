@@ -31,7 +31,7 @@ function firstRow(result: QueryResult | undefined): Record<string, unknown> {
 /**
  * Adds the device to the account's space. `leaving` is its token in another space, if it has one: that
  * one stays good, so that nothing is lost if this answer never arrives, and its space is marked for its
- * other devices. If it is of this same space nothing changes, as replacing it could leave the device
+ * other devices, unless it has an account of its own: then it is a place to stay. If it is of this same space nothing changes, as replacing it could leave the device
  * without any.
  */
 export async function enterWithGoogle(
@@ -64,7 +64,8 @@ export async function enterWithGoogle(
     ),
     prepare(
       db,
-      sql`UPDATE sync_spaces SET moved_at = ${now} WHERE id = ${left} AND ${deviceExists(tokenHash)}`,
+      sql`UPDATE sync_spaces SET moved_at = ${now} WHERE id = ${left} AND ${deviceExists(tokenHash)}
+          AND NOT EXISTS (SELECT 1 FROM google_links WHERE space_id = ${left})`,
     ),
     prepare(db, await spend(proof, now, deviceExists(tokenHash))),
   ]);
