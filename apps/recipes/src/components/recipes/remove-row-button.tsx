@@ -1,4 +1,7 @@
+import { use } from 'react';
+
 import { Icon } from '@/components/icon';
+import { FormLockContext } from '@/components/recipes/form-lock';
 import { Button } from '@/components/ui/button';
 
 type RemoveRowButtonProps = Readonly<{
@@ -15,6 +18,7 @@ export function RemoveRowButton({ label, onPress }: RemoveRowButtonProps) {
       // h-11 w-11, not size-11: the Button's own h-fit would win over size-11 and halve the height.
       className="h-11 w-11 rounded-full p-0"
       accessibilityLabel={label}
+      isDisabled={use(FormLockContext)}
       onPress={onPress}
     >
       <Icon name="trash-can" outline size={20} colorClassName="accent-destructive" />

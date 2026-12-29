@@ -17,6 +17,7 @@ const mockScreen: {
   form?: ComponentProps<typeof DishForm>;
 } = {};
 const mockGoBack = jest.fn();
+const mockTexts: ReactNode[] = [];
 const mockInside = ({ children }: PropsWithChildren) => children;
 const mockNothing = () => null;
 
@@ -49,7 +50,12 @@ jest.mock('@/components/menu/menu-notice', () => ({ MenuNotice: mockNothing }));
 jest.mock('@/components/menu/recipe-thumbnail', () => ({ RecipeThumbnail: mockNothing }));
 jest.mock('@/components/ui/heading', () => ({ Heading: mockNothing }));
 jest.mock('@/components/ui/hstack', () => ({ HStack: mockInside }));
-jest.mock('@/components/ui/text', () => ({ Text: mockNothing }));
+jest.mock('@/components/ui/text', () => ({
+  Text({ children }: PropsWithChildren) {
+    mockTexts.push(children);
+    return null;
+  },
+}));
 jest.mock('@/components/ui/vstack', () => ({ VStack: mockInside }));
 jest.mock('@/hooks/use-go-back', () => ({ useGoBack: () => mockGoBack }));
 jest.mock('@/hooks/use-today', () => ({ useToday: () => new Date() }));
@@ -66,6 +72,7 @@ beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   mockButtons.clear();
   mockGoBack.mockClear();
+  mockTexts.length = 0;
   store = createAppStore();
   mockNow.store = store;
   const recipeId = addRecipe(store, pastaInput(), testDeps());
@@ -100,5 +107,35 @@ it('adds nothing else while the screen closes, also in another place', async () 
   });
   await act(async () => pressAdd());
   expect(Object.values(store.getTable('menuItems'))).toMatchObject([{ meal: 'lunch' }]);
+  expect(mockGoBack).toHaveBeenCalledTimes(1);
+});
+
+it('says so if it can not be added, stays, and can try again', async () => {
+  const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const setRow = jest.spyOn(store, 'setRow').mockImplementation(() => {
+    throw new Error('No');
+  });
+  await act(async () => pressAdd());
+  expect(mockTexts).toContain(es.dishForm.addFailed);
+  expect(error).toHaveBeenCalledTimes(1);
+  expect(mockGoBack).not.toHaveBeenCalled();
+
+  setRow.mockRestore();
+  error.mockRestore();
+  await act(async () => pressAdd());
+  expect(store.getRowIds('menuItems')).toHaveLength(1);
+  expect(mockGoBack).toHaveBeenCalledTimes(1);
+});
+
+it('goes back if the dish was added although something failed after it', async () => {
+  const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const listener = store.addTableListener('menuItems', () => {
+    throw new Error('No');
+  });
+  await act(async () => pressAdd());
+  store.delListener(listener);
+  expect(error).toHaveBeenCalledTimes(1);
+  error.mockRestore();
+  expect(store.getRowIds('menuItems')).toHaveLength(1);
   expect(mockGoBack).toHaveBeenCalledTimes(1);
 });
