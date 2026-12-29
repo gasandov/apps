@@ -88,6 +88,27 @@ it('does not start if the browser keeps nothing, and forgets nothing it can not 
     storage: { getItem: blocked, setItem: blocked, removeItem: blocked },
   });
   await expect(signIn.begin()).rejects.toThrow('Blocked');
+  signIn.noteLostCode();
+  expect(signIn.takeLostCode()).toBe(false);
   expect(signIn.end()).toBeUndefined();
   expect(signIn.end(CAME_BACK)).toEqual({ problem: 'notOurs' });
+});
+
+it('brings back the place that it was started for', async () => {
+  const { kept, signIn } = openTab();
+  await signIn.begin('here');
+  expect(openTab(kept).signIn.end(CAME_BACK)).toMatchObject({ place: 'here' });
+  await signIn.begin();
+  expect(signIn.end(CAME_BACK)).not.toHaveProperty('place');
+});
+
+it('remembers a lost code until it is told, also after another sign-in', async () => {
+  const { kept, signIn } = openTab();
+  expect(signIn.takeLostCode()).toBe(false);
+  signIn.noteLostCode();
+  await signIn.begin();
+  const back = openTab(kept).signIn;
+  back.end(CAME_BACK);
+  expect(back.takeLostCode()).toBe(true);
+  expect(back.takeLostCode()).toBe(false);
 });

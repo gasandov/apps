@@ -29,10 +29,10 @@ function firstRow(result: QueryResult | undefined): Record<string, unknown> {
 }
 
 /**
- * Adds the device to the account's space. `leaving` is its token in another space, if it has one: that
- * one stays good, so that nothing is lost if this answer never arrives, and its space is marked for its
- * other devices, unless it has an account of its own: then it is a place to stay. If it is of this same space nothing changes, as replacing it could leave the device
- * without any.
+ * Adds the device to the account's space. `leaving` is its token in another space, if it has one. That
+ * one stays good, so that nothing is lost if this answer never arrives and the device can go back; it
+ * gives it up once it has moved (`disconnectDevice`). If it is of this same space nothing changes, as
+ * replacing it could leave the device without any.
  */
 export async function enterWithGoogle(
   db: Database,
@@ -49,7 +49,7 @@ export async function enterWithGoogle(
   const account = await accountOf(proof, now);
   const left = spaceOfDevice(leaving === undefined ? '' : await hashSecret(leaving));
   const target = spaceOfAccount(account);
-  const [before, , , , spent] = await db.batch([
+  const [before, , , spent] = await db.batch([
     prepare(db, sql`SELECT ${account} AS account, ${target} AS target`),
     prepare(
       db,
@@ -61,11 +61,6 @@ export async function enterWithGoogle(
       sql`INSERT INTO sync_devices (id, space_id, device_id, token_hash, created_at, by_google)
           SELECT ${crypto.randomUUID()}, space_id, ${deviceId}, ${tokenHash}, ${now}, 1
           FROM google_links WHERE google_sub = ${account} AND space_id IS NOT ${left}`,
-    ),
-    prepare(
-      db,
-      sql`UPDATE sync_spaces SET moved_at = ${now} WHERE id = ${left} AND ${deviceExists(tokenHash)}
-          AND NOT EXISTS (SELECT 1 FROM google_links WHERE space_id = ${left})`,
     ),
     prepare(db, await spend(proof, now, deviceExists(tokenHash))),
   ]);

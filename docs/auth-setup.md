@@ -48,7 +48,9 @@ In **Testing**, an app is limited to 100 people from a list. Apps that only ask 
 
 ## 6. Give the secrets to Cloudflare
 
-Only after the PR that adds Google sign-in to the API is merged and deployed. Open a terminal in `apps/recipes-api` and run these lines **one at a time**, waiting for each to end.
+From this step on, people see «Continuar con Google» in the web version. So do it only once the PRs of S7.2 (entering, linking and moving, and Google's logo) are merged, and both the API and the web version are deployed. Phones don't show the button until S7.3.
+
+Open a terminal in `apps/recipes-api` and run these lines **one at a time**, waiting for each to end.
 
 First, if you haven't on this computer:
 
@@ -78,13 +80,10 @@ This is one live deploy of the same code. If you ever set one alone, with `npx w
 ## 7. Check it
 
 1. Open <https://recipes-api.apps-recipes-api.workers.dev/sync/ways>. It must say `{"google":true}`.
-2. In a terminal on a Mac, run the line below. The browser opens and Google must ask which account to use. Choose one: you go back to the web version, with `#google=` in the address. Nothing else happens until the app has its button. To try again, run the line again instead of reloading the page: each address is good once.
-
-   ```sh
-   open "https://recipes-api.apps-recipes-api.workers.dev/auth/start?to=web&challenge=$(openssl rand -hex 32)"
-   ```
-
-3. In Cloudflare → `recipes-api` → Metrics, look for errors of **exceeded CPU** (1102) in the next days. If there are any, tell us: the way of signing in has to change ([hosting.md](hosting.md#google-sign-in)).
+2. Open the web version in a private window, so that your own devices aren't touched. In **Ajustes → Sincronizar entre dispositivos**, press **Continuar con Google** twice: the second one is in the question. Google must ask which account to use. An account that is new here comes back to «Esta cuenta no tiene recetas». Press **Guardar mis recetas**: it must show a code and then «Sincronizado».
+3. In another private window, or another browser, enter with the same account: it must say «Sincronizado», without a code.
+4. To leave nothing behind, press **Eliminar mis datos de la nube** in one of them. It deletes only that space, and the account can be used again.
+5. In Cloudflare → `recipes-api` → Metrics, look for errors of **exceeded CPU** (1102) in the next days. If there are any, tell us: the way of signing in has to change ([hosting.md](hosting.md#google-sign-in)).
 
 | What Google says | Why |
 | --- | --- |
@@ -92,7 +91,7 @@ This is one live deploy of the same code. If you ever set one alone, with `npx w
 | `invalid_client` | The client ID is another one, or has a space |
 | `disallowed_useragent` | The page was opened inside another app, such as Instagram. Open it in the browser |
 
-If you come back with `#google-error=failed`, run the line of step 7 again, as the address may have been used already. If it still fails, the client secret is probably wrong.
+If the app says that it couldn't enter with Google, try again from its button. If it still fails, the client secret is probably wrong.
 
 ## To turn it off
 

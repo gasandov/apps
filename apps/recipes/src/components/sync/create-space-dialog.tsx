@@ -6,8 +6,8 @@ import { FieldError } from '@/components/recipes/form-field';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { NewSpaceCode } from '@/components/sync/new-space-code';
 import { Text } from '@/components/ui/text';
-import type { SpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
+import type { SpaceRequest } from '@/lib/sync/space-request';
 import { textOfSyncError } from '@/lib/sync/sync-view';
 
 type CreateSpaceDialogProps = Readonly<{

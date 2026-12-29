@@ -125,7 +125,7 @@ it('reads the mark of the first sync before the recipes, and nothing else of syn
 });
 
 /** Opens the app on a device that is in a space, with a connection that says what the test wants. */
-async function openMember(first: SyncState = { status: 'connecting' }) {
+async function openMember(first: SyncState = { status: 'connecting' }, place: object = {}) {
   let state = first;
   let tell: () => void = () => undefined;
   const connect = jest.fn((_options: AppConnectionOptions) => ({
@@ -138,7 +138,7 @@ async function openMember(first: SyncState = { status: 'connecting' }) {
     stop: () => undefined,
   }));
   jest.mocked(loadSyncCode).mockResolvedValue(connect);
-  mockKept.set(MEMBERSHIP_KEY, JSON.stringify({ id: 'one', code: 'A', token: 'secret' }));
+  mockKept.set(MEMBERSHIP_KEY, JSON.stringify({ id: 'one', code: 'A', token: 'secret', ...place }));
   await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
   await open();
   return {
@@ -463,5 +463,52 @@ describe('a problem that needs the person', () => {
     expect(problem()).toBe('revoked');
     await leave();
     expect(problem()).toBeUndefined();
+  });
+});
+
+describe('moving to the space of a Google account', () => {
+  const BEFORE = { id: 'before', code: 'B', token: 'old' };
+  const SYNCED: SyncState = {
+    status: 'synced',
+    isWorking: false,
+    recipesLeft: 0,
+    heldUntil: undefined,
+    hasProblem: false,
+  };
+  const kept = () => JSON.parse(mockKept.get(MEMBERSHIP_KEY) ?? '');
+
+  it('ends once this device is up to date there, and not before', async () => {
+    const { connect, become } = await openMember(undefined, { id: 'moved', previous: BEFORE });
+    await become({ ...SYNCED, isWorking: true });
+    expect(kept().previous).toMatchObject(BEFORE);
+    // The state of the space before: the first sync with this one isn't done.
+    await become(SYNCED);
+    expect(kept().previous).toMatchObject(BEFORE);
+    await become({ ...SYNCED, isWorking: true });
+    await act(async () => connect.mock.calls.at(-1)?.[0].access.markFirstSyncDone());
+    expect(kept().previous).toMatchObject(BEFORE);
+    await become(SYNCED);
+    expect(kept()).not.toHaveProperty('previous');
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('is told to the devices that stay, once for each time', async () => {
+    jest.useFakeTimers();
+    const { askTicket } = await openMember(SYNCED);
+    const say = async (spaceMovedAt: number) => {
+      mockFetch.mockImplementation(async () =>
+        Response.json({ ticket: 't', serverTime: 1, google: 'none', spaceMovedAt }),
+      );
+      await askTicket();
+      await wait(6_000);
+    };
+    await say(5);
+    expect(problem()).toBe('spaceMoved');
+    await act(async () => seen.at(-1)?.dismissProblem());
+    await say(5);
+    expect(problem()).toBeUndefined();
+    await say(9);
+    expect(problem()).toBe('spaceMoved');
+    jest.useRealTimers();
   });
 });
