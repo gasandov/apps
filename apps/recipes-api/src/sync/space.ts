@@ -20,6 +20,7 @@ import {
 import type { Database } from './database';
 import { createReplyWaits, readStart, REPLY_MS } from './reply-waits';
 import { isReadable, RoomLimitError } from './room-limits';
+import { createRoomPhotos, mayFreePhotos, type RoomPhotos } from './room-photos';
 import { BUCKETS, createRoomRecords, type RoomRecords } from './room-records';
 import { createSpaceDeletion, type SpaceDeletion } from './space-deletion';
 import { hasLoadableValues } from './stored-values';
@@ -51,6 +52,7 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
 
   private readonly waits = createReplyWaits();
   private readonly deletion: SpaceDeletion;
+  private readonly photos: RoomPhotos;
   /** The connections that were already open when the room woke up, until it asked them. */
   private asleep: readonly RoomSocket[];
 
@@ -65,6 +67,14 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     this.deletion = createSpaceDeletion(ctx.storage, env.DB, env.PHOTOS, () => {
       this.records.close();
       this.closeAll('space_deleted');
+    });
+    this.photos = createRoomPhotos({
+      storage: ctx.storage,
+      db: env.DB,
+      bucket: env.PHOTOS,
+      readStored: (read) => this.records.readStored(read),
+      isSaved: () => this.records.isSaved(),
+      isSpaceDeleted: () => this.deletion.hasStarted(),
     });
     // Answered by the runtime, without waking the room.
     ctx.setWebSocketAutoResponse(
@@ -102,7 +112,9 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
       this.ctx.abort('Room storage failed');
     };
     this.budget = createWriteBudget(this.ctx.storage, this.env.DB);
-    this.records = createRoomRecords(store, this.ctx.storage, this.budget, onError);
+    this.records = createRoomRecords(store, this.ctx.storage, this.budget, onError, (saved) => {
+      if (mayFreePhotos(saved)) void this.photos.afterDeletion(this.getPathId());
+    });
     return createCustomPersister<undefined, Persists.MergeableStoreOnly>(
       store,
       async () => {
@@ -204,6 +216,7 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
       cutOff(socket, 'unchecked');
       throw error;
     }
+    void this.photos.lookSometimes(spaceId);
     return response;
   }
 
@@ -234,6 +247,7 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
       closeAll: () => this.closeAll('unchecked'),
     };
     await runAccessCheck(this.alarms(), connections, info?.retryCount ?? 0);
+    if (connections.any()) await this.photos.lookSometimes(this.getPathId());
   }
 
   /** The room's alarms. Each one planned is a written row, so it counts for the shared limit. */

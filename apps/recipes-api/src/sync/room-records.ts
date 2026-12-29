@@ -22,6 +22,8 @@ export const BUCKETS = 16;
 /** Records by key. */
 type Bucket = Readonly<Record<string, Cells>>;
 
+export type SavedRecord = readonly [key: string, cells: Cells];
+
 /** Where a record is in the store. No address: the store's values, kept together as one record. */
 type Address = readonly [tableId: string, rowId: string] | readonly [];
 
@@ -91,6 +93,12 @@ function toAddress(key: string): Address {
   return tableId === undefined || rowId === undefined ? [] : [tableId, rowId];
 }
 
+/** Whether a record was deleted with all that it had: each cell that is left is the mark of one. */
+export const isAllDeleted = (cells: Cells): boolean => {
+  const stamps = Object.values(cells);
+  return stamps.length > 0 && stamps.every((stamp) => stamp.length === 1 && stamp[0] !== '');
+};
+
 /** Changes whenever a cell does: TinyBase takes a new value only with a newer time. */
 const timesOf = (cells: Cells) =>
   JSON.stringify(Object.entries(cells).map(([id, [time]]) => [id, time]));
@@ -151,12 +159,14 @@ const today = () => new Date().toISOString().slice(0, 10);
  *   there is a record that was never written.
  * - `onError` gets every failed load or save. By then the store may have changes the storage lacks,
  *   so the room must restart: it loads what is stored and the devices send the rest again.
+ * - `onSaved` gets the records that a save changed, once they are stored.
  */
 export function createRoomRecords(
   store: MergeableStore,
   storage: Pick<RoomStorage, 'sql' | 'transactionSync'>,
   budget: Pick<WriteBudget, 'spend' | 'refusal'>,
   onError: (error: unknown) => void,
+  onSaved: (records: readonly SavedRecord[]) => void = () => {},
 ) {
   // Each bucket counts its own writes of the day, so the budget outlives a restart at no extra cost.
   storage.sql.exec(
@@ -174,6 +184,8 @@ export function createRoomRecords(
   let unsavedTotal = 0;
   let saving: ReturnType<typeof setTimeout> | undefined;
   let isClosed = false;
+  /** Whether the store has something that could not be stored, and never will be. */
+  let isAhead = false;
 
   function load(): void {
     const unreadable: number[] = [];
@@ -228,6 +240,7 @@ export function createRoomRecords(
       roomWeight += added;
       budget.spend(1);
     }
+    onSaved([...changed.values()].flat());
   }
 
   /** Writes one bucket if it changed, and returns how much heavier it is now. */
@@ -245,6 +258,7 @@ export function createRoomRecords(
     if (bytesOf(after) > MAX_STORED) {
       // Restarting would not help: the devices would send the same again.
       console.error(`Bucket ${id} is too large to store, keeping what it had`);
+      isAhead = true;
       return [id, undefined];
     }
     storage.sql.exec(
@@ -365,7 +379,29 @@ export function createRoomRecords(
     clearTimeout(saving);
   }
 
-  return { load, accept, close };
+  /** Whether nothing that a device sent waits to be stored. */
+  const isSaved = () => batch === undefined && unsaved.size === 0;
+
+  /**
+   * Goes through all that is stored, one bucket at a time. Returns false if that isn't all that the room
+   * has or had: then nobody may conclude anything from what is missing, nor from the rest.
+   */
+  function readStored(read: (key: string, cells: Cells) => void): boolean {
+    if (isClosed || isAhead || !isSaved()) return false;
+    const [aside] = storage.sql.exec('SELECT id FROM buckets WHERE id < 0 LIMIT 1').toArray();
+    if (aside !== undefined) return false;
+    try {
+      for (const row of storage.sql.exec('SELECT records FROM buckets')) {
+        const bucket: Bucket = JSON.parse(String(row.records));
+        Object.entries(bucket).forEach(([key, cells]) => read(key, cells));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  return { load, accept, close, isSaved, readStored };
 }
 
 export type RoomRecords = ReturnType<typeof createRoomRecords>;

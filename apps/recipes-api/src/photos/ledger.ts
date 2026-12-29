@@ -19,6 +19,8 @@ import {
  *   give an id to another picture.
  * - `stored`: both files are in R2, so a repeated upload has nothing to do.
  * - `deleting`: the cleanup is deleting its files. Nobody may upload them meanwhile.
+ * - `leaving`: the same, by the space's room (`sync/room-photos.ts`). If it stops halfway, the cleanup
+ *   makes it `stored` again if both files are still there, as only the room knows if it may go.
  */
 
 const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
@@ -53,7 +55,7 @@ export type UploadRefusal = (typeof UPLOAD_ANSWERS)[number];
 /** Why a photo may not be uploaded, or NULL. A retry can't be larger than what was reserved. */
 const uploadRefusal = (bytes: number, day: string): Sql => sql`CASE
     WHEN photo.state = 'stored' THEN 'stored'
-    WHEN photo.state = 'deleting' OR photo.bytes < ${bytes} THEN 'busy'
+    WHEN photo.state IN ('deleting', 'leaving') OR photo.bytes < ${bytes} THEN 'busy'
     WHEN ${countOf('everyone', 'uploads', day)} >= ${DAILY_UPLOADS.all} THEN 'shared_daily_limit'
     WHEN ${countOf('own', 'uploads', day)} >= ${DAILY_UPLOADS.space} THEN 'daily_limit'
     WHEN photo.bytes IS NOT NULL THEN NULL
@@ -357,6 +359,64 @@ export async function forgetClaimed(
       ),
     ),
   );
+}
+
+/** The stored photos of a space, by id. */
+export async function storedPhotosOf(db: Database, spaceId: string): Promise<string[]> {
+  const { results } = await prepare(
+    db,
+    sql`SELECT photo_id FROM photos WHERE space_id = ${spaceId} AND state = 'stored'`,
+  ).all();
+  return photoIdsIn(results);
+}
+
+const photoIdsIn = (results: readonly unknown[]): string[] =>
+  results.flatMap((row) =>
+    isRecord(row) && typeof row.photo_id === 'string' ? [row.photo_id] : [],
+  );
+
+/** Some photos of a space, that its room marked at `markedAt`. The ids go as one value: D1 takes 100. */
+interface Leaving {
+  readonly spaceId: string;
+  readonly photoIds: readonly string[];
+  readonly markedAt: number;
+}
+
+const isLeaving = ({ spaceId, photoIds, markedAt }: Leaving): Sql => sql`space_id = ${spaceId}
+  AND photo_id IN (SELECT value FROM json_each(${JSON.stringify(photoIds)}))
+  AND state = 'leaving' AND changed_at = ${markedAt}`;
+
+/** Marks these photos as `leaving`, if they are stored. Returns those that it marked. */
+export async function markLeaving(
+  db: Database,
+  { spaceId, photoIds, markedAt }: Leaving,
+): Promise<string[]> {
+  const { results } = await prepare(
+    db,
+    sql`UPDATE photos SET state = 'leaving', changed_at = ${markedAt}
+      WHERE space_id = ${spaceId} AND state = 'stored'
+        AND photo_id IN (SELECT value FROM json_each(${JSON.stringify(photoIds)}))
+      RETURNING photo_id`,
+  ).all();
+  return photoIdsIn(results);
+}
+
+/** Those that `markLeaving` marked stay after all. */
+export async function keepLeaving(db: Database, photos: Leaving): Promise<void> {
+  await prepare(db, sql`UPDATE photos SET state = 'stored' WHERE ${isLeaving(photos)}`).all();
+}
+
+/** Forgets those that `markLeaving` marked, once their files are gone, and what they took up. */
+export async function forgetLeaving(db: Database, photos: Leaving): Promise<void> {
+  await db.batch([
+    prepare(
+      db,
+      sql`UPDATE photo_usage SET bytes = max(0, bytes -
+          (SELECT COALESCE(SUM(bytes), 0) FROM photos WHERE ${isLeaving(photos)}))
+        WHERE owner IN ('all', ${photos.spaceId})`,
+    ),
+    prepare(db, sql`DELETE FROM photos WHERE ${isLeaving(photos)}`),
+  ]);
 }
 
 /**

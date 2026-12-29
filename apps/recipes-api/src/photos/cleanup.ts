@@ -30,7 +30,7 @@ export const GONE_BATCHES = 80;
 /** Lost uploads to look for in R2 at once. */
 const LOOKED_AT_ONCE = 20;
 
-const deleteFiles = (bucket: Bucket, photos: readonly PhotoId[]) =>
+export const deleteFiles = (bucket: Bucket, photos: readonly PhotoId[]) =>
   within(
     DATABASE_MS,
     bucket.delete(
@@ -99,7 +99,8 @@ async function isWhole(bucket: Bucket, { spaceId, photoId }: PhotoId): Promise<b
 
 /**
  * Ends what stopped halfway. An upload whose files are both in R2 only lacked the confirmation, or lost
- * it when D1 was restored to an earlier time, so it is confirmed. The rest are deleted.
+ * it when D1 was restored to an earlier time, or its room stopped before it deleted them. So it is
+ * confirmed. The rest are deleted.
  */
 async function endLost(
   db: Database,
@@ -126,7 +127,7 @@ async function endLost(
 /**
  * Runs a few times a day (`triggers` in wrangler.jsonc). Deletes the photos of uploads that were lost
  * and of spaces that no longer exist, and corrects the counts. It never deletes a stored photo of a
- * space that exists.
+ * space that exists: only its room does (`sync/room-photos.ts`).
  */
 export async function cleanUpPhotos(db: Database, bucket: Bucket, now = Date.now()): Promise<void> {
   try {

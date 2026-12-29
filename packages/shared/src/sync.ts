@@ -24,6 +24,9 @@ export const SYNC_PING = {
   lostAfterMs: 120_000,
 } as const;
 
+/** Sample recipes and their rows have ids that start with this. The same ones can be added again. */
+export const SAMPLE_ID_PREFIX = 'sample-';
+
 /**
  * How a sync room measures a record, which is a row, or all the values together. The app uses the
  * same measure to find the one that the room refused. Weights are estimates of the memory a room
