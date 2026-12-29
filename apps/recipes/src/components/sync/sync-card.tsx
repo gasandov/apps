@@ -33,6 +33,7 @@ import { appBackup } from '@/lib/backup/app-backup';
 import { focusOn } from '@/lib/focus-on';
 import { appGoogleEntry } from '@/lib/sync/app-google-entry';
 import { appMembership } from '@/lib/sync/app-membership';
+import type { MembershipErrorKind } from '@/lib/sync/membership';
 import { isOut, whyNoWayBack } from '@/lib/sync/sync-problem';
 import { type SyncView, textOfGoogleEntry, viewOfSync, whyCannotStart } from '@/lib/sync/sync-view';
 import { useAppStore, useDeviceStorage, useStorageStatus } from '@/store/store-provider';
@@ -191,6 +192,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const [seenEntry, setSeenEntry] = useState(google.entry);
   /** Why the last link did nothing. */
   const [unusedLink, setUnusedLink] = useState<keyof typeof strings.linkNotUsed>();
+  /** The last «Volver a las recetas de antes» found that they no longer open here. */
+  const [isOldPlaceGone, setIsOldPlaceGone] = useState(false);
   /** How this device left its space, if it was just now. */
   const [leftBy, setLeftBy] = useState<'left' | 'deleted'>();
   const [deletion, setDeletion] = useState<DeletionRequest>({ status: 'idle' });
@@ -262,6 +265,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     unusedLink === undefined || !isMember || isRemoved
       ? undefined
       : strings.linkNotUsed[unusedLink];
+  const placeText = isOldPlaceGone && isMember ? strings.oldPlaceGone : linkText;
 
   /** Why the last sign-in brought nothing. The dialog says the rest. */
   const googleProblem =
@@ -272,7 +276,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   function textToRead(): string | undefined {
     switch (membership.status) {
       case 'member':
-        return linkText ?? view.announcement;
+        return placeText ?? view.announcement;
       case 'unreadable':
         return isBlocked ? cannotStart : `${unreadable.title}. ${unreadableMessage}`;
       case 'none':
@@ -301,6 +305,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     setIsClosing(false); // A press always opens it.
     setLeftBy(undefined);
     setUnusedLink(undefined);
+    setIsOldPlaceGone(false);
     if (next === 'join') {
       setJoining(({ number }) => ({ number: number + 1, linkedCode }));
     }
@@ -372,6 +377,12 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     }
     // Also if it was closed meanwhile: the person must know that it may not be done.
     setDialog('delete');
+  }
+  async function goBack(): Promise<Readonly<{ error?: MembershipErrorKind }>> {
+    const { error } = await appMembership.goBack(askedId);
+    if (error !== 'old_place_gone') return { error };
+    setIsOldPlaceGone(true); // The card says it: the question closes, as there is nowhere to go back.
+    return {};
   }
   function close() {
     setDialog(undefined);
@@ -474,7 +485,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       ) : null}
       {isMember ? (
         <>
-          {linkText === undefined ? null : <Text bold>{linkText}</Text>}
+          {placeText === undefined ? null : <Text bold>{placeText}</Text>}
           <StatusRow look={view.look} title={view.title} detail={view.detail} extra={view.extra} />
           {hasGoogle && !isMoving && tooLarge === undefined && isStoppedBy(state, 'spaceFull') ? (
             <Text size="sm">
@@ -647,13 +658,14 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         visible={dialog === 'goBack'}
         title={strings.goBackDialog.title}
         confirmLabel={strings.goBackDialog.confirm}
-        pendingLabel={strings.goBackDialog.confirm}
-        onConfirm={() => appMembership.goBack(askedId)}
+        pendingLabel={strings.goBackDialog.pending}
+        onConfirm={goBack}
         onClose={close}
         onClosed={onDialogClosed}
       >
         <Text>{strings.goBackDialog.message}</Text>
         <Text>{strings.goBackDialog.merged}</Text>
+        <Text>{strings.goBackDialog.deleted}</Text>
       </QuestionDialog>
       <DisconnectDialog
         visible={dialog === 'disconnect'}

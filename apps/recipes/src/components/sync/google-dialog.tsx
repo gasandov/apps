@@ -63,11 +63,19 @@ function AskingMove({ code, hasAccount, isBehind }: OwnSpace) {
   const withCode = hasAccount ? texts.codeOrAccount : texts.code;
   return (
     <>
+      {/* First, so that it is in view on a small phone, where the button always is. */}
+      {code === undefined ? (
+        <Text bold>{texts.noCode}</Text>
+      ) : (
+        <>
+          <Text bold>{texts.saveCode}</Text>
+          <SyncCode code={code} />
+        </>
+      )}
       {isBehind ? <Text bold>{texts.behind}</Text> : null}
       <Text>{texts.question}</Text>
       <Text>{texts.others}</Text>
-      <Text>{code === undefined ? texts.noCode : withCode}</Text>
-      {code === undefined ? null : <SyncCode code={code} />}
+      {code === undefined ? null : <Text>{withCode}</Text>}
       <Text>{es.sync.googleDialog.deletedBefore}</Text>
     </>
   );

@@ -1851,6 +1851,11 @@ describe('Google on a device that is in a space', () => {
   it('says what happens to both spaces before moving, with the code to keep', async () => {
     await askToMove();
     has(askingMove.title, askingMove.question, askingMove.others, askingMove.code, SHOWN);
+    // On a small phone only the first texts are in view, and the button always is.
+    const order = [askingMove.saveCode, SHOWN, askingMove.question].map((text) =>
+      mockScreen.texts.indexOf(text),
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(mockScreen.texts).not.toContain(askingMove.behind);
     expect(mockClient.enterWithGoogle).not.toHaveBeenCalled();
     await closeDialog();
@@ -1900,7 +1905,7 @@ describe('Google on a device that is in a space', () => {
       expect(mockScreen.buttons.has(label)).toBe(false);
     }
     await press(moving.goBack);
-    has(goBackDialog.message, goBackDialog.merged);
+    has(goBackDialog.message, goBackDialog.merged, goBackDialog.deleted);
     await press(goBackDialog.confirm);
     expect(kept()).toMatchObject({ code: CODE, token: 'token' });
     expect(mockScreen.texts).not.toContain(goBackDialog.message);
@@ -1918,6 +1923,20 @@ describe('Google on a device that is in a space', () => {
     mockDevice.canWrite = true;
     await press(goBackDialog.confirm);
     expect(kept()).not.toHaveProperty('previous');
+  });
+
+  it('stays, and says why, when the old recipes no longer open here', async () => {
+    await startAs(MOVING);
+    await press(moving.goBack);
+    mockClient.getTicket.mockResolvedValueOnce({ error: 'revoked' });
+    await press(goBackDialog.confirm);
+    has(strings.oldPlaceGone);
+    expect(mockScreen.texts).not.toContain(goBackDialog.message);
+    expect(kept()).toMatchObject({ token: 'token-G' });
+    // Nothing is left to go back to, so the card offers all the rest.
+    expect(mockScreen.buttons.has(moving.goBack)).toBe(false);
+    await press(strings.disconnect);
+    expect(mockScreen.texts).not.toContain(strings.oldPlaceGone);
   });
 
   it.each(['revoked', 'spaceDeleted', 'spaceFull'] as const)(

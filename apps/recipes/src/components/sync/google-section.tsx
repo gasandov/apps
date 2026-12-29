@@ -25,9 +25,7 @@ export function GoogleSection({
   const hasMoved = spaceMovedAt !== undefined;
   return (
     <>
-      {hasMoved ? (
-        <Text bold>{isOffered ? spaceMoved.withGoogle : spaceMoved.withCode}</Text>
-      ) : null}
+      {hasMoved ? <Text>{isOffered ? spaceMoved.withGoogle : spaceMoved.withCode}</Text> : null}
       {isOffered && google !== undefined ? (
         <>
           {hasMoved ? null : <Text>{texts[google]}</Text>}
