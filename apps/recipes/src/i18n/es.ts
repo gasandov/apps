@@ -916,7 +916,7 @@ export const es = {
     joinDialog: {
       title: 'Escribe tu código',
       combine:
-        'Se juntarán las recetas, los menús y la lista del súper de este dispositivo con los de tus otros dispositivos. Después, lo que cambies o elimines en uno cambiará en todos.',
+        'Se juntarán las recetas, las fotos, los menús y la lista del súper de este dispositivo con los de tus otros dispositivos. Después, lo que cambies o elimines en uno cambiará en todos.',
       // «Es posible»: a sample recipe deleted here comes back instead (decision 0024).
       deletedBefore:
         'Si una receta estaba también en esos dispositivos y la eliminaste en ellos, se eliminará aquí. Si la eliminaste aquí, es posible que se elimine en ellos. Las que creaste aquí y no has sincronizado se conservarán.',
