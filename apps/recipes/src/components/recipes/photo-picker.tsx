@@ -3,6 +3,7 @@ import {
   launchImageLibraryAsync,
   requestCameraPermissionsAsync,
   type ImagePickerOptions,
+  type ImagePickerResult,
 } from 'expo-image-picker';
 import { use, useState } from 'react';
 import { Platform, View } from 'react-native';
@@ -20,7 +21,9 @@ import { es } from '@/i18n/es';
 type PhotoPickerProps = Readonly<{
   /** The photo to show, or '' for none. */
   uri: string;
-  onChange: (uri: string) => void;
+  /** A photo that may take to come. It gives undefined if none was picked. */
+  onPick: (photo: Promise<string | undefined>) => void;
+  onRemove: () => void;
 }>;
 
 // Full quality: the photo is compressed once, when it is kept (see keepPhoto).
@@ -30,38 +33,31 @@ const PICKER_OPTIONS: ImagePickerOptions = { mediaTypes: 'images', quality: 1 };
 // have none, so a separate take-photo button would do the same thing.
 const CAN_TAKE_PHOTO = Platform.OS !== 'web';
 
+const uriOf = ({ canceled, assets }: ImagePickerResult) => (canceled ? undefined : assets[0]?.uri);
+
 /** The recipe form's photo: preview, take or choose a photo, or remove it. */
-export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
+export function PhotoPicker({ uri, onPick, onRemove }: PhotoPickerProps) {
   const [pickerError, setPickerError] = useState<string | undefined>();
   const isLocked = use(FormLockContext);
   const form = es.recipeForm;
   const hasPhoto = uri !== '';
 
-  async function pick(launch: typeof launchImageLibraryAsync) {
+  function pick(getPhoto: () => Promise<string | undefined>) {
     setPickerError(undefined);
-    try {
-      const result = await launch(PICKER_OPTIONS);
-      const asset = result.canceled ? undefined : result.assets[0];
-      if (asset !== undefined) {
-        onChange(asset.uri);
-      }
-    } catch {
-      setPickerError(form.photoFailed);
-    }
+    const photo = getPhoto();
+    photo.catch(() => setPickerError(form.photoFailed));
+    onPick(photo);
   }
 
+  const choosePhoto = async () => uriOf(await launchImageLibraryAsync(PICKER_OPTIONS));
+
   async function takePhoto() {
-    setPickerError(undefined);
-    try {
-      const permission = await requestCameraPermissionsAsync();
-      if (permission.granted) {
-        await pick(launchCameraAsync);
-      } else {
-        setPickerError(form.cameraDenied);
-      }
-    } catch {
-      setPickerError(form.photoFailed);
+    const permission = await requestCameraPermissionsAsync();
+    if (!permission.granted) {
+      setPickerError(form.cameraDenied);
+      return undefined;
     }
+    return uriOf(await launchCameraAsync(PICKER_OPTIONS));
   }
 
   return (
@@ -84,7 +80,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
             variant="outline"
             className="min-h-11"
             isDisabled={isLocked}
-            onPress={() => void takePhoto()}
+            onPress={() => pick(takePhoto)}
           >
             <ButtonText>{form.takePhoto}</ButtonText>
           </Button>
@@ -93,7 +89,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
           variant="outline"
           className="min-h-11"
           isDisabled={isLocked}
-          onPress={() => void pick(launchImageLibraryAsync)}
+          onPress={() => pick(choosePhoto)}
         >
           <ButtonText>{hasPhoto ? form.changePhoto : form.choosePhoto}</ButtonText>
         </Button>
@@ -104,7 +100,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
             isDisabled={isLocked}
             onPress={() => {
               setPickerError(undefined);
-              onChange('');
+              onRemove();
             }}
           >
             <ButtonText>{form.removePhoto}</ButtonText>
