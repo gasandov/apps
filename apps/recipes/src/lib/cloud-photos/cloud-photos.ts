@@ -114,7 +114,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     wanted,
     onKept({ photoId, size }) {
       kept?.[size].add(photoId);
-      changed();
+      refresh();
     },
     onChange: tell,
   });
@@ -123,8 +123,14 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     [...watchers].forEach((watcher) => watcher());
   }
 
+  /** After a change of the rows, or of the space. */
   function changed() {
     known = undefined;
+    refresh();
+  }
+
+  /** Also after a change of the files alone, which says nothing new of 900 recipes. */
+  function refresh() {
     tell();
     if (!isLookPending) {
       isLookPending = true;
@@ -165,7 +171,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
       const idsOf = (size: PhotoSize) =>
         new Set(files.filter((file) => file.size === size).map(({ photoId }) => photoId));
       kept = { thumbnail: idsOf('thumbnail'), full: idsOf('full') };
-      changed();
+      refresh();
     } catch {
       // Without it, photos could be downloaded twice. The next change or connection tries again.
     } finally {
@@ -277,7 +283,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     /** While connected to that space. Returns how to stop. */
     connect(source: PhotoSource): () => void {
       const disconnect = downloads.connect(source);
-      changed();
+      refresh();
       if (recipes().size > 0 || store.getRowIds('photoPlaces').length > 0) {
         void list().then(removeThoseOver);
       }
@@ -292,7 +298,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
         downloads.askAgain({ photoId, size: 'thumbnail' });
         downloads.askAgain({ photoId, size: 'full' });
       }
-      changed();
+      refresh();
       return () => {
         const left = (opened.get(recipeId) ?? 1) - 1;
         if (left > 0) {
