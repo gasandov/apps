@@ -219,7 +219,7 @@ describe('what is too large', () => {
     const { store, ids } = storeWith({});
     const [id = ''] = ids;
     store.setCell('recipes', id, 'notes', '');
-    const { photoUri: _stays, ...row } = store.getRow('recipes', id);
+    const { photoUri: _stays, photoPickedAt: _staysToo, ...row } = store.getRow('recipes', id);
     const cells = Object.fromEntries(
       Object.entries(row).map(([cellId, value]) => [cellId, ['', value] as const]),
     );

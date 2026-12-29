@@ -229,7 +229,7 @@ describe('several devices', () => {
     const [first, ...others] = devices.map((device) => {
       // The photo is of each device.
       const cells = allCells(device.store, { recipes: { [id]: true } }).recipes?.[id];
-      return Object.entries(cells ?? {}).filter(([cellId]) => cellId !== 'photoUri');
+      return Object.entries(cells ?? {}).filter(([cellId]) => !cellId.startsWith('photo'));
     });
     expect(first?.map(([, stamp]) => stamp?.[0])).toEqual(Array(13).fill(undefined));
     others.forEach((cells) => expect(cells).toEqual(first));

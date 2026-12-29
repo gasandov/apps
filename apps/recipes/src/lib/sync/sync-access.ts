@@ -48,6 +48,7 @@ export function createSyncAccess(
 ): SyncAccess {
   let serverClock: (() => number) | undefined;
   return {
+    spaceId: id,
     async getTicket(signal) {
       const answer = await getTicket(signal);
       if ('serverTime' in answer) {

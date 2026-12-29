@@ -194,6 +194,9 @@ export type FakeApp = {
 
 export const SECRET = 'the-secret-ticket';
 
+/** What each device calls the space. */
+export const SPACE = 'space-1';
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type FakeAppOptions = Readonly<{
@@ -203,11 +206,19 @@ type FakeAppOptions = Readonly<{
   kept?: Map<string, string>;
   /** What the server says with each ticket. */
   spaceCreatedAt?: number;
+  spaceId?: string;
 }>;
 
 export function createFakeApp(
   room: FakeRoom,
-  { fill, joined = true, isVisible = true, kept = new Map(), spaceCreatedAt }: FakeAppOptions = {},
+  {
+    fill,
+    joined = true,
+    isVisible = true,
+    kept = new Map(),
+    spaceCreatedAt,
+    spaceId = SPACE,
+  }: FakeAppOptions = {},
 ): FakeApp {
   const store = createAppStore();
   fill?.(store);
@@ -258,6 +269,7 @@ export function createFakeApp(
     },
   };
   const access: SyncAccess = {
+    spaceId,
     getTicket(signal) {
       app.tickets++;
       return app.answer(signal);

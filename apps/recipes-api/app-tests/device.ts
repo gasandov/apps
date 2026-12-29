@@ -21,6 +21,9 @@ const LIMITS = [CONNECT_LIMIT_MS, ANSWER_LIMIT_MS];
 export const until = <Result>(check: () => Result | Promise<Result>) =>
   vi.waitFor(check, { timeout: PATIENCE_MS, interval: 20 });
 
+/** What a device calls its space, until it goes to another. */
+export const SPACE = 'space-1';
+
 /** Connected, with nothing left to do. */
 export const SYNCED: SyncState = {
   status: 'synced',
@@ -54,6 +57,7 @@ export class Device {
   /** Why each connection was closed by the other side. */
   readonly closeCodes: number[] = [];
   tickets = 0;
+  spaceId = SPACE;
   getTicket: DeviceOptions['getTicket'];
   /** Which messages are so slow that they never get there in time. */
   isTooSlow: (message: string) => boolean = () => false;
@@ -121,6 +125,7 @@ export class Device {
 
   private createAccess(): SyncAccess {
     return {
+      spaceId: this.spaceId,
       getTicket: (signal) => {
         this.tickets++;
         return this.getTicket(signal);

@@ -12,6 +12,7 @@ import { addDish, removeDish, updateDish } from '../menus';
 import { addRecipeMessage } from '../recipe-chat';
 import { isRecentlyDeleted, moveToRecentlyDeleted, recoverRecipe } from '../recently-deleted';
 import { addRecipe, type Deps, deleteRecipe, toggleFavorite, updateRecipe } from '../recipes';
+import { noteArrivedPhotos } from '../photo-places';
 import { createRelay, type Relay } from '../relay';
 import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { MOCK_ID_PREFIX } from '../synced-data';
@@ -39,10 +40,13 @@ export function setTime(newTime: number) {
   time = newTime;
 }
 
+/** What each device calls the space. */
+export const SPACE = 'space-1';
+
 export type Device = { store: AppStore; relay: Relay };
 
 export function newDevice(): Device {
-  return { store: createAppStore(undefined, now), relay: createRelay() };
+  return { store: createAppStore(undefined, now), relay: createRelay(undefined, SPACE) };
 }
 
 /** Shares the clock, as the devices ignore changes from more than 5 minutes ahead of theirs. */
@@ -62,6 +66,7 @@ export function sync(server: Relay, ...devices: Device[]) {
     finishDeletions(relay);
     relay.merge(server);
     copyFromRelay(relay, store);
+    noteArrivedPhotos(store, relay);
     finishDeletions(store);
   }
 }
@@ -82,7 +87,7 @@ export async function reopen(device: Device) {
   const { text } = exportContent(device.store);
   await createDeletionKeeper(store).merge(() => mergeContent(store, text));
   device.store = store;
-  device.relay = createRelay();
+  device.relay = createRelay(undefined, SPACE);
 }
 
 /** Same values and time stamps in all of them. */
@@ -205,14 +210,17 @@ export function createRandomPerson(random: (below: number) => number) {
 
 /** The tables that sync as the app shows them, without mocks and photos. */
 export function seenOn({ store }: Device) {
-  const { chefMessages, recipeMessages, ...tables } = store.getTables();
+  const { chefMessages, recipeMessages, photoPlaces, ...tables } = store.getTables();
   return Object.fromEntries(
     Object.entries(tables)
       .map(([tableId, rows]): [string, [string, object][]] => [
         tableId,
         Object.entries(rows)
           .filter(([rowId]) => !rowId.startsWith(MOCK_ID_PREFIX))
-          .map(([rowId, row]) => [rowId, { ...row, photoUri: undefined }]),
+          .map(([rowId, row]) => [
+            rowId,
+            { ...row, photoUri: undefined, photoPickedAt: undefined },
+          ]),
       ])
       .filter(([, rows]) => rows.length > 0)
       .map(([tableId, rows]) => [tableId, Object.fromEntries(rows)]),

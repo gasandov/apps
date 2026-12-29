@@ -22,6 +22,7 @@ import {
   reopen,
   resetClock,
   setTime,
+  SPACE,
   sync,
   syncAll,
   WEEK,
@@ -34,6 +35,7 @@ import {
   moveToRecentlyDeleted,
   recoverRecipe,
 } from '@/store/recently-deleted';
+import { photoSent, photoToShow } from '@/store/recipe-photos';
 import { createDeletionKeeper } from '@/store/keep-deletions';
 
 import { applyRestore } from '../apply-restore';
@@ -193,6 +195,33 @@ describe('a recipe that is in both places', () => {
       title: 'Otra',
       photoUri: expect.stringContaining('restored'),
     });
+  });
+
+  it('gets it with the date when it was picked, and not as the last one', async () => {
+    const { store, readPhoto, id } = await fullDevice();
+    const pickedAt = store.getCell('recipes', id, 'photoPickedAt') ?? 0;
+    expect(pickedAt).toBeGreaterThan(0);
+    updateRecipe(store, id, pastaInput({ title: 'Después', photoUri: 'photo:a' }), deps);
+    const backup = await takeBackup({ store, readPhoto });
+    const phone = await openDevice();
+    await restore(phone, backup);
+    expect(phone.store.getCell('recipes', id, 'photoPickedAt')).toBe(pickedAt);
+
+    // A photo that was picked since then, and is already in the cloud, is still the one shown.
+    const later = { photoId: 'later', recipeId: id, pickedAt: pickedAt + 1 };
+    photoSent(phone.store, later, SPACE, now());
+    expect(photoToShow(phone.store, id, SPACE, now())).toMatchObject({ photoId: 'later' });
+  });
+
+  it('gets it with the date of the recipe from a file of before, that does not say it', async () => {
+    const { store, readPhoto, id } = await fullDevice();
+    const { data, ...backup } = await takeBackup({ store, readPhoto });
+    const recipes = data.recipes.map(({ photoPickedAt: _pickedAt, ...recipe }) => recipe);
+    const phone = await openDevice();
+    await restore(phone, { ...backup, data: { ...data, recipes } });
+    expect(phone.store.getCell('recipes', id, 'photoPickedAt')).toBe(
+      phone.store.getCell('recipes', id, 'updatedAt'),
+    );
   });
 
   it('keeps its photo if the file does not have it', async () => {

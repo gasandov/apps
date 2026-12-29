@@ -3,8 +3,9 @@ import { type CheckedRows, checkDeletions } from '@/store/deletion-rule';
 import type { MergeKeepingDeletions } from '@/store/keep-deletions';
 import { applyStamped } from '@/store/mergeable-stamps';
 import { hasRecipe } from '@/store/recently-deleted';
-import { settlePhotos } from '@/store/recipe-photos';
-import type { Relay } from '@/store/relay';
+import { noteArrivedPhotos } from '@/store/photo-places';
+import { capPickDates, settlePhotos } from '@/store/recipe-photos';
+import { type Relay, spaceIdOf } from '@/store/relay';
 import { copyFromRelay } from '@/store/relay-copy';
 import { copyPartToRelay, type PartResult } from '@/store/upload-parts';
 
@@ -106,12 +107,14 @@ export function createExchange(
         copied = hashOf(relay);
       });
       received = copied;
+      write(() => noteArrivedPhotos(store, relay));
       // Not through `write`: if it changes something, that has to go up in another exchange.
-      settlePhotos(store);
+      settlePhotos(store, spaceIdOf(relay));
       reportLost(mayBeLost);
     },
     send(size) {
       const time = serverNow();
+      write(() => capPickDates(store, time));
       let result: PartResult = { done: true, size: 0, recipesLeft: 0, heldUntil: undefined };
       writeToRelay(() => {
         result = copyPartToRelay(store, relay, { size, now: time });

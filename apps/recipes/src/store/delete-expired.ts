@@ -142,8 +142,12 @@ export async function deleteExpired(options: ExpiryOptions): Promise<readonly st
  */
 export async function deleteExpiredPhotos(options: ExpiryOptions): Promise<readonly string[]> {
   const { store, storage } = options;
+  // Of the space whose clock it is: what is said of a photo that isn't there tells nobody anything.
   const marks = () =>
-    replacedPhotos(store).map(({ id, replacedAt }) => ({ id, deletedAt: replacedAt }));
+    replacedPhotos(store, options.readClock()?.space).map(({ id, replacedAt }) => ({
+      id,
+      deletedAt: replacedAt,
+    }));
   try {
     if (marks().length === 0) {
       return [];

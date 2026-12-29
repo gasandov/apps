@@ -8,7 +8,7 @@ import { copyToRelay } from '@/store/relay-copy';
 import { hasRoomForPhoto, weighSpace } from '@/store/space-room';
 import { CLOSE } from '../src/sync/connections';
 import { MAX_ROOM } from '../src/sync/room-limits';
-import { SYNCED, until } from './device';
+import { SPACE, SYNCED, until } from './device';
 import { fullRecipe, recipe } from './recipes';
 import { useSpaces } from './spaces';
 
@@ -24,11 +24,11 @@ const addWithPhoto = (store: AppStore, title: string) =>
 
 function sendPhotos(store: AppStore) {
   const now = Date.now();
-  photosToSend(store, now).forEach((photo) => photoSent(store, photo, now));
+  photosToSend(store, SPACE, now).forEach((photo) => photoSent(store, photo, SPACE, now));
 }
 
 function relayOf(store: AppStore) {
-  const relay = createRelay();
+  const relay = createRelay(undefined, SPACE);
   copyToRelay(store, relay);
   return relay;
 }

@@ -4,7 +4,8 @@ import { createMergeableStore, type MergeableStore } from 'tinybase';
 export type Relay = MergeableStore;
 
 const waitingForDownload = new WeakSet<Relay>();
-const spaceDates = new WeakMap<object, number>();
+type Space = Readonly<{ id?: string; createdAt?: number }>;
+const spaces = new WeakMap<object, Space>();
 
 /**
  * Creates the empty store to connect to the server. No schema, so it adds no
@@ -17,25 +18,29 @@ const spaceDates = new WeakMap<object, number>();
  * of the saved store until their time comes.
  *
  * `spaceCreatedAt` is when its space was created, by the server's clock (ms). Without it,
- * everything is uploaded, also what `held-back.ts` would leave out.
+ * everything is uploaded, also what `held-back.ts` would leave out. `spaceId` is what this device
+ * calls the space (`SyncAccess`). Without it, no new row of a photo is uploaded (`photo-places.ts`).
  */
-export function createRelay(spaceCreatedAt?: number): Relay {
+export function createRelay(spaceCreatedAt?: number, spaceId?: string): Relay {
   const relay = createMergeableStore(undefined, undefined, Infinity);
-  if (spaceCreatedAt !== undefined) {
-    spaceDates.set(relay, spaceCreatedAt);
-  }
+  spaces.set(relay, { id: spaceId, createdAt: spaceCreatedAt });
   return relay;
 }
 
 /** When the space of this relay was created. Undefined if that isn't known, or it is another store. */
-export const spaceDateOf = (store: object): number | undefined => spaceDates.get(store);
+export const spaceDateOf = (store: object): number | undefined => spaces.get(store)?.createdAt;
+
+/** The space of this relay. Undefined if that isn't known, or it is another store. */
+export const spaceIdOf = (store: object): string | undefined => spaces.get(store)?.id;
+
+export const isRelay = (store: object): boolean => spaces.has(store);
 
 /**
  * The relay of a device that has never synced with this space. Nothing can be
  * copied to it until `endFirstSync`, whatever happens in between.
  */
-export function createFirstRelay(spaceCreatedAt?: number): Relay {
-  const relay = createRelay(spaceCreatedAt);
+export function createFirstRelay(spaceCreatedAt?: number, spaceId?: string): Relay {
+  const relay = createRelay(spaceCreatedAt, spaceId);
   waitingForDownload.add(relay);
   return relay;
 }

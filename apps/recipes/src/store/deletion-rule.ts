@@ -45,6 +45,7 @@ const TABLE_RULES: {
   recipeIngredients: { marker: 'recipeId', recipe: 'recipeId' },
   recipeSteps: { marker: 'recipeId', recipe: 'recipeId' },
   recipePhotos: { marker: 'recipeId', recipe: 'recipeId' },
+  photoPlaces: undefined, // Nothing deletes them.
   // Nothing in the app adds, edits or deletes these rows yet. Whatever does must
   // first choose a marker: a name may be corrected, so it isn't one.
   ingredients: undefined,

@@ -1,5 +1,6 @@
 import { openDevice } from '@/lib/backup/__tests__/backup-helpers';
 
+import { msOf } from '../change-times';
 import { createAppStore } from '../create-store';
 import { deleteExpiredPhotos, PHOTO_CLOCK_KEY } from '../delete-expired';
 import type { ClockReading } from '../deletion-clock';
@@ -7,6 +8,8 @@ import { deleteMarkedRecipes } from '../deletion-rule';
 import { allCells, applyStamped } from '../mergeable-stamps';
 import { moveToRecentlyDeleted } from '../recently-deleted';
 import {
+  capPickDates,
+  deleteReplacedPhotos,
   photosToSend,
   type PhotoToSend,
   photoSent,
@@ -16,8 +19,8 @@ import {
   replacedPhotos,
   settlePhotos,
 } from '../recipe-photos';
-import { addRecipe, deleteRecipe, updateRecipe } from '../recipes';
-import { createFirstRelay, createRelay } from '../relay';
+import { addRecipe, deleteRecipe, type Deps, updateRecipe } from '../recipes';
+import { createFirstRelay, createRelay, type Relay } from '../relay';
 import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { addSampleRecipes } from '../sample-recipes';
 import { pastaInput, SAMPLE_IDS } from './helpers';
@@ -30,6 +33,7 @@ import {
   now,
   reopen,
   resetClock,
+  SPACE,
   sync,
   syncAll,
 } from './sync-helpers';
@@ -55,18 +59,19 @@ function pick({ store }: Pick<Device, 'store'>, recipeId: string, id = newPhoto(
 
 /** Uploads all that is only here. */
 function send({ store }: Pick<Device, 'store'>, serverNow = now()): PhotoToSend[] {
-  const photos = photosToSend(store, serverNow);
-  photos.forEach((photo) => photoSent(store, photo, serverNow));
+  const photos = photosToSend(store, SPACE, serverNow);
+  photos.forEach((photo) => photoSent(store, photo, SPACE, serverNow));
   return photos;
 }
 
 /** The id of the photo that a device shows. */
 function shownOn({ store }: Pick<Device, 'store'>, recipeId: string): string | undefined {
-  const shown = photoToShow(store, recipeId, now());
+  const shown = photoToShow(store, recipeId, SPACE, now());
   return shown?.kind === 'local' ? idIn(shown.photoUri) : shown?.photoId;
 }
 
-const settleAll = (...devices: Device[]) => devices.forEach(({ store }) => settlePhotos(store));
+const settleAll = (...devices: Device[]) =>
+  devices.forEach(({ store }) => settlePhotos(store, SPACE));
 
 /** Two devices in a space with a recipe without a photo. */
 function household() {
@@ -89,12 +94,12 @@ describe('while nobody uploads', () => {
     const { store, relay } = device;
     for (const photoUri of ['', 'photo:old', `photo:${newPhoto()}.jpg`, 'https://x.test/a.jpg']) {
       const id = addRecipe(store, pastaInput({ photoUri }), deps);
-      expect(photoToShow(store, id)).toEqual(
+      expect(photoToShow(store, id, SPACE)).toEqual(
         photoUri === '' ? undefined : { kind: 'local', photoUri },
       );
     }
     const before = store.getMergeableContentHashes();
-    settlePhotos(store);
+    settlePhotos(store, SPACE);
     copyToRelay(store, relay);
     expect(store.getMergeableContentHashes()).toEqual(before);
     expect(JSON.stringify(relay.getMergeableContent())).not.toMatch(/photo/i);
@@ -110,58 +115,61 @@ describe('a photo to upload', () => {
     addRecipe(store, pastaInput({ photoUri: 'https://x.test/a.jpg' }), deps);
     const deleted = addRecipe(store, pastaInput({ photoUri: `photo:${newPhoto()}` }), deps);
     moveToRecentlyDeleted(store, deleted, now);
-    const [photo, ...others] = photosToSend(store, now());
+    const [photo, ...others] = photosToSend(store, SPACE, now());
     expect(others.map((other) => other.recipeId)).toEqual([deleted]);
     expect(photo).toMatchObject({ photoId: id, recipeId, photoUri: `photo:${id}.jpg` });
     expect(Math.abs((photo?.pickedAt ?? 0) - pickedAt)).toBeLessThan(MOMENT);
     send({ store });
-    expect(photosToSend(store, now())).toEqual([]);
-    expect(photoToShow(store, recipeId)).toEqual({ kind: 'local', photoUri: `photo:${id}.jpg` });
+    expect(photosToSend(store, SPACE, now())).toEqual([]);
+    expect(photoToShow(store, recipeId, SPACE)).toEqual({
+      kind: 'local',
+      photoUri: `photo:${id}.jpg`,
+    });
   });
 
   it('keeps the date of its pick after other edits', () => {
     const { store } = newDevice();
     const photoUri = `photo:${newPhoto()}`;
     const id = addRecipe(store, pastaInput({ photoUri }), deps);
-    const [before] = photosToSend(store, now());
+    const [before] = photosToSend(store, SPACE, now());
     updateRecipe(store, id, pastaInput({ title: 'Otro', photoUri }), deps);
-    expect(photosToSend(store, now())).toEqual([before]);
+    expect(photosToSend(store, SPACE, now())).toEqual([before]);
   });
 
   it('can be told of twice, also once it was deleted', () => {
     const { one, recipeId } = household();
     pick(one, recipeId);
-    const [photo] = photosToSend(one.store, now());
+    const [photo] = photosToSend(one.store, SPACE, now());
     if (photo === undefined) throw new Error('No photo');
-    photoSent(one.store, photo, now());
+    photoSent(one.store, photo, SPACE, now());
     const before = one.store.getMergeableContentHashes();
-    photoSent(one.store, photo, now());
+    photoSent(one.store, photo, SPACE, now());
     expect(one.store.getMergeableContentHashes()).toEqual(before);
     one.store.delRow('recipePhotos', photo.photoId);
-    photoSent(one.store, photo, now());
+    photoSent(one.store, photo, SPACE, now());
     expect(one.store.getRowIds('recipePhotos')).toEqual([]);
   });
 
   it('can be recovered if the person took it away while it was going up', () => {
     const { one, two, recipeId, exchange } = household();
     pick(one, recipeId);
-    const [photo] = photosToSend(one.store, now());
+    const [photo] = photosToSend(one.store, SPACE, now());
     if (photo === undefined) throw new Error('No photo');
     updateRecipe(one.store, recipeId, pastaInput(), deps);
-    photoSent(one.store, photo, now());
+    photoSent(one.store, photo, SPACE, now());
     exchange();
     expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([undefined, undefined]);
-    expect(replacedPhotos(two.store).map(({ id }) => id)).toEqual([photo.photoId]);
+    expect(replacedPhotos(two.store, SPACE).map(({ id }) => id)).toEqual([photo.photoId]);
   });
 
   it('goes away with a recipe that was deleted while it was going up, and leaves its id', () => {
     const { one, two, server, recipeId, exchange } = household();
     pick(one, recipeId);
-    const [photo] = photosToSend(one.store, now());
+    const [photo] = photosToSend(one.store, SPACE, now());
     if (photo === undefined) throw new Error('No photo');
     deleteRecipe(two.store, recipeId);
     exchange();
-    photoSent(one.store, photo, now());
+    photoSent(one.store, photo, SPACE, now());
     exchange();
     expect(one.store.getRowIds('recipePhotos')).toEqual([]);
     const row = { recipePhotos: { [photo.photoId]: true } };
@@ -182,12 +190,12 @@ describe('two photos for a recipe', () => {
       // The other one still has only its own copy, and doesn't lose it.
       expect(shownOn(one, recipeId)).toBe(isFirstSentFirst ? first : second);
       expect(shownOn(two, recipeId)).toBe(second);
-      expect(photosToSend(late.store, now())).toHaveLength(1);
+      expect(photosToSend(late.store, SPACE, now())).toHaveLength(1);
       send(late);
       exchange();
       for (const device of [one, two]) {
         expect(shownOn(device, recipeId)).toBe(second);
-        expect(replacedPhotos(device.store).map(({ id }) => id)).toEqual([first]);
+        expect(replacedPhotos(device.store, SPACE).map(({ id }) => id)).toEqual([first]);
       }
     }
   });
@@ -200,8 +208,8 @@ describe('two photos for a recipe', () => {
     const uploadedAt = now();
     send(two);
     exchange();
-    const [here] = replacedPhotos(one.store);
-    expect(replacedPhotos(two.store)).toEqual([here]);
+    const [here] = replacedPhotos(one.store, SPACE);
+    expect(replacedPhotos(two.store, SPACE)).toEqual([here]);
     expect(Math.abs((here?.replacedAt ?? 0) - uploadedAt)).toBeLessThan(MOMENT);
   });
 
@@ -212,11 +220,11 @@ describe('two photos for a recipe', () => {
     const second = pick(one, recipeId);
     send(one);
     exchange();
-    expect(recoverPhoto(two.store, second, now())).toBe(false); // It wasn't replaced.
-    expect(recoverPhoto(two.store, first, now())).toBe(true);
+    expect(recoverPhoto(two.store, second, SPACE, now())).toBe(false); // It wasn't replaced.
+    expect(recoverPhoto(two.store, first, SPACE, now())).toBe(true);
     exchange();
     expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([first, first]);
-    expect(replacedPhotos(one.store).map(({ id }) => id)).toEqual([second]);
+    expect(replacedPhotos(one.store, SPACE).map(({ id }) => id)).toEqual([second]);
     // The next one picked wins over it.
     const third = pick(one, recipeId);
     send(one);
@@ -234,10 +242,10 @@ describe('two photos for a recipe', () => {
     send(two);
     sync(server, two);
     sync(server, one);
-    settlePhotos(one.store); // This one says that the old one was replaced…
-    expect(recoverPhoto(one.store, old, now())).toBe(true); // …and brings it back.
+    settlePhotos(one.store, SPACE); // This one says that the old one was replaced…
+    expect(recoverPhoto(one.store, old, SPACE, now())).toBe(true); // …and brings it back.
     sync(server, three); // It sees both as current, later.
-    settlePhotos(three.store);
+    settlePhotos(three.store, SPACE);
     expect(shownOn(three, recipeId)).toBe(later);
     for (let round = 0; round < 3; round++) {
       sync(server, one, two, three);
@@ -257,7 +265,7 @@ describe('a photo taken away', () => {
     removePhotos(two.store, recipeId, now());
     exchange();
     expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([undefined, undefined]);
-    recoverPhoto(one.store, id, now());
+    recoverPhoto(one.store, id, SPACE, now());
     exchange();
     expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([id, id]);
   });
@@ -282,12 +290,17 @@ describe('a clock that is wrong by a year', () => {
     const clock = { error: 0 };
     const wrong: Device = {
       store: createAppStore(undefined, () => now() + clock.error),
-      relay: createRelay(),
+      relay: createRelay(undefined, SPACE),
     };
     sync(server, wrong);
     before?.(wrong);
     clock.error = error;
-    const id = pick(wrong, recipeId);
+    const id = newPhoto();
+    const photoUri = `photo:${id}`;
+    updateRecipe(wrong.store, recipeId, pastaInput({ photoUri }), {
+      ...deps,
+      now: () => now() + clock.error,
+    });
     clock.error = 0;
     await reopen(wrong); // Until then, all that it does has a time from the future.
     return {
@@ -332,15 +345,15 @@ describe('a clock that is wrong by a year', () => {
   it('behind, and never synced: loses to the others, but can be recovered as any other', () => {
     const { one, recipeId, exchange, two } = household();
     pick(one, recipeId);
-    const [photo] = photosToSend(one.store, now());
+    const [photo] = photosToSend(one.store, SPACE, now());
     const seen = pick(two, recipeId);
     send(two);
     if (photo === undefined) throw new Error('No photo');
     const uploadedAt = now();
-    photoSent(one.store, { ...photo, pickedAt: uploadedAt - YEAR }, uploadedAt);
+    photoSent(one.store, { ...photo, pickedAt: uploadedAt - YEAR }, SPACE, uploadedAt);
     exchange();
     expect(shownOn(one, recipeId)).toBe(seen);
-    const [replaced] = replacedPhotos(two.store);
+    const [replaced] = replacedPhotos(two.store, SPACE);
     expect(replaced?.id).toBe(photo.photoId);
     // Its 30 days are from now and not from a year ago.
     expect((replaced?.replacedAt ?? 0) - uploadedAt).toBeGreaterThan(-MOMENT);
@@ -349,14 +362,14 @@ describe('a clock that is wrong by a year', () => {
   it('cannot make a date from the future win for ever, wherever it came from', () => {
     const { one, two, recipeId, exchange } = household();
     const id = pick(one, recipeId);
-    photoSent(one.store, { photoId: id, recipeId, pickedAt: now() + YEAR }, now());
+    photoSent(one.store, { photoId: id, recipeId, pickedAt: now() + YEAR }, SPACE, now());
     exchange();
     expect(shownOn(two, recipeId)).toBe(id);
     const later = pick(two, recipeId);
     send(two);
     exchange();
     expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([later, later]);
-    recoverPhoto(one.store, id, now());
+    recoverPhoto(one.store, id, SPACE, now());
     exchange();
     expect(shownOn(two, recipeId)).toBe(id);
   });
@@ -398,7 +411,7 @@ describe('a deleted recipe', () => {
     const two = newDevice();
     addSampleRecipes(two.store);
     deleteRecipe(two.store, sample);
-    two.relay = createFirstRelay();
+    two.relay = createFirstRelay(undefined, SPACE);
     two.relay.merge(server);
     copyFromRelay(two.relay, two.store);
     expect(
@@ -423,7 +436,7 @@ describe('a replaced photo', () => {
       getItem: (key: string) => texts.get(key) ?? null,
       setItem: (key: string, text: string) => void texts.set(key, text),
     };
-    const look = (day: number, from: Partial<ClockReading> = { space: 'one' }) => {
+    const look = (day: number, from: Partial<ClockReading> = { space: SPACE }) => {
       const reading = { now: start + day * DAY, ...from };
       return deleteExpiredPhotos({ store, storage, memory, readClock: () => reading });
     };
@@ -452,15 +465,33 @@ describe('a replaced photo', () => {
     const { store, look, old, shown } = await setUp();
     await look(0);
     expect(await look(40, { space: undefined })).toEqual([]);
-    recoverPhoto(store, old, now());
+    recoverPhoto(store, old, SPACE, now());
     expect(await look(41)).toEqual([]);
+    expect(store.getRowIds('recipePhotos').sort()).toEqual([old, shown].sort());
+  });
+
+  it('stays if saving brings its recovery from another tab, and so does one replaced just then', async () => {
+    const { store, storage, texts, old, shown } = await setUp();
+    const memory = {
+      getItem: (key: string) => texts.get(key) ?? null,
+      setItem: (key: string, text: string) => void texts.set(key, text),
+    };
+    let day = 0;
+    const start = now();
+    const readClock = () => ({ now: start + day * DAY, space: SPACE });
+    await deleteExpiredPhotos({ store, storage, memory, readClock });
+    day = 40;
+    const save = async () => recoverPhoto(store, old, SPACE, now());
+    const options = { store, storage: { merge: storage.merge, save }, memory, readClock };
+    expect(await deleteExpiredPhotos(options)).toEqual([]);
+    expect(replacedPhotos(store, SPACE).map(({ id }) => id)).toEqual([shown]);
     expect(store.getRowIds('recipePhotos').sort()).toEqual([old, shown].sort());
   });
 
   it('is not looked for if there is none', async () => {
     const { store, storage } = await openDevice();
     const memory = { getItem: jest.fn(() => null), setItem: jest.fn() };
-    const readClock = () => ({ now: now(), space: 'one' });
+    const readClock = () => ({ now: now(), space: SPACE });
     expect(await deleteExpiredPhotos({ store, storage, memory, readClock })).toEqual([]);
     expect(memory.setItem).not.toHaveBeenCalledWith(PHOTO_CLOCK_KEY, expect.anything());
   });
@@ -468,7 +499,7 @@ describe('a replaced photo', () => {
   it('is deleted once on every device, and wins over one that did not know', async () => {
     const { store, look, old, recipeId, shown } = await setUp();
     const server = newServer();
-    const one: Device = { store, relay: createRelay() };
+    const one: Device = { store, relay: createRelay(undefined, SPACE) };
     const two = newDevice();
     syncAll(server, one, two);
     await look(0);
@@ -478,4 +509,270 @@ describe('a replaced photo', () => {
     expect(shownOn(two, recipeId)).toBe(shown);
     expect(old).not.toBe(shown);
   });
+});
+
+/** The device leaves its space for another, and takes all that it has. */
+function move(device: Device, spaceId: string) {
+  device.relay = createRelay(undefined, spaceId);
+}
+
+const rowsIn = (relay: Relay) => Object.keys(allRows(relay)).sort();
+const allRows = (relay: Relay) => relay.getMergeableContent()[0][0].recipePhotos?.[0] ?? {};
+
+describe('a device that goes to another space', () => {
+  const NEXT = 'space-2';
+
+  async function moved(change?: (device: Device, recipeId: string) => void) {
+    const { one, recipeId, exchange } = household();
+    const old = pick(one, recipeId);
+    send(one);
+    const current = pick(one, recipeId);
+    send(one);
+    exchange();
+    change?.(one, recipeId);
+    move(one, NEXT);
+    const server = newServer();
+    sync(server, one);
+    return { one, recipeId, server, old, current };
+  }
+
+  it('says nothing of a photo until the new space has it, and sends it again', async () => {
+    const { one, recipeId, server, current } = await moved();
+    expect(server.getRowIds('recipes')).toEqual([recipeId]);
+    expect(rowsIn(server)).toEqual([]);
+    const waiting = photosToSend(one.store, NEXT, now());
+    expect(waiting.map(({ photoId }) => photoId)).toEqual([current]);
+    expect(photoToShow(one.store, recipeId, NEXT)?.kind).toBe('local');
+    waiting.forEach((photo) => photoSent(one.store, photo, NEXT, now()));
+    sync(server, one);
+    expect(rowsIn(server)).toEqual([current]);
+    expect(photosToSend(one.store, NEXT, now())).toEqual([]);
+    expect(replacedPhotos(one.store, NEXT)).toEqual([]); // The other one stayed in the old space.
+    const two = newDevice();
+    move(two, NEXT);
+    sync(server, two);
+    expect(photoToShow(two.store, recipeId, NEXT)).toEqual({ kind: 'remote', photoId: current });
+  });
+
+  it('can not recover there a photo that is not there', async () => {
+    const { one, recipeId, old, current } = await moved();
+    expect(recoverPhoto(one.store, old, NEXT, now())).toBe(false);
+    expect(photosToSend(one.store, NEXT, now()).map(({ photoId }) => photoId)).toEqual([current]);
+    expect(photoToShow(one.store, recipeId, NEXT)?.kind).toBe('local');
+  });
+
+  it('does not tell the new space of a photo taken away before it moved', async () => {
+    const { one, recipeId, server } = await moved((device, id) => {
+      updateRecipe(device.store, id, pastaInput(), deps);
+      removePhotos(device.store, id, now());
+    });
+    expect(rowsIn(server)).toEqual([]);
+    expect(photosToSend(one.store, NEXT, now())).toEqual([]);
+    expect(photoToShow(one.store, recipeId, NEXT)).toBeUndefined();
+  });
+
+  it('tells of deletions of photos that are there, and never of the others', async () => {
+    const { one, server, old, current } = await moved();
+    photosToSend(one.store, NEXT, now()).forEach((p) => photoSent(one.store, p, NEXT, now()));
+    sync(server, one);
+    one.store.delRow('recipePhotos', current);
+    one.store.delRow('recipePhotos', old);
+    sync(server, one);
+    expect(rowsIn(server)).toEqual([current]);
+    expect(server.getRowIds('recipePhotos')).toEqual([]);
+  });
+
+  /** `one` still has its own photo, and another device picked a later one, which only the old space has. */
+  function leftBehind() {
+    const { one, two, recipeId, exchange } = household();
+    const mine = pick(one, recipeId);
+    send(one);
+    exchange();
+    const theirs = pick(two, recipeId);
+    send(two);
+    exchange();
+    return { one, two, recipeId, exchange, mine, theirs };
+  }
+
+  it('has its own photo there if the later one stayed behind, until that one comes', () => {
+    const { one, two, recipeId, mine, theirs } = leftBehind();
+    expect(photoToShow(one.store, recipeId, SPACE)).toMatchObject({ photoId: theirs });
+    for (const spaceId of [NEXT, undefined]) {
+      expect(photoToShow(one.store, recipeId, spaceId)?.kind).toBe('local');
+    }
+    const server = newServer();
+    const sendTo = (device: Device) =>
+      photosToSend(device.store, NEXT, now()).forEach((photo) =>
+        photoSent(device.store, photo, NEXT, now()),
+      );
+    move(one, NEXT);
+    sendTo(one);
+    sync(server, one);
+    expect(server.getCell('recipePhotos', mine, 'replacedAt')).toBeNull();
+    move(two, NEXT);
+    sync(server, two);
+    sendTo(two);
+    for (let round = 0; round < 3; round++) {
+      syncAll(server, one, two);
+      [one, two].forEach(({ store }) => settlePhotos(store, NEXT));
+    }
+    expect(photoToShow(one.store, recipeId, NEXT)).toMatchObject({ photoId: theirs });
+    expect(photoToShow(two.store, recipeId, NEXT)?.kind).toBe('local');
+    expect(replacedPhotos(two.store, NEXT).map(({ id }) => id)).toEqual([mine]);
+  });
+
+  it('does not get back one that somebody took away', () => {
+    const { one, two, recipeId, exchange, mine } = leftBehind();
+    updateRecipe(two.store, recipeId, pastaInput(), deps);
+    removePhotos(two.store, recipeId, now());
+    exchange();
+    move(one, NEXT);
+    expect(photoToShow(one.store, recipeId, NEXT)).toBeUndefined();
+    const [photo] = photosToSend(one.store, NEXT, now());
+    if (photo === undefined) throw new Error('No photo');
+    photoSent(one.store, photo, NEXT, now());
+    expect(replacedPhotos(one.store, NEXT).map(({ id }) => id)).toEqual([mine]);
+  });
+
+  it('can take its photo away while it goes to the new space', () => {
+    const { one, recipeId } = household();
+    const id = pick(one, recipeId);
+    send(one);
+    const [photo] = photosToSend(one.store, NEXT, now());
+    if (photo === undefined) throw new Error('No photo');
+    updateRecipe(one.store, recipeId, pastaInput(), deps);
+    photoSent(one.store, photo, NEXT, now());
+    expect(photoToShow(one.store, recipeId, NEXT)).toBeUndefined();
+    expect(replacedPhotos(one.store, NEXT).map((replaced) => replaced.id)).toEqual([id]);
+  });
+
+  it('keeps the rows out also when nobody says which space it is', () => {
+    const { one, recipeId } = household();
+    pick(one, recipeId);
+    send(one);
+    const relay = createRelay();
+    copyToRelay(one.store, relay);
+    expect(rowsIn(relay)).toEqual([]);
+  });
+});
+
+describe('the date of a pick', () => {
+  /** A photo that waits to go up, picked with a clock that is wrong, and one to recover. */
+  function waiting(error: number) {
+    const { one, recipeId } = household();
+    const old = pick(one, recipeId);
+    send(one);
+    pick(one, recipeId);
+    send(one);
+    const id = newPhoto();
+    const wrong: Deps = { ...deps, now: () => now() + error };
+    updateRecipe(one.store, recipeId, pastaInput({ photoUri: `photo:${id}` }), wrong);
+    return { one, recipeId, old, id };
+  }
+
+  it('does not make a recovery lose to a photo that waits, with a clock ahead', () => {
+    const { one, recipeId, old, id } = waiting(YEAR);
+    expect(recoverPhoto(one.store, old, SPACE, now())).toBe(true);
+    expect(shownOn(one, recipeId)).toBe(old);
+    send(one);
+    expect(shownOn(one, recipeId)).toBe(old);
+    expect(replacedPhotos(one.store, SPACE).map((photo) => photo.id)).toContain(id);
+  });
+
+  it('does not make a new pick lose, with a clock that went back', () => {
+    const { one, recipeId, id } = waiting(-YEAR);
+    expect(shownOn(one, recipeId)).toBe(id);
+    send(one);
+    expect(shownOn(one, recipeId)).toBe(id);
+  });
+
+  it('is corrected as soon as the time of the server is known', () => {
+    const { one, recipeId } = waiting(YEAR);
+    const time = now();
+    capPickDates(one.store, time);
+    expect(one.store.getCell('recipes', recipeId, 'photoPickedAt')).toBe(time);
+    capPickDates(one.store, time + DAY);
+    expect(one.store.getCell('recipes', recipeId, 'photoPickedAt')).toBe(time);
+  });
+
+  it('can not win for ever, if a row has one that makes no sense', () => {
+    for (const pickedAt of [1e300, Number.MAX_SAFE_INTEGER]) {
+      const { one, two, recipeId, exchange } = household();
+      const id = pick(one, recipeId);
+      photoSent(one.store, { photoId: id, recipeId, pickedAt }, SPACE, now());
+      exchange();
+      const later = pick(two, recipeId);
+      send(two);
+      exchange();
+      expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([later, later]);
+    }
+  });
+
+  it('is told apart by the id if two are the same, on every device', () => {
+    for (const isTurned of [false, true]) {
+      const { one, two, recipeId, exchange } = household();
+      const ids = [newPhoto(), newPhoto()];
+      const [here = '', there = ''] = isTurned ? [...ids].reverse() : ids;
+      pick(one, recipeId, here);
+      pick(two, recipeId, there);
+      const pickedAt = now();
+      photoSent(one.store, { photoId: here, recipeId, pickedAt }, SPACE, now());
+      photoSent(two.store, { photoId: there, recipeId, pickedAt }, SPACE, now());
+      exchange();
+      expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([ids[0], ids[0]]);
+    }
+  });
+});
+
+it("stamps a photo with the server's time, whatever this clock says", () => {
+  for (const error of [YEAR, 60 * 60_000, -60_000]) {
+    const store = createAppStore(undefined, () => now() + error);
+    const recipeId = addRecipe(store, pastaInput(), deps);
+    const time = now();
+    const photo = { photoId: newPhoto(), recipeId, pickedAt: time };
+    photoSent(store, photo, SPACE, time);
+    expect(store.hasRow('recipePhotos', photo.photoId)).toBe(true);
+    const row = { recipePhotos: { [photo.photoId]: true } } as const;
+    const stamps = Object.values(allCells(store, row).recipePhotos?.[photo.photoId] ?? {});
+    expect(stamps.map((stamp) => msOf(stamp?.[1] ?? ''))).toEqual([time, time, time]);
+  }
+});
+
+it('does not bring back a photo of a recipe that is recently deleted', () => {
+  const { one, recipeId } = household();
+  const old = pick(one, recipeId);
+  send(one);
+  pick(one, recipeId);
+  send(one);
+  moveToRecentlyDeleted(one.store, recipeId, now);
+  expect(recoverPhoto(one.store, old, SPACE, now())).toBe(false);
+});
+
+it('recovers and takes away photos also with a clock that is a year behind', () => {
+  const store = createAppStore(undefined, () => now() - YEAR);
+  const recipeId = addRecipe(store, pastaInput(), deps);
+  const old = pick({ store }, recipeId);
+  send({ store });
+  const id = pick({ store }, recipeId);
+  send({ store });
+  expect(recoverPhoto(store, old, SPACE, now())).toBe(true);
+  expect(shownOn({ store }, recipeId)).toBe(old);
+  updateRecipe(store, recipeId, pastaInput(), deps);
+  removePhotos(store, recipeId, now());
+  expect(shownOn({ store }, recipeId)).toBeUndefined();
+  expect(
+    replacedPhotos(store, SPACE)
+      .map((photo) => photo.id)
+      .sort(),
+  ).toEqual([old, id].sort());
+});
+
+it('does not delete a photo that is current, even if asked to', () => {
+  const { one, recipeId } = household();
+  const old = pick(one, recipeId);
+  send(one);
+  const current = pick(one, recipeId);
+  send(one);
+  applyStamped(one.store, deleteReplacedPhotos(one.store, [old, current]));
+  expect(one.store.getRowIds('recipePhotos')).toEqual([current]);
 });

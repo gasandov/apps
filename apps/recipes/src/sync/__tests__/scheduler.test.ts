@@ -1,11 +1,13 @@
 import { type AppStore, createAppStore } from '@/store/create-store';
 import { checkDeletions } from '@/store/deletion-rule';
 import { exportContent, mergeContent } from '@/store/mergeable-content';
+import { photoSent } from '@/store/recipe-photos';
 import { addRecipe, deleteRecipe, getRecipe, listRecipeIds, updateRecipe } from '@/store/recipes';
 import { addSampleRecipes } from '@/store/sample-recipes';
 import { orphansIn, pastaInput, randomFrom, SAMPLE_IDS } from '@/store/__tests__/helpers';
 
 import { MAX_WAIT_MS, QUIET_MS } from '../scheduler';
+import { SPACE } from './fake-room';
 import {
   createFakeDevice,
   createFakeSpace,
@@ -175,12 +177,31 @@ it('leaves one photo for a recipe when two devices picked one each', async () =>
   const two = await settledDevice();
   const [recipeId = ''] = one.store.getRowIds('recipes');
   for (const [index, { store }] of [one, two].entries()) {
-    store.setRow('recipePhotos', `photo ${index}`, { recipeId, pickedAt: index, replacedAt: null });
+    store.setCell('recipes', recipeId, 'photoUri', 'photo:x'); // Without one, it was taken away.
+    photoSent(store, { photoId: `photo ${index}`, recipeId, pickedAt: index }, SPACE, Date.now());
   }
   await pass(MINUTE);
   expectEqual(one, two);
   const { 'photo 0': older, 'photo 1': newer } = one.store.getTable('recipePhotos');
   expect([typeof older?.replacedAt, newer?.replacedAt]).toEqual(['number', null]);
+});
+
+it('sends which photo was replaced also if the other one comes at the very end', async () => {
+  const one = await settledDevice(fillWith(1));
+  const [recipeId = ''] = one.store.getRowIds('recipes');
+  one.store.setCell('recipes', recipeId, 'photoUri', 'photo:x');
+  photoSent(one.store, { photoId: 'mine', recipeId, pickedAt: 1 }, SPACE, Date.now());
+  one.onStep = (step) => {
+    // Only the last `receive` comes after this.
+    if (step === 'send' && !space.server.hasRow('recipePhotos', 'theirs')) {
+      const row = { recipeId, pickedAt: 2, replacedAt: null };
+      space.server.setRow('recipePhotos', 'theirs', row);
+      one.relay.merge(space.server);
+    }
+  };
+  await pass(MINUTE);
+  expect(typeof space.server.getCell('recipePhotos', 'mine', 'replacedAt')).toBe('number');
+  expect(space.server.getCell('recipePhotos', 'theirs', 'replacedAt')).toBeNull();
 });
 
 it('also deletes from the server what only a newer version of the app knows', async () => {
@@ -232,7 +253,7 @@ describe('a large upload', () => {
       }
     };
     const recipeId = addRecipe(device.store, pastaInput());
-    device.store.setRow('recipePhotos', 'one', { recipeId, pickedAt: 1, replacedAt: null });
+    photoSent(device.store, { photoId: 'one', recipeId, pickedAt: 1 }, SPACE, Date.now());
     await pass(MINUTE);
     expect(seen.slice(0, 2)).toEqual([
       [1, 0],

@@ -1020,7 +1020,12 @@ it('leaves nothing behind if it can not start, as nobody could stop it', () => {
     createSyncConnection({
       store: createAppStore(),
       storage: { merge: jest.fn(), save: jest.fn() },
-      access: { getTicket: jest.fn(), firstSyncDone: () => true, markFirstSyncDone: jest.fn() },
+      access: {
+        spaceId: 'space',
+        getTicket: jest.fn(),
+        firstSyncDone: () => true,
+        markFirstSyncDone: jest.fn(),
+      },
       onRecipesLost: jest.fn(),
       surroundings: {
         ...appSurroundings,

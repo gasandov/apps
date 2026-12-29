@@ -8,6 +8,7 @@ import { createFirstRelay, createRelay, type Relay } from '@/store/relay';
 import type { SyncChannel } from '../channel';
 import type { LostRecipe } from '../lost-recipes';
 import { createSyncScheduler, type SyncProgress, type SyncScheduler } from '../scheduler';
+import { SPACE } from './fake-room';
 
 /** A server without a network, and devices with the scheduler, all on jest's fake timers. */
 
@@ -168,14 +169,16 @@ export function createFakeDevice(space: FakeSpace, fill?: (store: AppStore) => v
     upToDate: [],
     lost: [],
     onStep: () => undefined,
-    relay: createRelay(),
+    relay: createRelay(undefined, SPACE),
     channel: undefined,
     scheduler: undefined,
     canSave: true,
     loseMessages: () => close(),
     connect(partSize) {
       device.disconnect();
-      device.relay = device.joined ? createRelay() : createFirstRelay();
+      device.relay = device.joined
+        ? createRelay(undefined, SPACE)
+        : createFirstRelay(undefined, SPACE);
       const channel = space.connect(device.relay, onStep);
       device.channel = channel;
       close = () => channel.close();
