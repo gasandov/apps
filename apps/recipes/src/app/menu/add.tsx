@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView } from 'react-native';
 
 import { DishForm } from '@/components/menu/dish-form';
@@ -17,9 +17,11 @@ import { useToday } from '@/hooks/use-today';
 import { es } from '@/i18n/es';
 import { courseForRecipe, findRepeatedDish, visibleMeals } from '@/lib/menu';
 import { stepServings } from '@/lib/servings';
+import { newId } from '@/lib/uuid';
 import { dayLabel, isPastWeek, parseDayParam, parseWeekParam } from '@/lib/week';
 import { useRecipes, useTable, useValue } from '@/store/hooks';
 import { addDish, type DishPlacement, weekDishesFromTables } from '@/store/menus';
+import { defaultDeps } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
 export default function AddDishScreen() {
@@ -27,7 +29,8 @@ export default function AddDishScreen() {
   const today = useToday();
   const [weekStart] = useState(() => parseWeekParam(params.week, today));
   const day = parseDayParam(params.day);
-  const adding = useRef(false);
+  // Known from the start, so that a second tap while the screen closes can't add the dish twice.
+  const [dishId] = useState(newId);
   const store = useAppStore();
   const goBack = useGoBack('/menu');
   const recipes = useRecipes();
@@ -107,11 +110,11 @@ export default function AddDishScreen() {
           className="min-h-11"
           isDisabled={repeated !== undefined}
           onPress={() => {
-            if (adding.current) {
-              return; // A second tap while the screen closes would add the dish twice.
+            if (store.hasRow('menuItems', dishId)) {
+              return;
             }
-            adding.current = true;
-            addDish(store, { ...placement, weekStart, recipeId });
+            const deps = { ...defaultDeps, newId: () => dishId };
+            addDish(store, { ...placement, weekStart, recipeId }, deps);
             goBack();
           }}
         >

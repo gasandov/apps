@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { type Dispatch, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type Dispatch, useCallback, useEffect, useEffectEvent, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { AppDialog } from '@/components/app-dialog';
@@ -12,13 +12,9 @@ import { ImportStep } from '@/components/recipes/add/import-step';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { es } from '@/i18n/es';
-import {
-  addBackEntry,
-  type RemoveBackEntry,
-  skipLeftoverEntries,
-  warnBeforeUnload,
-} from '@/lib/add-recipe/back-entry';
+import { skipLeftoverEntries, warnBeforeUnload } from '@/lib/add-recipe/back-entry';
 import type { AddRecipeState } from '@/lib/add-recipe/close-action';
+import { createDialogEntry } from '@/lib/add-recipe/dialog-entry';
 import {
   type AddRecipeDialogState,
   type AddRecipeEvent,
@@ -56,9 +52,6 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
     [dispatch],
   );
 
-  // A ref, because a second tap can come before the dialog knows it is closing.
-  const formOpened = useRef(false);
-
   const asks = asksBeforeLeaving(state);
   const onBrowserBack = useEffectEvent(() => {
     dispatch({ type: 'leave', to: 'close', request: 'explicit' });
@@ -66,14 +59,11 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
   });
   // Before the effect below, so it never takes a new entry for a leftover.
   useEffect(() => skipLeftoverEntries(), []);
-  const removeBackEntry = useRef<RemoveBackEntry>(null);
+  const [backEntry] = useState(createDialogEntry);
   useEffect(() => {
     if (!visible) return undefined;
-    formOpened.current = false;
-    const remove = addBackEntry(() => onBrowserBack());
-    removeBackEntry.current = remove;
-    return () => void remove();
-  }, [visible]);
+    return backEntry.add(() => onBrowserBack());
+  }, [visible, backEntry]);
 
   useEffect(() => (asks ? warnBeforeUnload() : undefined), [asks]);
 
@@ -88,11 +78,12 @@ export function AddRecipeDialog({ state, dispatch }: AddRecipeDialogProps) {
   }, [visible, shown, dispatch]);
 
   async function openForm(url = '') {
-    if (formOpened.current) return;
-    formOpened.current = true;
+    const removeBackEntry = backEntry.take();
+    // A second tap can come before the dialog knows it is closing.
+    if (!removeBackEntry) return;
     dispatch({ type: 'finish' });
     // First, or going back from the form would stop at the dialog's entry.
-    await removeBackEntry.current?.();
+    await removeBackEntry();
     // Push: the screen that opened the dialog stays underneath.
     router.push(url === '' ? '/recipes/new' : { pathname: '/recipes/new', params: { url } });
   }

@@ -71,4 +71,18 @@ describe('useChefMenu', () => {
     await open.fail(new ChefApiError('bot_check'));
     expect(current().error).toBe('bot_check');
   });
+
+  it('waits only for the last plan if it is asked for twice in the same moment', async () => {
+    const first = nextRequest();
+    const second = nextRequest();
+    const { current } = await renderHook(useChefMenu);
+    await act(async () => {
+      current().generate(REQUEST);
+      current().generate(REQUEST);
+    });
+    await first.answer('primero');
+    expect(current()).toMatchObject({ pending: true, reply: null });
+    await second.answer('segundo');
+    expect(current()).toMatchObject({ pending: false, reply: { note: 'segundo' } });
+  });
 });

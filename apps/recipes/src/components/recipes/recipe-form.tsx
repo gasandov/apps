@@ -1,5 +1,5 @@
 import { usePreventRemove } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -16,6 +16,7 @@ import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useFormRows } from '@/hooks/use-form-rows';
 import { es } from '@/i18n/es';
+import { createFormSaving } from '@/lib/form-saving';
 import { removeAt, replaceAt } from '@/lib/list-edit';
 import { parseServingsParam } from '@/lib/servings';
 import { keepPhoto, releasePickedPhoto, removePhoto } from '@/lib/photo-storage';
@@ -79,24 +80,14 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
     setDraft((current) => ({ ...current, ...changes }));
   }
 
-  // Set while the photo is kept and after the recipe is handed over, so a
-  // double tap on Guardar can't save it twice. The state disables the buttons.
-  const savingRef = useRef(false);
-  const [saving, setSaving] = useState(false);
-  // Cleared when the form closes (Cancelar, back), so a slow photo save can't
-  // save the recipe after the user has left.
-  const open = useRef(true);
-  const pickedPhoto = useRef(draft.photoUri);
-  useEffect(() => {
-    pickedPhoto.current = draft.photoUri;
-  }, [draft.photoUri]);
-  useEffect(
-    () => () => {
-      open.current = false;
-      releasePickedPhoto(pickedPhoto.current);
-    },
-    [],
-  );
+  // Started while the photo is kept and after the recipe is handed over, so a
+  // double tap on Guardar can't save it twice. Closed when the form closes
+  // (Cancelar, back), so a slow photo can't save the recipe after the user has left.
+  const [formSaving] = useState(createFormSaving);
+  const saving = useSyncExternalStore(formSaving.watch, formSaving.isSaving, formSaving.isSaving);
+  useEffect(() => formSaving.open(), [formSaving]);
+  // Once the form shows another photo, or closes.
+  useEffect(() => () => releasePickedPhoto(draft.photoUri), [draft.photoUri]);
 
   // Leaving any other way than Guardar or Cancelar (the navigation bar, back)
   // asks first. An imported draft exists nowhere else, so it always counts.
@@ -113,7 +104,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
   }
 
   async function save() {
-    if (savingRef.current) {
+    if (formSaving.isSaving()) {
       return;
     }
     setTriedToSave(true);
@@ -129,8 +120,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
       setDeleted(true);
       return;
     }
-    savingRef.current = true;
-    setSaving(true);
+    formSaving.start();
     setPhotoError(undefined);
     const pickedUri = result.input.photoUri ?? '';
     let photoUri: string;
@@ -138,16 +128,15 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
       // A photo just picked is only in a temporary place until it is kept.
       photoUri = await keepPhoto(editing?.photoToKeep(pickedUri) ?? pickedUri);
     } catch {
-      if (open.current) {
-        savingRef.current = false;
-        setSaving(false);
+      if (!formSaving.isClosed()) {
+        formSaving.stop();
         setPhotoError(form.photoSaveFailed);
       }
       return;
     }
     const isGone = editing?.isDeleted() === true;
     const deletedMeanwhile = !deleted && isGone;
-    if (open.current && !deletedMeanwhile) {
+    if (!formSaving.isClosed() && !deletedMeanwhile) {
       stopGuarding();
       const handOver = isGone && editing ? editing.onSaveAsNew : onSave;
       handOver({ ...result.input, photoUri });
@@ -156,15 +145,14 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
     if (photoUri !== pickedUri) {
       removePhoto(photoUri); // Kept for a recipe that was never saved.
     }
-    if (open.current) {
-      savingRef.current = false;
-      setSaving(false);
+    if (!formSaving.isClosed()) {
+      formSaving.stop();
       setDeleted(true);
     }
   }
 
   function cancel() {
-    open.current = false;
+    formSaving.close();
     stopGuarding();
     onCancel();
   }
@@ -194,7 +182,6 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
         <PhotoPicker
           uri={draft.photoUri}
           onChange={(photoUri) => {
-            releasePickedPhoto(draft.photoUri);
             setPhotoError(undefined);
             update({ photoUri });
           }}
