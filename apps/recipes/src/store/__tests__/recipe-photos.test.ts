@@ -5,11 +5,13 @@ import { createAppStore } from '../create-store';
 import { deleteExpiredPhotos, PHOTO_CLOCK_KEY } from '../delete-expired';
 import type { ClockReading } from '../deletion-clock';
 import { deleteMarkedRecipes } from '../deletion-rule';
+import { createDeletionKeeper } from '../keep-deletions';
 import { allCells, applyStamped } from '../mergeable-stamps';
 import { moveToRecentlyDeleted } from '../recently-deleted';
 import {
   capPickDates,
   deleteReplacedPhotos,
+  photosToRecover,
   photosToSend,
   type PhotoToSend,
   photoSent,
@@ -33,6 +35,7 @@ import {
   now,
   reopen,
   resetClock,
+  setTime,
   SPACE,
   sync,
   syncAll,
@@ -355,7 +358,7 @@ describe('a clock that is wrong by a year', () => {
     expect(shownOn(one, recipeId)).toBe(seen);
     const [replaced] = replacedPhotos(two.store, SPACE);
     expect(replaced?.id).toBe(photo.photoId);
-    // Its 30 days are from now and not from a year ago.
+    // Its days are from now and not from a year ago.
     expect((replaced?.replacedAt ?? 0) - uploadedAt).toBeGreaterThan(-MOMENT);
   });
 
@@ -443,22 +446,92 @@ describe('a replaced photo', () => {
     return { ...device, recipeId, old: old?.photoId ?? '', shown, look, texts };
   }
 
-  it('is deleted after 30 days, and only it', async () => {
+  it('is deleted after 37 days, and only it', async () => {
     const { store, look, old, shown } = await setUp();
     expect(await look(0)).toEqual([]);
-    expect(await look(29.9)).toEqual([]);
-    expect(await look(30.1)).toEqual([old]);
+    expect(await look(30.1)).toEqual([]);
+    expect(await look(36.9)).toEqual([]);
+    expect(await look(37.1)).toEqual([old]);
     expect(store.getRowIds('recipePhotos')).toEqual([shown]);
   });
 
-  it('stays 30 days counted here too, whatever its date says', async () => {
+  it('stays 37 days counted here too, whatever its date says', async () => {
     const { store, look, old } = await setUp();
     store.setCell('recipePhotos', old, 'replacedAt', now() - YEAR);
     expect(await look(0)).toEqual([]);
-    expect(await look(29)).toEqual([]);
+    expect(await look(36)).toEqual([]);
     store.setCell('recipePhotos', old, 'replacedAt', now() + YEAR);
-    expect(await look(30.1)).toEqual([]); // Another date starts again.
-    expect(await look(61)).toEqual([old]);
+    expect(await look(37.1)).toEqual([]); // Another date starts again.
+    expect(await look(75)).toEqual([old]);
+  });
+
+  it('is offered for 30 days, although it is there for longer', async () => {
+    const { store, old } = await setUp();
+    const [{ replacedAt } = { replacedAt: 0 }] = replacedPhotos(store, SPACE);
+    const offered = (day: number) =>
+      photosToRecover(store, SPACE, replacedAt + day * DAY).map(({ id }) => id);
+    expect([offered(0), offered(29.9), offered(30.1)]).toEqual([[old], [old], []]);
+    expect(recoverPhoto(store, old, SPACE, now())).toBe(true);
+  });
+
+  describe('that one device recovers while another looks for those to delete', () => {
+    const clocks = new Map<Device, Map<string, string>>();
+    beforeEach(() => clocks.clear());
+
+    /** What S8.5 does each time that the device is up to date. */
+    function expire(device: Device) {
+      const { store } = device;
+      const texts = clocks.get(device) ?? new Map<string, string>();
+      clocks.set(device, texts);
+      const storage = { merge: createDeletionKeeper(store).merge, save: async () => true };
+      const memory = {
+        getItem: (key: string) => texts.get(key) ?? null,
+        setItem: (key: string, text: string) => void texts.set(key, text),
+      };
+      return deleteExpiredPhotos({
+        store,
+        storage,
+        memory,
+        readClock: () => ({ now: now(), space: SPACE }),
+      });
+    }
+
+    /** X was replaced by Y. On that day, `one` looks for it and `two` recovers it, before they sync. */
+    async function meetOn(day: number) {
+      const { one, two, recipeId, exchange } = household();
+      const x = pick(one, recipeId);
+      send(one);
+      const y = pick(one, recipeId);
+      send(one);
+      exchange();
+      const start = now();
+      await expire(one);
+      setTime(start + day * DAY);
+      const deleted = await expire(one);
+      expect(recoverPhoto(two.store, x, SPACE, now())).toBe(true);
+      exchange();
+      return { one, two, recipeId, x, y, deleted };
+    }
+
+    it('is the one shown on both, also some days after the 30', async () => {
+      for (const day of [29, 31, 36]) {
+        const { one, two, recipeId, x, y, deleted } = await meetOn(day);
+        expect(deleted).toEqual([]);
+        expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([x, x]);
+        expect(replacedPhotos(one.store, SPACE).map(({ id }) => id)).toEqual([y]);
+      }
+    });
+
+    it('is gone after 37, and the other one can be recovered on both', async () => {
+      const { one, two, recipeId, x, y, deleted } = await meetOn(37.1);
+      expect(deleted).toEqual([x]);
+      expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([undefined, undefined]);
+      for (const { store } of [one, two]) {
+        expect(photosToRecover(store, SPACE, now()).map(({ id }) => id)).toEqual([y]);
+      }
+      expect(recoverPhoto(one.store, y, SPACE, now())).toBe(true);
+      expect(shownOn(one, recipeId)).toBe(y);
+    });
   });
 
   it('stays if it was recovered, or on a device that left its space', async () => {
@@ -503,7 +576,7 @@ describe('a replaced photo', () => {
     const two = newDevice();
     syncAll(server, one, two);
     await look(0);
-    await look(31);
+    await look(38);
     syncAll(server, one, two);
     expect(two.store.getRowIds('recipePhotos')).toEqual([shown]);
     expect(shownOn(two, recipeId)).toBe(shown);

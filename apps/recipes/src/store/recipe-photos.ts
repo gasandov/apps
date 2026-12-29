@@ -2,6 +2,7 @@ import { photoIdOf } from '@/lib/photo-files';
 
 import { MAX_AHEAD_MS, msOf, timeJustAfter } from './change-times';
 import type { AppStore } from './create-store';
+import { daysLeft } from './deletion-clock';
 import { deleteRest } from './deletion-rule';
 import { allCells, applyStamped, type Cells, type Changes, mapIds } from './mergeable-stamps';
 import { isPhotoIn, photoCells, placePhoto } from './photo-places';
@@ -12,6 +13,7 @@ import { MOCK_ID_PREFIX } from './synced-data';
  * The photos in the cloud (decision 0034). `recipePhotos` has a row for each photo that was
  * uploaded, whose id is the photo's, and it syncs. A recipe shows the one that was picked last.
  * The others have the date when they were replaced, and can be recovered for 30 days.
+ * They are really deleted after 37, so that a recovery made offline can arrive.
  *
  * Nothing is lost when two devices pick a photo at once, as each one has its row. And a deleted
  * row still has its id, which tells the room which photo to delete.
@@ -348,7 +350,7 @@ export function settlePhotos(store: AppStore, spaceId: string | undefined): void
 
 export type ReplacedPhoto = Readonly<{ id: string; recipeId: string; replacedAt: number }>;
 
-/** The photos of the space that can be recovered, the last one replaced first. */
+/** The photos of the space that were replaced, the last one first, also those in the days that no text promises. */
 export function replacedPhotos(store: AppStore, spaceId: string | undefined): ReplacedPhoto[] {
   return Object.entries(store.getTable(TABLE))
     .flatMap(([id, { recipeId, replacedAt }]) =>
@@ -356,6 +358,10 @@ export function replacedPhotos(store: AppStore, spaceId: string | undefined): Re
     )
     .sort((a, b) => b.replacedAt - a.replacedAt || (a.id < b.id ? -1 : 1));
 }
+
+/** Those to offer: the ones whose 30 days aren't over. `recoverPhoto` takes any, as it may arrive late. */
+export const photosToRecover = (store: AppStore, spaceId: string, now: number): ReplacedPhoto[] =>
+  replacedPhotos(store, spaceId).filter(({ replacedAt }) => daysLeft(replacedAt, now) !== 0);
 
 /**
  * Deletes for good some photos that were replaced, on every device. Merge it, as if it came from
