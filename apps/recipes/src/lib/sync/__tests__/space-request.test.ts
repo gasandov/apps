@@ -73,3 +73,14 @@ it('ignores an answer that comes after it was cancelled, also while asking again
   expect(request.getState()).toMatchObject({ code: 'B' });
   expect(signals[1].aborted).toBe(false);
 });
+
+it('fails, and can be asked again, when something breaks', async () => {
+  const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const { request, onDone } = setUp();
+  await request.start(() => Promise.reject(new Error('Broken')), onDone);
+  expect(logged).toHaveBeenCalledTimes(1);
+  expect(request.getState()).toEqual({ status: 'failed', error: 'unavailable' });
+  await request.start(async () => ({ code: 'A' }), onDone);
+  expect(request.getState()).toMatchObject({ status: 'done', code: 'A' });
+  logged.mockRestore();
+});

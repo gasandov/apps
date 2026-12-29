@@ -59,7 +59,14 @@ export function createSpaceRequest() {
       const own = new AbortController();
       running = own;
       setState({ status: 'pending' });
-      const next = requestAfter(await ask(own.signal));
+      let answer: MembershipAnswer;
+      try {
+        answer = await ask(own.signal);
+      } catch (error) {
+        console.error('The request for a space failed', error);
+        answer = { error: 'unavailable' }; // Or the button would stay blocked.
+      }
+      const next = requestAfter(answer);
       if (running !== own) {
         return;
       }
