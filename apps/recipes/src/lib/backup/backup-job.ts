@@ -75,6 +75,8 @@ export type BackupJobOptions = Readonly<{
    * open over a dialog that is still appearing, nor with the app in the background.
    */
   isWeb: boolean;
+  /** The space that this device is in now, whose photos may not all be here. */
+  getSpaceId?: () => string | undefined;
   now?: () => number;
 }>;
 
@@ -150,6 +152,7 @@ export function createBackupJob({
   pickFile,
   photos,
   isWeb,
+  getSpaceId = () => undefined,
   now = Date.now,
 }: BackupJobOptions): BackupJob {
   const watchers = new Set<() => void>();
@@ -249,6 +252,7 @@ export function createBackupJob({
         try {
           const written = await tools.writeBackup({
             store,
+            spaceId: getSpaceId(),
             async readPhoto(uri) {
               stopIfAborted(signal); // Counts as one photo less, but the next write stops it all.
               showProgress(percentOf(read++, total));
@@ -331,7 +335,7 @@ export function createBackupJob({
     return {
       step: 'summary',
       createdAt: data.createdAt,
-      ...tools.summarizeRestore(store, tools.planRestore(store, data), data, now()),
+      ...tools.summarizeRestore(store, tools.planRestore(store, data, getSpaceId()), data, now()),
       problems,
       isCut,
       hasFailed: false,
@@ -360,6 +364,7 @@ export function createBackupJob({
           },
           restorePhoto: photos.restorePhoto,
           removePhoto: photos.removePhoto,
+          spaceId: getSpaceId(),
           now,
         });
         if (result.status === 'failed') {

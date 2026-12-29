@@ -13,6 +13,8 @@ export type RestoreOptions = Readonly<{
   store: AppStore;
   storage: Pick<DeviceStorage, 'merge' | 'save' | 'whenSaved'>;
   backup: OpenBackup;
+  /** The space that this device is in, if any. */
+  spaceId?: string;
   /** Those of `photo-storage`. */
   restorePhoto: (bytes: Uint8Array<ArrayBuffer>) => Promise<string | undefined>;
   removePhoto: (uri: string) => void;
@@ -43,6 +45,7 @@ export async function applyRestore({
   backup: { data, loadPhoto },
   restorePhoto,
   removePhoto,
+  spaceId,
   now = Date.now,
 }: RestoreOptions): Promise<RestoreResult> {
   // If saving doesn't work already, don't even start.
@@ -72,14 +75,14 @@ export async function applyRestore({
     }
   }
 
-  let plan = planRestore(store, data);
+  let plan = planRestore(store, data, spaceId);
   try {
     for (const planned of plan.recipes.filter(({ takesPhoto }) => takesPhoto)) {
       await keepPhoto(planned);
     }
     await storage.merge(async () => {
       // Again, as saving the photos takes a while. What changed meanwhile must not be lost.
-      plan = planRestore(store, data);
+      plan = planRestore(store, data, spaceId);
       const uris = new Map(
         plan.recipes.flatMap(({ id, takesPhoto }) => {
           const uri = takesPhoto ? photoUris.get(id) : undefined;

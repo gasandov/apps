@@ -43,6 +43,7 @@ import type { BackupRecipe } from '../backup-json';
 import type { OpenBackup } from '../read-backup';
 import { idInRecipe, planRestore } from '../restore-plan';
 import { summarizeRestore } from '../restore-summary';
+import { writeBackup } from '../write-backup';
 import { backupOf, fakePhoto, openBackup, openDevice } from './backup-helpers';
 
 jest.mock('@/lib/uuid', () => ({}));
@@ -1187,4 +1188,36 @@ it('ends equal on two devices that restored versions with the same time', async 
     ['Primera', '1'],
     ['Segunda', '2'],
   ]).toContainEqual([getRecipe(a.store, id)?.title, getRecipe(a.store, id)?.steps.join()]);
+});
+
+describe('a photo that is only in the cloud', () => {
+  const CLOUD = 'cccccccc-1111-4111-8111-111111111111';
+  async function openWithCloudPhoto() {
+    const device = await openDevice();
+    const id = addRecipe(device.store, pastaInput({ title: 'Mole' }), deps);
+    device.store.setRow('recipePhotos', CLOUD, { recipeId: id, pickedAt: now(), replacedAt: null });
+    device.store.setRow('photoPlaces', CLOUD, { space: SPACE });
+    return { device, id };
+  }
+
+  it('is named by the backup, which can not have it', async () => {
+    const { device } = await openWithCloudPhoto();
+    const make = (spaceId?: string) =>
+      writeBackup({ ...device, spaceId, write: async () => undefined, now });
+    expect((await make(SPACE)).problems).toEqual([{ kind: 'cloudPhoto', name: 'Mole' }]);
+    expect((await make()).problems).toEqual([]);
+  });
+
+  it('counts as one that the recipe has when a backup is restored', async () => {
+    const { device, id } = await openWithCloudPhoto();
+    const backup = await takeBackup(device);
+    const photoUrl = 'https://x.test/old.jpg';
+    const recipes = backup.data.recipes.map((recipe) => ({ ...recipe, photoUrl }));
+    const old: OpenBackup = { ...backup, data: { ...backup.data, recipes } };
+    await applyRestore({ ...device, backup: old, spaceId: SPACE, now });
+    expect(device.store.getCell('recipes', id, 'photoUri')).toBe('');
+    // Out of that space the recipe has none.
+    await applyRestore({ ...device, backup: old, now });
+    expect(device.store.getCell('recipes', id, 'photoUri')).toBe(photoUrl);
+  });
 });

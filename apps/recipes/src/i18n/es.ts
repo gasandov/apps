@@ -211,6 +211,11 @@ export const es = {
           : `No pudimos leer ${count} recetas de la copia`,
       photo: (count: number) =>
         count === 1 ? 'No pudimos recuperar 1 foto' : `No pudimos recuperar ${count} fotos`,
+      /** Only when making one. Opening the recipe with a connection brings its photo. */
+      cloudPhoto: (count: number) =>
+        count === 1
+          ? 'Falta 1 foto que está solo en la nube. Abre su receta para descargarla y haz otra copia'
+          : `Faltan ${count} fotos que están solo en la nube. Abre sus recetas para descargarlas y haz otra copia`,
       week: (count: number) =>
         count === 1
           ? 'No pudimos leer parte del menú de 1 semana'
