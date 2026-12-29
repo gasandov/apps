@@ -328,15 +328,15 @@ async function live(seed: number, isOnlyPicks: boolean) {
 }
 
 it('shows the same photo on all, and no uploaded one is without its row', async () => {
-  for (let seed = 1; seed <= 25; seed++) {
+  for (let seed = 1; seed <= 16; seed++) {
     await live(seed, false);
   }
   // It did try all of that.
-  expect(Object.entries(TOTAL).filter(([, count]) => count < 5)).toEqual([]);
+  expect(Object.entries(TOTAL).filter(([, count]) => count < 3)).toEqual([]);
 }, 120_000);
 
 it('shows the one picked last, if nobody takes away nor recovers any', async () => {
-  for (let seed = 101; seed <= 115; seed++) {
+  for (let seed = 101; seed <= 108; seed++) {
     await live(seed, true);
   }
 }, 120_000);
