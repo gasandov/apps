@@ -39,8 +39,8 @@ const STATUS = {
 } as const;
 
 /**
- * Whatever is stored, a browser never takes it for a page or a script. The address of a photo never
- * gets another one, so it can be kept for good, but only by the device that asked, with its token.
+ * Whatever is stored, a browser never takes it for a page or a script. An id is
+ * always the same picture, so it can be kept for good, but only by the device that asked, with its token.
  */
 const PHOTO_HEADERS = {
   'Content-Type': 'image/jpeg',
@@ -83,7 +83,8 @@ async function download(c: PhotoContext, file: 'photo' | 'thumbnail'): Promise<R
 /**
  * Photos of the sync spaces, in R2 (task S8). All need `Authorization: Bearer <token>`, and a device
  * only reaches those of its own space. The id is a UUID that the app makes for each photo, never for a
- * recipe, so the photo of an id never changes.
+ * recipe. **An id must always be the same picture**: whoever has it keeps it for good, and if two
+ * devices upload one id at once, either file of either may stay.
  * - PUT /photos/:id?thumbnail=<bytes>: the thumbnail and then the photo, both JPEG, in one body.
  *   Replies 204 once both are stored, also if they already were. Only then may other devices be told.
  *   After any error the same request can be repeated.

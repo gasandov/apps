@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Database } from '../sync/database';
 import { createTestDatabase } from '../sync/test-database';
 import { filesOf } from './bucket';
-import { cleanUpPhotos, deletePhotosOf } from './cleanup';
+import { cleanUpPhotos, deletePhotosOf, MOST_GONE_SPACES } from './cleanup';
 import {
   askDownload,
   confirmUpload,
@@ -14,6 +15,7 @@ import {
   DAILY_DOWNLOADS,
   DAILY_UPLOADS,
   DOWNLOADS_PER_COUNT,
+  LOST_PER_CLEANUP,
   LOST_AFTER_MS,
   MAX_SPACE,
   MAX_TOTAL,
@@ -129,6 +131,16 @@ describe('reserving an upload', () => {
   });
 });
 
+it('stays within what is free each month, and each day', () => {
+  const DAYS = 31;
+  const cleanups = 4 * 2 * LOST_PER_CLEANUP; // Two reads each, four times a day.
+  expect(MAX_TOTAL).toBeLessThan(10e9);
+  expect(2 * DAILY_UPLOADS.all * DAYS).toBeLessThan(1e6);
+  expect((DAILY_DOWNLOADS.all + cleanups) * DAYS).toBeLessThan(10e6);
+  // The requests of all our Workers. Each may bring another before it, and sync needs the rest.
+  expect(2 * (DAILY_DOWNLOADS.all + DAILY_UPLOADS.all)).toBeLessThanOrEqual(60_000);
+});
+
 describe('downloads', () => {
   it('counts one of many, as all of them', async () => {
     const { db, usage } = await setup();
@@ -157,7 +169,7 @@ describe('downloads', () => {
   });
 
   it('lets a photo that R2 lost be uploaded again, unless someone just did', async () => {
-    const { db, store, reserve, states } = await setup();
+    const { db, run, store, reserve, states } = await setup();
     await store('a');
     const access = await askDownload(db, 'token mine', 'a', NOW);
     const upload = 'upload' in access ? (access.upload ?? '') : '';
@@ -165,6 +177,10 @@ describe('downloads', () => {
     expect(states()).toEqual([['a', 'stored']]);
     await forgetStored(db, { spaceId: 'mine', photoId: 'a' }, upload, NOW);
     expect(await reserve('a')).toBe('reserved');
+    // Nor one that the cleanup is deleting.
+    await run("UPDATE photos SET state = 'deleting', upload = 'x'");
+    await forgetStored(db, { spaceId: 'mine', photoId: 'a' }, 'x', NOW);
+    expect(states()).toEqual([['a', 'deleting']]);
   });
 });
 
@@ -187,6 +203,90 @@ describe('the cleanup', () => {
     ]);
     expect(files).toEqual(new Set(Object.values(filesOf('mine', 'kept'))));
     expect(usage()).toEqual({ all: [2 * MB, 5, 0], mine: [2 * MB, 4, 0] });
+  });
+
+  it('confirms an upload that is whole in R2, as after restoring D1', async () => {
+    const { db, run, bucket, files, store, states } = await setup();
+    await store('whole');
+    await run("UPDATE photos SET state = 'uploading'");
+    await cleanUpPhotos(db, bucket, LATER);
+    expect(states()).toEqual([['whole', 'stored']]);
+    // Without its thumbnail it isn't whole.
+    await run("UPDATE photos SET state = 'uploading'");
+    await bucket.delete([filesOf('mine', 'whole').thumbnail]);
+    await cleanUpPhotos(db, bucket, LATER);
+    expect([states(), files.size]).toEqual([[], 0]);
+  });
+
+  it('deletes nothing that someone uploads again while it looks', async () => {
+    const { db, bucket, files, reserve, states } = await setup();
+    await reserve('late');
+    await cleanUpPhotos(
+      db,
+      {
+        ...bucket,
+        async head(key) {
+          await reserve('late', MB, 'mine', LATER);
+          await bucket.put(filesOf('mine', 'late').thumbnail, new Uint8Array());
+          return bucket.head(key);
+        },
+      },
+      LATER,
+    );
+    expect(states()).toEqual([['late', 'uploading']]);
+    expect(files.size).toBe(1);
+  });
+
+  describe('when the table of spaces looks wrong', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    beforeEach(() => void log.mockClear());
+    afterAll(() => log.mockRestore());
+
+    it('deletes nothing if it is empty', async () => {
+      const { db, run, bucket, files, store } = await setup();
+      await store('a');
+      await run('DELETE FROM sync_spaces');
+      await cleanUpPhotos(db, bucket, LATER);
+      expect(files.size).toBe(2);
+      expect(log).toHaveBeenCalledOnce();
+    });
+
+    /** Rows of this many spaces that are gone. */
+    const addGone = (db: Database, count: number, state: string) =>
+      db.batch(
+        Array.from({ length: count }, (_, index) =>
+          db
+            .prepare("INSERT INTO photos VALUES (?, 'a', 1, ?, 0, '', 1)")
+            .bind(`${state} ${index}`, state),
+        ),
+      );
+
+    it('deletes no stored photo if many are gone, and the usual few if not', async () => {
+      const { db, run, bucket, states } = await setup();
+      await addGone(db, MOST_GONE_SPACES + 1, 'stored');
+      await cleanUpPhotos(db, bucket, LATER);
+      expect(states()).toHaveLength(MOST_GONE_SPACES + 1);
+      expect(log).toHaveBeenCalledOnce();
+      await run("DELETE FROM photos WHERE space_id = 'stored 0'");
+      await cleanUpPhotos(db, bucket, LATER);
+      expect(states()).toEqual([]);
+    });
+
+    it('is not stopped by spaces that someone deletes in the middle of an upload', async () => {
+      const { db, bucket, files, reserve, states } = await setup();
+      await addGone(db, 3 * MOST_GONE_SPACES, 'uploading');
+      await reserve('lost');
+      await bucket.put(filesOf('uploading 0', 'a').photo, new Uint8Array());
+      await cleanUpPhotos(db, bucket, LATER);
+      expect([states(), files.size]).toEqual([[], 0]);
+      expect(log).not.toHaveBeenCalled();
+      // Nor does a table that is wrong stop the rest.
+      await addGone(db, MOST_GONE_SPACES + 1, 'stored');
+      await addGone(db, 1, 'uploading');
+      await reserve('lost');
+      await cleanUpPhotos(db, bucket, LATER);
+      expect(states()).toHaveLength(MOST_GONE_SPACES + 1);
+    });
   });
 
   it('goes on after a failure, and meanwhile nobody can upload what it is deleting', async () => {
@@ -218,7 +318,12 @@ describe('the cleanup', () => {
     expect(usage()).toEqual({ all: [2 * MB, 2, 0], mine: [MB, 1, 0], other: [MB, 1, 0] });
     await run('DELETE FROM photo_usage');
     await recount(db);
-    expect(usage()).toEqual({ all: [2 * MB, 0, 0] });
+    expect(usage()).toEqual({ all: [2 * MB, 0, 0], mine: [MB, 0, 0], other: [MB, 0, 0] });
+    await run("DELETE FROM photos WHERE space_id = 'mine'");
+    await run("DELETE FROM sync_spaces WHERE id = 'other'");
+    await run("DELETE FROM photos WHERE space_id = 'other'");
+    await recount(db);
+    expect(usage()).toEqual({ all: [0, 0, 0], mine: [0, 0, 0] });
   });
 });
 
@@ -237,7 +342,29 @@ describe('deleting the photos of a space', () => {
     await deletePhotosOf(db, bucket, 'mine');
     expect(files).toEqual(new Set(Object.values(filesOf('other', 'b'))));
     expect(states()).toEqual([['b', 'stored']]);
+    // The sum of everyone waits for the cleanup.
     expect(usage()).toEqual({ all: [MB, 1, 0], other: [MB, 1, 0] });
+  });
+
+  it('goes on where it stopped, so that it ends however often R2 fails', async () => {
+    const r2 = { deletions: 0 };
+    const { db, bucket, states } = await setup(async () => {
+      if (++r2.deletions % 2 === 0) throw new Error('Unavailable');
+    });
+    for (let index = 0; index < 250; index++) {
+      await db
+        .prepare("INSERT INTO photos VALUES ('mine', ?, 1, 'stored', 0, '', 1)")
+        .bind(`photo ${index}`)
+        .all();
+    }
+    const left: number[] = [];
+    for (let tries = 0; tries < 2; tries++) {
+      await expect(deletePhotosOf(db, bucket, 'mine')).rejects.toThrow('Unavailable');
+      left.push(states().length);
+    }
+    expect(left).toEqual([150, 50]);
+    await deletePhotosOf(db, bucket, 'mine');
+    expect(states()).toEqual([]);
   });
 
   it('leaves an upload that has not ended to whoever is ending it, or to the cleanup', async () => {

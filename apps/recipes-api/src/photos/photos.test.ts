@@ -338,8 +338,11 @@ describe('deleting the space', () => {
     expect((await mine.deleteSpace()).status).toBe(204);
     expect((await keys()).filter((key) => key.startsWith(mine.spaceId))).toEqual([]);
     expect(await keys()).toHaveLength(4);
-    expect(await bytesOf('all')).toBe(700_000);
+    // Too high until the cleanup, which is the safe side.
+    expect(await bytesOf('all')).toBe(1_400_000);
     expect(await bytesOf(mine.spaceId)).toBeUndefined();
+    await worker.scheduled({ cron: '17 */6 * * *' });
+    expect(await bytesOf('all')).toBe(700_000);
     expect(await answerOf(await mine.download(id))).toEqual([401, 'invalid_token']);
     expect((await other.download(id)).status).toBe(200);
   });

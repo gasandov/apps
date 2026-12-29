@@ -4,8 +4,12 @@ import type { Bucket } from './bucket';
 export function createTestBucket(beforeDelete: () => Promise<void> = async () => {}) {
   const files = new Set<string>();
   const bucket: Bucket = {
+    head: async (key) => (files.has(key) ? {} : null),
     get: async () => null,
-    put: async (key) => void files.add(key),
+    async put(key, value) {
+      if (value instanceof ReadableStream) await new Response(value).arrayBuffer();
+      files.add(key);
+    },
     async delete(keys) {
       if (keys.length > 1_000) throw new Error('Too many keys');
       await beforeDelete();

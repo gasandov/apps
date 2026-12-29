@@ -5,6 +5,8 @@ export interface StoredFile {
 }
 
 export interface Bucket {
+  /** What a file is, without it. Null if there is none. */
+  head(key: string): Promise<object | null>;
   get(key: string): Promise<StoredFile | null>;
   /** A stream must have a known length. All of it is stored, or nothing. */
   put(key: string, value: Uint8Array | ReadableStream<Uint8Array>): Promise<unknown>;
@@ -23,5 +25,5 @@ export function filesOf(spaceId: string, photoId: string): PhotoFiles {
   return { photo, thumbnail: `${photo}.thumb` };
 }
 
-/** Photos to delete at once: each has two files. */
-export const DELETED_AT_ONCE = 500;
+/** Photos to delete at once. Few, so that each step ends in time and none has to be repeated. */
+export const DELETED_AT_ONCE = 100;

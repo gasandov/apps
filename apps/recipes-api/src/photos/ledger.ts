@@ -15,8 +15,9 @@ import {
  * after them, so whatever is in R2 is always counted:
  *
  * - `uploading`: its bytes are reserved. If the upload is lost, a retry takes the row over, or else the
- *   cleanup deletes it.
- * - `stored`: both files are in R2. It never changes again, so a repeated upload has nothing to do.
+ *   cleanup deletes it. Two uploads of one id at once can end with a file of each: the app must never
+ *   give an id to another picture.
+ * - `stored`: both files are in R2, so a repeated upload has nothing to do.
  * - `deleting`: the cleanup is deleting its files. Nobody may upload them meanwhile.
  */
 
@@ -155,7 +156,7 @@ export async function confirmUpload(db: Database, { spaceId, photoId }: PhotoId)
 export type DownloadAccess =
   | {
       readonly spaceId: string;
-      /** The upload that its row says is stored, if any. */
+      /** The last upload of its row, only if it was already stored: one on its way may end meanwhile. */
       readonly upload?: string;
     }
   | { readonly error: 'invalid_token' | 'daily_limit' | 'shared_daily_limit' };
@@ -170,7 +171,8 @@ export async function askDownload(
   const day = dayOf(now);
   const { results } = await prepare(
     db,
-    sql`SELECT device.space_id AS space_id, photo.upload AS upload,
+    sql`SELECT device.space_id AS space_id,
+        CASE photo.state WHEN 'stored' THEN photo.upload END AS upload,
         ${countOf('own', 'downloads', day)} AS own_downloads,
         ${countOf('everyone', 'downloads', day)} AS all_downloads
       FROM ${deviceAndPhoto(tokenHash, photoId)}`,
@@ -214,92 +216,175 @@ export async function forgetStored(
   ).all();
 }
 
-function photoIds(results: readonly unknown[]): PhotoId[] {
-  return results.flatMap((row) =>
-    isRecord(row) && typeof row.space_id === 'string' && typeof row.photo_id === 'string'
-      ? [{ spaceId: row.space_id, photoId: row.photo_id }]
-      : [],
-  );
-}
-
 /** Some photos of a space, in order, after the one given. */
 export async function photosOf(
   db: Database,
   spaceId: string,
   limit: number,
-  after = '',
+  after: string,
 ): Promise<PhotoId[]> {
   const { results } = await prepare(
     db,
-    sql`SELECT space_id, photo_id FROM photos WHERE space_id = ${spaceId} AND photo_id > ${after}
+    sql`SELECT photo_id FROM photos WHERE space_id = ${spaceId} AND photo_id > ${after}
       ORDER BY photo_id LIMIT ${limit}`,
   ).all();
-  return photoIds(results);
-}
-
-/** Makes the bytes of everyone what `photos` says. It reads that whole table. */
-const recountAll = sql`INSERT INTO photo_usage (owner, bytes, day, uploads, downloads)
-    SELECT 'all', COALESCE(SUM(bytes), 0), '', 0, 0 FROM photos WHERE true
-    ON CONFLICT (owner) DO UPDATE SET bytes = excluded.bytes WHERE bytes <> excluded.bytes`;
-
-const bytesOfOwner = sql`(
-    SELECT COALESCE(SUM(photos.bytes), 0) FROM photos WHERE photos.space_id = photo_usage.owner
-  )`;
-
-/**
- * Forgets the photos of a deleted space, once their files are gone. Those that were being uploaded a
- * moment ago stay for the cleanup, as their files may still get to R2.
- */
-export async function forgetSpace(db: Database, spaceId: string, now = Date.now()): Promise<void> {
-  await db.batch([
-    prepare(
-      db,
-      sql`DELETE FROM photos WHERE space_id = ${spaceId}
-        AND (state = 'stored' OR changed_at < ${now - LOST_AFTER_MS})`,
-    ),
-    prepare(db, sql`DELETE FROM photo_usage WHERE owner = ${spaceId}`),
-    prepare(db, recountAll),
-  ]);
+  return results.flatMap((row) =>
+    isRecord(row) && typeof row.photo_id === 'string' ? [{ spaceId, photoId: row.photo_id }] : [],
+  );
 }
 
 /**
- * Marks as `deleting` some photos that nobody can use: uploads that were lost, those of spaces that no
- * longer exist, and those that an earlier cleanup left halfway.
+ * Forgets some photos of a deleted space, once their files are gone: those after one id and up to
+ * another. Those that were being uploaded a moment ago stay for the cleanup, as their files may still
+ * get to R2.
  */
-export async function claimLost(db: Database, limit: number, now: number): Promise<PhotoId[]> {
+export async function forgetPhotosOf(
+  db: Database,
+  spaceId: string,
+  after: string,
+  last: string,
+  now: number,
+): Promise<void> {
+  await prepare(
+    db,
+    sql`DELETE FROM photos WHERE space_id = ${spaceId} AND photo_id > ${after} AND photo_id <= ${last}
+      AND (state = 'stored' OR changed_at < ${now - LOST_AFTER_MS})`,
+  ).all();
+}
+
+/**
+ * Forgets the counts of a deleted space. The bytes of everyone stay too high until the next cleanup: to
+ * sum them again reads all photos, too much to do for each space.
+ */
+export async function forgetUsageOf(db: Database, spaceId: string): Promise<void> {
+  await prepare(db, sql`DELETE FROM photo_usage WHERE owner = ${spaceId}`).all();
+}
+
+/** The spaces that have photos and no longer exist, and whether any of their photos was stored. */
+export async function goneSpaces(
+  db: Database,
+): Promise<Readonly<{ spaceId: string; hasStored: boolean }>[]> {
   const { results } = await prepare(
     db,
-    sql`UPDATE photos SET state = 'deleting', changed_at = ${now}
-      WHERE (space_id, photo_id) IN (
-        SELECT space_id, photo_id FROM photos WHERE changed_at < ${now - LOST_AFTER_MS}
-          AND (state <> 'stored' OR space_id NOT IN (SELECT id FROM sync_spaces))
-        LIMIT ${limit}
-      )
-      RETURNING space_id, photo_id`,
+    sql`SELECT space_id, max(state = 'stored') AS has_stored FROM photos
+      WHERE space_id NOT IN (SELECT id FROM sync_spaces) GROUP BY space_id`,
   ).all();
-  return photoIds(results);
+  return results.flatMap((row) =>
+    isRecord(row) && typeof row.space_id === 'string'
+      ? [{ spaceId: row.space_id, hasStored: row.has_stored === 1 }]
+      : [],
+  );
+}
+
+export async function hasSpaces(db: Database): Promise<boolean> {
+  const { results } = await prepare(db, sql`SELECT 1 FROM sync_spaces LIMIT 1`).all();
+  return results.length > 0;
+}
+
+/** A photo that isn't stored, as it was when it was read. */
+export interface LostPhoto extends PhotoId {
+  readonly upload: string;
+  readonly changedAt: number;
+  /** An earlier cleanup already decided to delete it, and didn't end. */
+  readonly isDeleting: boolean;
+}
+
+/** Some photos, of spaces that exist, whose upload or deletion stopped halfway a while ago. */
+export async function lostPhotos(db: Database, limit: number, now: number): Promise<LostPhoto[]> {
+  const { results } = await prepare(
+    db,
+    sql`SELECT space_id, photo_id, upload, changed_at, state FROM photos
+      WHERE state <> 'stored' AND changed_at < ${now - LOST_AFTER_MS}
+        AND space_id IN (SELECT id FROM sync_spaces)
+      LIMIT ${limit}`,
+  ).all();
+  return results.flatMap((row) =>
+    isRecord(row) &&
+    typeof row.space_id === 'string' &&
+    typeof row.photo_id === 'string' &&
+    typeof row.upload === 'string'
+      ? [
+          {
+            spaceId: row.space_id,
+            photoId: row.photo_id,
+            upload: row.upload,
+            changedAt: Number(row.changed_at),
+            isDeleting: row.state === 'deleting',
+          },
+        ]
+      : [],
+  );
+}
+
+/**
+ * Marks these photos as `deleting`, but for those that someone has begun to upload again. Returns the
+ * ones that it marked.
+ */
+export async function claimLost(
+  db: Database,
+  photos: readonly LostPhoto[],
+  now: number,
+): Promise<LostPhoto[]> {
+  if (photos.length === 0) return [];
+  const answers = await db.batch(
+    photos.map(({ spaceId, photoId, upload, changedAt }) =>
+      prepare(
+        db,
+        sql`UPDATE photos SET state = 'deleting', changed_at = ${now}
+          WHERE space_id = ${spaceId} AND photo_id = ${photoId} AND state <> 'stored'
+            AND upload = ${upload} AND changed_at = ${changedAt}
+          RETURNING photo_id`,
+      ),
+    ),
+  );
+  return photos.filter((_photo, index) => answers[index]?.results.length);
 }
 
 /** Forgets what `claimLost` marked at that time, once its files are gone. */
-export async function forgetClaimed(db: Database, claimedAt: number): Promise<void> {
-  await prepare(
-    db,
-    sql`DELETE FROM photos WHERE state = 'deleting' AND changed_at = ${claimedAt}`,
-  ).all();
+export async function forgetClaimed(
+  db: Database,
+  photos: readonly PhotoId[],
+  claimedAt: number,
+): Promise<void> {
+  if (photos.length === 0) return;
+  await db.batch(
+    photos.map(({ spaceId, photoId }) =>
+      prepare(
+        db,
+        sql`DELETE FROM photos WHERE space_id = ${spaceId} AND photo_id = ${photoId}
+          AND state = 'deleting' AND changed_at = ${claimedAt}`,
+      ),
+    ),
+  );
 }
 
-/** Corrects the bytes of every space and of everyone. It writes only what was wrong. */
+/**
+ * Corrects the bytes of every space and of everyone. It reads all photos, once, and writes only what
+ * was wrong.
+ */
 export async function recount(db: Database): Promise<void> {
   await db.batch([
     prepare(
       db,
-      sql`DELETE FROM photo_usage WHERE owner <> 'all' AND owner NOT IN (SELECT id FROM sync_spaces)`,
+      sql`INSERT INTO photo_usage (owner, bytes, day, uploads, downloads)
+        SELECT space_id, SUM(bytes), '', 0, 0 FROM photos WHERE true GROUP BY space_id
+        ON CONFLICT (owner) DO UPDATE SET bytes = excluded.bytes WHERE bytes <> excluded.bytes`,
     ),
     prepare(
       db,
-      sql`UPDATE photo_usage SET bytes = ${bytesOfOwner}
-        WHERE owner <> 'all' AND bytes <> ${bytesOfOwner}`,
+      sql`UPDATE photo_usage SET bytes = 0 WHERE owner <> 'all' AND bytes <> 0
+        AND NOT EXISTS (SELECT 1 FROM photos WHERE space_id = owner)`,
     ),
-    prepare(db, recountAll),
+    prepare(
+      db,
+      sql`DELETE FROM photo_usage WHERE owner <> 'all' AND bytes = 0
+        AND owner NOT IN (SELECT id FROM sync_spaces)`,
+    ),
+    prepare(
+      db,
+      sql`INSERT INTO photo_usage (owner, bytes, day, uploads, downloads)
+        SELECT 'all', COALESCE(SUM(bytes), 0), '', 0, 0 FROM photo_usage WHERE owner <> 'all'
+        ON CONFLICT (owner) DO UPDATE SET bytes = excluded.bytes WHERE bytes <> excluded.bytes`,
+    ),
   ]);
 }

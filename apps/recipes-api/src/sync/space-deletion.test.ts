@@ -99,7 +99,7 @@ afterEach(() => void vi.restoreAllMocks());
 it('notes it first, then lets nobody in, and deletes the note last', async () => {
   const { start, stored, room, left, files } = await setup();
   await start().run('mine');
-  expect(room.log).toEqual(['get', 'setAlarm', 'put', 'closeAll', 'D1', 'R2', 'D1', 'deleteAll']);
+  expect(room.log).toEqual(['get', 'setAlarm', 'put', 'closeAll', 'D1', 'R2', 'deleteAll']);
   expect([...files]).toEqual(Object.values(filesOf('other', 'photo')));
   expect(left()).toEqual(ONLY_THE_OTHER);
   expect(stored).toEqual(new Map());
