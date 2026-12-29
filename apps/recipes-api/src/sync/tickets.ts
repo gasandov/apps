@@ -14,9 +14,21 @@ export interface TicketOwner {
 /** Tickets a device may ask for each day (UTC). Each one costs up to three written rows. */
 export const DAILY_TICKETS = 200;
 
-/** One more row to read, by its key. */
-const CREATED_AT =
-  '(SELECT created_at FROM sync_spaces WHERE id = sync_devices.space_id) AS space_created_at';
+/** What the app should know of the device's space. Two more rows to read, by their keys. */
+const ABOUT_SPACE = `sync_devices.id, space.created_at AS space_created_at,
+  space.moved_at AS space_moved_at,
+  CASE WHEN NOT EXISTS (SELECT 1 FROM google_links WHERE space_id = space.id) THEN 'none'
+    WHEN by_google = 1 THEN 'this_device' ELSE 'other_device' END AS google`;
+const DEVICE_AND_SPACE =
+  'sync_devices JOIN sync_spaces AS space ON space.id = sync_devices.space_id';
+
+/**
+ * Whether the space can be entered with a Google account, and whether this device proved to be of that
+ * account, by getting in or linking it. If it didn't, replacing the code takes that way in away. The app
+ * needs it to warn a person before they lose their only way in.
+ */
+export type GoogleAccess = 'none' | 'this_device' | 'other_device';
+const GOOGLE_ACCESS: readonly GoogleAccess[] = ['none', 'this_device', 'other_device'];
 
 export type IssuedTicket =
   /** `serverTime` (ms) lets the app notice that its own clock is wrong before it syncs. */
@@ -27,6 +39,12 @@ export type IssuedTicket =
       readonly codeIsCurrent?: boolean;
       /** When the space was created (ms), so that the app leaves out what is older and not needed. */
       readonly spaceCreatedAt?: number;
+      readonly google?: GoogleAccess;
+      /**
+       * When a device last left this space for the one of a Google account (ms), so that the app can
+       * suggest the same here. This space goes on working.
+       */
+      readonly spaceMovedAt?: number;
     }
   | { readonly error: 'invalid_token' | 'daily_limit' };
 
@@ -62,25 +80,33 @@ export async function issueTicket(
       .bind(await hashSecret(ticket), now + TICKET_TTL_MS, day, tokenHash, DAILY_TICKETS),
     code === undefined
       ? db
-          .prepare(`SELECT id, ${CREATED_AT} FROM sync_devices WHERE token_hash = ?`)
+          .prepare(`SELECT ${ABOUT_SPACE} FROM ${DEVICE_AND_SPACE} WHERE token_hash = ?`)
           .bind(tokenHash)
       : db
           .prepare(
-            `SELECT id, ${CREATED_AT}, EXISTS (
+            `SELECT ${ABOUT_SPACE}, EXISTS (
                SELECT 1 FROM sync_codes WHERE code_hash = ? AND space_id = sync_devices.space_id
              ) AS is_current
-             FROM sync_devices WHERE token_hash = ?`,
+             FROM ${DEVICE_AND_SPACE} WHERE token_hash = ?`,
           )
           .bind(await hashSecret(code), tokenHash),
   ]);
   if (issued?.results.length) {
     const [row] = device?.results ?? [];
-    const { is_current: isCurrent, space_created_at: spaceCreatedAt } = isRecord(row) ? row : {};
+    const {
+      is_current: isCurrent,
+      space_created_at: spaceCreatedAt,
+      space_moved_at: spaceMovedAt,
+      google: access,
+    } = isRecord(row) ? row : {};
+    const google = GOOGLE_ACCESS.find((one) => one === access);
     return {
       ticket,
       serverTime: now,
       ...(isCurrent !== undefined && { codeIsCurrent: isCurrent === 1 }),
       ...(typeof spaceCreatedAt === 'number' && { spaceCreatedAt }),
+      ...(google && { google }),
+      ...(typeof spaceMovedAt === 'number' && { spaceMovedAt }),
     };
   }
   return { error: device?.results.length ? 'daily_limit' : 'invalid_token' };

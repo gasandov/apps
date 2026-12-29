@@ -24,6 +24,12 @@ async function ask(vars: Readonly<Record<string, string>>) {
       health: (await get('/health')).status,
       start: (await get(START)).status,
       callback: (await get('/auth/callback/google?code=x&state=y')).status,
+      spaces: await Promise.all(
+        ['enter', 'create', 'link'].map(
+          async (path) =>
+            (await fetch(new URL(`/sync/google/${path}`, url), { method: 'POST' })).status,
+        ),
+      ),
       logs: JSON.stringify(server.getLogs()),
     };
   } finally {
@@ -43,12 +49,19 @@ describe('Google sign-in', () => {
       health: 200,
       start: 404,
       callback: 404,
+      spaces: [404, 404, 404],
     });
   });
 
   it('is on, and loaded when the Worker starts, once it is', async () => {
     const { logs, ...answers } = await ask({ ...SECRETS, ...ORIGINS });
-    expect(answers).toEqual({ ways: { google: true }, health: 200, start: 302, callback: 400 });
+    expect(answers).toEqual({
+      ways: { google: true },
+      health: 200,
+      start: 302,
+      callback: 400,
+      spaces: [400, 400, 400],
+    });
     expect(logs).not.toContain('could not be loaded');
   });
 

@@ -25,7 +25,7 @@ type Storage = Pick<RoomStorage, 'get' | 'put' | 'getAlarm' | 'setAlarm' | 'dele
  * 1. Note it, with an alarm. Before this nothing has changed. After it the end is certain: the room
  *    lets nobody in, and its alarm goes on if this stops halfway.
  * 2. Close every connection, and save nothing more.
- * 3. Delete the space in D1, and with it its codes, devices and tickets. Until then, any of its
+ * 3. Delete the space in D1, and with it its codes, devices, tickets and link to Google. Until then, any of its
  *    devices can also ask again.
  * 4. Delete all that the room stores, the note and the alarm included, all or nothing.
  *
@@ -69,11 +69,19 @@ export function createSpaceDeletion(
   async function deleteAll(spaceId: string): Promise<void> {
     await note(spaceId);
     closeAll();
-    // S6.2: also the unfinished grants of the space's Google account, in one batch with this.
     await within(
       DATABASE_MS,
-      // The rest of its rows go with it (ON DELETE CASCADE in `migrations/`).
-      db.prepare('DELETE FROM sync_spaces WHERE id = ?').bind(spaceId).all(),
+      db.batch([
+        // The unfinished sign-ins of its Google account, which only its link can tell.
+        db
+          .prepare(
+            `DELETE FROM google_grants
+             WHERE google_sub = (SELECT google_sub FROM google_links WHERE space_id = ?)`,
+          )
+          .bind(spaceId),
+        // The rest of its rows go with it (ON DELETE CASCADE in `migrations/`).
+        db.prepare('DELETE FROM sync_spaces WHERE id = ?').bind(spaceId),
+      ]),
     );
     // S8: the space's photos in R2, here: nobody can upload another one now, and the note is still there.
     await storage.deleteAll();

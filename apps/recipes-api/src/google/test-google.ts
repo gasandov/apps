@@ -1,4 +1,7 @@
 import { isRecord } from '../guard/parse';
+import type { Database } from '../sync/database';
+import { prepare, sql } from '../sync/sql';
+import { accountOf, spend, type GrantProof } from './grants';
 
 /** Test only: what the fake Google puts in its token, and is asked to do. The test makes the code. */
 export interface FakeCode {
@@ -83,4 +86,18 @@ export function fakeGoogle(target: { fetch: typeof fetch }): void {
     console.error(OTHER_CALL);
     return before(input, init);
   };
+}
+
+/** Uses up a grant for nothing, and says whose account it was. */
+export async function spendGrant(
+  db: Database,
+  proof: GrantProof,
+  now = Date.now(),
+): Promise<string | undefined> {
+  const [found] = await db.batch([
+    prepare(db, sql`SELECT ${await accountOf(proof, now)} AS account`),
+    prepare(db, await spend(proof, now, sql`TRUE`)),
+  ]);
+  const [row] = found?.results ?? [];
+  return isRecord(row) && typeof row.account === 'string' ? row.account : undefined;
 }

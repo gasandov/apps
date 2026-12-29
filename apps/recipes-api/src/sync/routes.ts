@@ -2,40 +2,20 @@ import { formatSyncCode, parseSyncCode } from '@apps/shared';
 import { Hono, type Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { googleConfig, type GoogleBindings } from '../google/sign-in';
+import { createGoogleSpaceRoutes } from '../google/space-routes';
 import type { GuardBindings } from '../guard/middleware';
 import { isRecord } from '../guard/parse';
-import { closeRevoked, deleteSpace, enterRoom, type SpaceRooms } from './connections';
+import { thenCloseRevoked } from './closing';
+import { deleteSpace, enterRoom, type SpaceRooms } from './connections';
 import type { Database } from './database';
 import { syncGuard, type SyncLimitBindings } from './guard';
 import { tokenFromHeader } from './secrets';
 import { createSpace, disconnectDevice, joinSpace, replaceCode, spaceOf } from './spaces';
 import { issueTicket, redeemTicket } from './tickets';
-import { within } from './time-limit';
 
 export interface SyncBindings extends GuardBindings, SyncLimitBindings, GoogleBindings {
   readonly DB: Database;
   readonly SYNC_SPACE: SpaceRooms;
-}
-
-/** How long a reply waits for connections to close. */
-const CLOSING_MS = 2_000;
-
-/**
- * Waits for a change that may remove devices, then closes their open connections. The caller waits
- * only a moment for that: the change is done, and the reply may hold a code that is shown once.
- * `waitUntil` lets it finish after the reply, or if the caller hangs up halfway.
- */
-async function thenCloseRevoked<T extends { spaceId: string }>(
-  { env, executionCtx }: Pick<Context<{ Bindings: SyncBindings }>, 'env' | 'executionCtx'>,
-  change: Promise<T | undefined>,
-): Promise<T | undefined> {
-  const closing = change.then(async (result) => {
-    if (result) await closeRevoked(env.SYNC_SPACE, result.spaceId);
-  });
-  executionCtx.waitUntil(closing);
-  const result = await change;
-  await within(CLOSING_MS, closing).catch(() => console.warn('Still closing revoked connections'));
-  return result;
 }
 
 /** The code in the body, if there is a well-formed one. Never fails. */
@@ -56,16 +36,18 @@ const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, nex
  * Sync spaces and codes (decision 0024).
  * - POST /sync/spaces: new space, replies `{ code, token }`.
  * - POST /sync/devices `{ code }`: joins a space, replies `{ token }`.
- * - POST /sync/code: new code, disconnects the other devices, replies `{ code }`.
+ * - POST /sync/code: new code, disconnects the other devices, replies `{ code, googleRemoved }`. If this
+ *   device didn't get in with the space's Google account, that way in goes too.
  * - DELETE /sync/device: disconnects this device.
  * - DELETE /sync/space: deletes the device's space with everything in it, for all its devices. After a
  *   503 `not_finished`, the room may still do it by itself; asking again does no harm.
- * - POST /sync/ticket `{ code? }`: replies `{ ticket, serverTime, spaceCreatedAt, codeIsCurrent? }`. The
- *   ticket is good for one connection within 30 seconds. `codeIsCurrent` comes only if a well-formed
- *   code was sent.
+ * - POST /sync/ticket `{ code? }`: replies `{ ticket, serverTime, spaceCreatedAt, google, spaceMovedAt?,
+ *   codeIsCurrent? }`. The ticket is good for one connection within 30 seconds. `google` and
+ *   `spaceMovedAt` are explained in tickets.ts. `codeIsCurrent` comes only if a well-formed code was sent.
  * - GET /sync/ws?ticket=…: opens the sync WebSocket.
  * - GET /sync/ways: replies `{ google }`, whether Google can be used to get into a space.
- * All but the first two and the last two need `Authorization: Bearer <token>`.
+ * - /sync/google/…: see google/space-routes.ts.
+ * All but the first two and the last three need `Authorization: Bearer <token>`.
  */
 export function createSyncRoutes(fetcher: typeof fetch = fetch) {
   const routes = new Hono<{ Bindings: SyncBindings }>();
@@ -84,7 +66,10 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
     const token = tokenFromHeader(c.req.header('Authorization'));
     const replaced = token && (await thenCloseRevoked(c, replaceCode(c.env.DB, token)));
     return replaced
-      ? c.json({ code: formatSyncCode(replaced.code) })
+      ? c.json({
+          code: formatSyncCode(replaced.code),
+          googleRemoved: replaced.googleRemoved,
+        })
       : c.json({ error: 'invalid_token' }, 401);
   });
 
@@ -133,6 +118,8 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
 
   // Asked before showing the button, by an app that may be newer than the owner's setup of Google.
   routes.get('/ways', (c) => c.json({ google: googleConfig(c.env) !== undefined }));
+
+  routes.route('/google', createGoogleSpaceRoutes(fetcher));
 
   return routes;
 }

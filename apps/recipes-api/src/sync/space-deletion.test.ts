@@ -7,7 +7,14 @@ import { createTestDatabase } from './test-database';
 const STEPS = ['get', 'setAlarm', 'put', 'D1', 'deleteAll'] as const;
 type Step = (typeof STEPS)[number];
 
-const TABLES = ['sync_spaces', 'sync_codes', 'sync_devices', 'sync_tickets'];
+const TABLES = [
+  'sync_spaces',
+  'sync_codes',
+  'sync_devices',
+  'sync_tickets',
+  'google_links',
+  'google_grants',
+];
 
 /** A room with something stored, and two spaces in the database, of which it has `mine`. */
 async function setup() {
@@ -16,6 +23,10 @@ async function setup() {
     ['mine', 'other'].flatMap((id) => [
       db.prepare('INSERT INTO sync_spaces (id, created_at) VALUES (?, 0)').bind(id),
       db.prepare('INSERT INTO sync_codes VALUES (?, ?, 0)').bind(`code ${id}`, id),
+      db.prepare('INSERT INTO google_links VALUES (?, ?, 0)').bind(`account ${id}`, id),
+      db
+        .prepare('INSERT INTO google_grants VALUES (?, ?, ?, 0)')
+        .bind(`grant ${id}`, `account ${id}`, `challenge ${id}`),
       ...['a', 'b'].flatMap((device) => [
         db
           .prepare(
@@ -58,23 +69,9 @@ async function setup() {
   };
   const watched: Database = {
     ...db,
-    prepare(query) {
-      const statement = db.prepare(query);
-      return !query.startsWith('DELETE')
-        ? statement
-        : {
-            ...statement,
-            bind: (...values) => {
-              const bound = statement.bind(...values);
-              return {
-                ...bound,
-                all: async () => {
-                  await step('D1');
-                  return bound.all();
-                },
-              };
-            },
-          };
+    async batch(statements) {
+      await step('D1');
+      return db.batch(statements);
     },
   };
   const closeAll = vi.fn(() => void room.log.push('closeAll'));
@@ -84,7 +81,7 @@ async function setup() {
   return { start, stored, room, closeAll, left, rows };
 }
 
-const ONLY_THE_OTHER = [1, 1, 2, 2];
+const ONLY_THE_OTHER = [1, 1, 2, 2, 1, 1];
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());

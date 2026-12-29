@@ -1,6 +1,6 @@
-import { isRecord } from '../guard/parse';
 import type { Database } from '../sync/database';
-import { hashSecret, isToken, newToken } from '../sync/secrets';
+import { hashSecret, newToken } from '../sync/secrets';
+import { sql, type Sql } from '../sync/sql';
 import { STATE_MS, type SignInRequest } from './sign-in';
 
 /**
@@ -32,23 +32,24 @@ export async function createGrant(
   return created?.results.length ? grant : undefined;
 }
 
+/** What the app shows to use a grant: `verifier` is the secret whose hash was the challenge. */
+export type GrantProof = Readonly<{ grant: string; verifier: string }>;
+
+const isGood = async ({ grant, verifier }: GrantProof, now: number): Promise<Sql> =>
+  sql`grant_hash = ${await hashSecret(grant)} AND challenge = ${await hashSecret(verifier)}
+      AND expires_at > ${now} AND google_sub IS NOT NULL`;
+
 /**
- * Uses up a grant and says whose account it is. Undefined if it is unknown, expired or spent, or if
- * `verifier` isn't the secret of the device that started. A wrong one doesn't spend it.
+ * Whose account a grant is, inside another statement. NULL if it is unknown, expired or spent, or if
+ * the verifier isn't the secret of the device that started.
  */
-export async function spendGrant(
-  db: Database,
-  { grant, verifier }: Readonly<{ grant: string; verifier: string }>,
-  now = Date.now(),
-): Promise<string | undefined> {
-  if (!isToken(grant) || !isToken(verifier)) return undefined;
-  const good = 'grant_hash = ? AND challenge = ? AND expires_at > ? AND google_sub IS NOT NULL';
-  const values = [await hashSecret(grant), await hashSecret(verifier), now];
-  // One transaction, so two requests with the same grant can't both read it.
-  const [found] = await db.batch([
-    db.prepare(`SELECT google_sub FROM google_grants WHERE ${good}`).bind(...values),
-    db.prepare(`UPDATE google_grants SET google_sub = NULL WHERE ${good}`).bind(...values),
-  ]);
-  const [row] = found?.results ?? [];
-  return isRecord(row) && typeof row.google_sub === 'string' ? row.google_sub : undefined;
-}
+export const accountOf = async (proof: GrantProof, now: number): Promise<Sql> =>
+  sql`(SELECT google_sub FROM google_grants WHERE ${await isGood(proof, now)})`;
+
+/**
+ * Uses up a grant if `isDone` holds, and then gives a row. Put it last in the transaction of what the
+ * grant is for: the statements before it need the account.
+ */
+export const spend = async (proof: GrantProof, now: number, isDone: Sql): Promise<Sql> =>
+  sql`UPDATE google_grants SET google_sub = NULL WHERE ${await isGood(proof, now)} AND ${isDone}
+      RETURNING challenge`;

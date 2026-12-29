@@ -98,6 +98,8 @@ If you come back with `#google-error=failed`, run the line of step 7 again, as t
 
 `npx wrangler secret delete GOOGLE_CLIENT_ID`, which is a live deploy too. Nobody can enter with Google any more; the devices that are already in a space stay in it.
 
+Once people use Google, this locks out those who have nothing else: whoever has no sync code and loses their only device, or disconnects it, can't get to their recipes in the cloud until Google is back. Their spaces and links are kept, so setting the three secrets again with the same Google client brings them back.
+
 ## Keep in mind
 
 - **Google deletes a client that nobody uses for six months**, and writes to the contact email 30 days before. Signing in once is enough to keep it.

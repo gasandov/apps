@@ -466,6 +466,7 @@ describe('sync tickets', () => {
       ticket: expect.any(String),
       serverTime: 1_800_000_000_000,
       spaceCreatedAt: 1_800_000_000_000,
+      google: 'none',
     });
   });
 
@@ -494,6 +495,7 @@ describe('sync tickets', () => {
       ticket: expect.any(String),
       serverTime: expect.any(Number),
       spaceCreatedAt: expect.any(Number),
+      google: 'none',
     };
 
     it('says whether it is still the one of its space', async () => {

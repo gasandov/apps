@@ -66,11 +66,14 @@ export async function joinSpace(
  * Gives the device's space a new code, cancels the old ones and disconnects every other device.
  * Returns undefined, changing nothing, if the token is not (or no longer) valid: each statement
  * looks the device up again, so two devices replacing the code at once can't both win.
+ *
+ * The link to a Google account goes too, unless this device got in with that account: whoever was just
+ * disconnected could come back with it. `googleRemoved` says so.
  */
 export async function replaceCode(
   db: Database,
   token: string,
-): Promise<{ code: string; spaceId: string } | undefined> {
+): Promise<{ code: string; spaceId: string; googleRemoved: boolean } | undefined> {
   const code = newCode();
   const tokenHash = await hashSecret(token);
   const ownSpace = '(SELECT space_id FROM sync_devices WHERE token_hash = ?)';
@@ -86,9 +89,17 @@ export async function replaceCode(
          RETURNING space_id`,
       )
       .bind(await hashSecret(code), Date.now(), tokenHash),
+    db
+      .prepare(
+        `DELETE FROM google_links WHERE space_id =
+           (SELECT space_id FROM sync_devices WHERE token_hash = ? AND by_google = 0)
+         RETURNING space_id`,
+      )
+      .bind(tokenHash),
   ]);
   const spaceId = returnedSpace(results[2]);
-  return spaceId ? { code, spaceId } : undefined;
+  const googleRemoved = returnedSpace(results[3]) !== undefined;
+  return spaceId ? { code, spaceId, googleRemoved } : undefined;
 }
 
 /** The space of the token's device, or undefined if the token is not (or no longer) valid. */
