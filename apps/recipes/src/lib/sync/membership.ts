@@ -447,14 +447,11 @@ export function createMembershipStore({
   }
 
   /**
-   * Whether the server let this device into the same space as `kept`, which another tab has just joined:
-   * then it only knows the newest of the two tokens. Without two codes to compare, it asks. Undefined
+   * Whether the token of `kept` no longer works. For one that another tab has just got it means that both
+   * got into the same space: there the server only knows the last token, which only it can tell. Undefined
    * if there is no answer.
    */
-  async function isSamePlace(kept: Membership, entry: Way): Promise<boolean | undefined> {
-    if (kept.code !== undefined && kept.code === entry.code) {
-      return true;
-    }
+  async function isReplaced(kept: Membership): Promise<boolean | undefined> {
     try {
       const answer = await withTimeLimit(SYNC_LIMIT_MS, (signal) =>
         client.getTicket(kept.token, signal),
@@ -463,6 +460,38 @@ export function createMembershipStore({
     } catch {
       return undefined;
     }
+  }
+
+  /** Keeps a way into a space as this device's place, unless the one that another tab got is good. */
+  async function settle(entry: Way, isWanted: boolean): Promise<'kept' | 'notKept' | 'notSaved'> {
+    refresh();
+    const kept = membership;
+    if (kept === undefined && !isWanted) {
+      void client.disconnect(entry.token); // If it fails, the server keeps a place nobody uses.
+      return 'notKept';
+    }
+    const isLast = kept === undefined || (await isReplaced(kept));
+    refresh();
+    if (membership?.id !== kept?.id) {
+      return settle(entry, isWanted); // Another tab changed it meanwhile.
+    }
+    if (isLast !== true) {
+      if (isLast === false) {
+        void client.disconnect(entry.token); // Nothing was sent to that space.
+      }
+      return 'notKept';
+    }
+    const { token, code } = entry;
+    const place = { token, id: newId(), codeMayBeOld: false, asking: [] };
+    // With Google the server doesn't say the code. The one of the other tab is probably still good.
+    const known = code ?? membership?.code;
+    const isDoubted = code === undefined && known !== undefined;
+    const isSaved = save({
+      ...place,
+      code: known,
+      ...(isDoubted && { codeMayBeOld: true, asking: membership?.asking ?? [] }),
+    });
+    return isSaved ? 'kept' : 'notSaved';
   }
 
   /** Asks for a way into a space, and keeps it as this device's place. */
@@ -481,28 +510,15 @@ export function createMembershipStore({
       return { error: 'storage' };
     }
     const entry = await ask();
-    if (signal?.aborted) {
-      if ('token' in entry) {
-        void client.disconnect(entry.token); // If it fails, the server keeps a place nobody uses.
-      }
+    const isWanted = signal?.aborted !== true;
+    if ('error' in entry) {
+      return isWanted ? entry : { error: 'cancelled' };
+    }
+    const end = await settle(entry, isWanted);
+    if (!isWanted) {
       return { error: 'cancelled' };
     }
-    if ('error' in entry) {
-      return entry;
-    }
-    // Another tab may have joined meanwhile. If it is another space, this one goes: nothing was sent.
-    refresh();
-    if (membership !== undefined) {
-      const isSame = await isSamePlace(membership, entry);
-      if (isSame === false) {
-        void client.disconnect(entry.token);
-      }
-      if (!isSame) {
-        return { error: 'already_member' };
-      }
-    }
-    const { token, code } = entry;
-    return { entry, isSaved: save({ code, token, id: newId(), codeMayBeOld: false, asking: [] }) };
+    return end === 'notKept' ? { error: 'already_member' } : { entry, isSaved: end === 'kept' };
   }
 
   async function enterWithCode(...how: Parameters<typeof enter<Entry>>): Promise<MembershipAnswer> {

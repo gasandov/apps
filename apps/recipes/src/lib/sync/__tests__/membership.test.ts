@@ -800,6 +800,7 @@ describe('two tabs', () => {
         await device.open().membership.joinSpace('x');
         return { ...B, token: 'newest' };
       },
+      getTicket: async () => ({ error: 'revoked' }),
     });
     expect(await membership.joinSpace('x')).toEqual({ code: shown('B') });
     expect(client.disconnect).not.toHaveBeenCalled();
@@ -1301,6 +1302,47 @@ describe('getting in with Google', () => {
       expect(client.disconnect).toHaveBeenCalledWith('newest');
     },
   );
+
+  it('keeps the code that another tab had, in doubt until the server says', async () => {
+    const device = createDevice();
+    const { membership } = device.open({
+      enterWithGoogle: async () => {
+        await device.open().membership.createSpace();
+        return { token: 'newest' };
+      },
+      getTicket: async (token) =>
+        token === 'newest'
+          ? { ticket: 'ticket', serverTime: 1, codeIsCurrent: true }
+          : { error: 'revoked' },
+    });
+    expect(await membership.enterWithGoogle(PROOF, signal)).toEqual({ entered: true });
+    expect(membership.getState()).toEqual(member('A', true));
+    jest.useFakeTimers();
+    const stop = membership.settleDoubt();
+    await jest.advanceTimersByTimeAsync(1_000);
+    stop();
+    jest.useRealTimers();
+    expect(membership.getState()).toEqual(member('A'));
+    expect(device.kept).toContain('newest');
+  });
+
+  it('does not give back a place that another tab needs, although nobody waits here', async () => {
+    const controller = new AbortController();
+    const device = createDevice();
+    const { membership, client } = device.open({
+      enterWithGoogle: async () => {
+        await device.open().membership.enterWithGoogle(PROOF, signal);
+        controller.abort();
+        return { token: 'newest' };
+      },
+      getTicket: async () => ({ error: 'revoked' }),
+    });
+    expect(await membership.enterWithGoogle(PROOF, controller.signal)).toEqual({
+      error: 'cancelled',
+    });
+    expect(client.disconnect).not.toHaveBeenCalled();
+    expect(device.kept).toContain('newest');
+  });
 
   it('gives up no token when it can not know which one works', async () => {
     const { answer, token, client } = await enterTwice(() => Promise.reject(new Error('Offline')));
