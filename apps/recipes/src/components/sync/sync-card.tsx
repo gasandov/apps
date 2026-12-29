@@ -13,6 +13,7 @@ import {
   failedDeletion,
 } from '@/components/sync/delete-data-dialog';
 import { DisconnectDialog, type Leaving } from '@/components/sync/disconnect-dialog';
+import { GoogleDialog } from '@/components/sync/google-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
 import { ReplaceCodeDialog } from '@/components/sync/replace-code-dialog';
 import { SyncCode } from '@/components/sync/sync-code';
@@ -21,15 +22,17 @@ import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
+import { useGoogle } from '@/hooks/use-google';
 import { useMembership } from '@/hooks/use-membership';
 import { useSpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
 import { appBackup } from '@/lib/backup/app-backup';
 import { focusOn } from '@/lib/focus-on';
+import { appGoogleEntry } from '@/lib/sync/app-google-entry';
 import { appMembership } from '@/lib/sync/app-membership';
 import { isOut, whyNoWayBack } from '@/lib/sync/sync-problem';
-import { type SyncView, viewOfSync, whyCannotStart } from '@/lib/sync/sync-view';
-import { useAppStore, useStorageStatus } from '@/store/store-provider';
+import { type SyncView, textOfGoogleEntry, viewOfSync, whyCannotStart } from '@/lib/sync/sync-view';
+import { useAppStore, useDeviceStorage, useStorageStatus } from '@/store/store-provider';
 import { isOnline, watchIsOnline } from '@/sync/online';
 import type { StopReason } from '@/sync/policy';
 import { useSync } from '@/sync/sync-provider';
@@ -144,7 +147,7 @@ const noWatch = () => () => undefined;
 const isStoppedBy = (state: AppSyncState, reason: StopReason) =>
   state.status === 'stopped' && state.reason === reason;
 
-type OpenDialog = 'create' | 'join' | 'replace' | 'disconnect' | 'delete';
+type OpenDialog = 'create' | 'google' | 'join' | 'replace' | 'disconnect' | 'delete';
 
 /** A link that was opened: another object each time. */
 export type SyncLink = Readonly<{ code: string }>;
@@ -160,6 +163,7 @@ type SyncCardProps = Readonly<{
 export function SyncCard({ heading, link }: SyncCardProps) {
   const strings = es.sync;
   const store = useAppStore();
+  const { save } = useDeviceStorage();
   const membership = useMembership();
   const { state, retry } = useSync();
   const storageStatus = useStorageStatus();
@@ -179,6 +183,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     number: 0,
   });
   const [seenLink, setSeenLink] = useState<SyncLink>();
+  const google = useGoogle();
+  const [seenEntry, setSeenEntry] = useState(google.entry);
   /** Why the last link did nothing. */
   const [unusedLink, setUnusedLink] = useState<keyof typeof strings.linkNotUsed>();
   /** How this device left its space, if it was just now. */
@@ -209,8 +215,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const codeMayBeOld = isMember && membership.codeMayBeOld;
   const codeIsOld = isMember && membership.codeIsOld;
   const hasNoCode = isMember && membership.code === undefined;
-  const google = isMember ? membership.google : undefined;
-  const hasGoogle = google === 'this_device' || google === 'other_device';
+  const access = isMember ? membership.google : undefined;
+  const hasGoogle = access === 'this_device' || access === 'other_device';
   const hasNewerRequest =
     isMember &&
     keptAtAnswer.status === 'member' &&
@@ -220,7 +226,10 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     if (isSpaceDeleted) return 'spaceDeleted';
     if (isRemoved) return 'revoked';
     if (membership.status === 'unreadable') return 'unreadable';
-    if (hasNoCode) return google === 'this_device' ? 'noCodeButGoogle' : 'noCode';
+    if (hasNoCode) {
+      // Only while Google lets people in: it may be off.
+      return access === 'this_device' && google.isOffered ? 'noCodeButGoogle' : 'noCode';
+    }
     return codeMayBeOld ? 'codeInDoubt' : 'member';
   }
   const buttons = isRemoved ? 'removed' : membership.status;
@@ -245,6 +254,12 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       ? undefined
       : strings.linkNotUsed[unusedLink];
 
+  /** Why the last sign-in brought nothing. The dialog says the rest. */
+  const googleProblem =
+    dialog === 'google' || google.entry.status !== 'idle'
+      ? undefined
+      : textOfGoogleEntry(google.entry, isWeb);
+
   function textToRead(): string | undefined {
     switch (membership.status) {
       case 'member':
@@ -252,7 +267,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       case 'unreadable':
         return isBlocked ? cannotStart : `${unreadable.title}. ${unreadableMessage}`;
       case 'none':
-        return leftBy === undefined ? '' : strings[leftBy];
+        return googleProblem ?? (leftBy === undefined ? '' : strings[leftBy]);
     }
   }
   const [spoken, setSpoken] = useSpokenText(textToRead());
@@ -360,6 +375,17 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     }
   }
 
+  // What came back from Google goes on by itself, and a code must be seen also if the dialog was closed.
+  if (google.entry !== seenEntry) {
+    setSeenEntry(google.entry);
+    const { status: step } = google.entry;
+    if (step === 'entered' && dialog === 'google') {
+      close();
+    } else if ((step === 'entering' || step === 'created') && dialog !== 'google') {
+      open('google');
+    }
+  }
+
   if (link !== seenLink) {
     setSeenLink(link);
     if (link !== undefined && membership.status === 'member') {
@@ -378,11 +404,23 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       <Announcer text={spoken} />
       {membership.status === 'none' ? (
         <>
+          {googleProblem === undefined ? null : <Text bold>{googleProblem}</Text>}
           {leftBy === undefined ? null : <Text bold>{strings[leftBy]}</Text>}
-          <Text>{strings.intro}</Text>
+          <Text>{google.isOffered ? strings.introWithGoogle : strings.intro}</Text>
           <Text className="text-muted-foreground">{strings.staysHere}</Text>
           {cannotStart === undefined ? (
             <HStack space="md" className="flex-wrap">
+              {/* Both are as good a way to start. */}
+              {google.isOffered ? (
+                <CardButton
+                  isMain
+                  label={strings.continueWithGoogle}
+                  onPress={() => {
+                    appGoogleEntry.reset();
+                    open('google');
+                  }}
+                />
+              ) : null}
               <CardButton
                 isMain
                 label={strings.create}
@@ -438,6 +476,9 @@ export function SyncCard({ heading, link }: SyncCardProps) {
               />
             </HStack>
           ) : null}
+          {isRemoved && !isSpaceDeleted && google.isOffered ? (
+            <Text size="sm">{strings.removedWithGoogle}</Text>
+          ) : null}
           {isRemoved ? null : (
             <CodeSection
               code={goodCode}
@@ -471,6 +512,18 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         onClose={close}
         onClosed={onDialogClosed}
       />
+      <GoogleDialog
+        visible={dialog === 'google' && mayOpenAlone}
+        entry={google.entry}
+        onLeave={() => void appGoogleEntry.leave(save)}
+        onCreate={() => void appGoogleEntry.create()}
+        onRetry={() => void appGoogleEntry.retry()}
+        onClose={() => {
+          appGoogleEntry.cancel();
+          close();
+        }}
+        onClosed={onDialogClosed}
+      />
       <JoinSpaceDialog
         key={joining.number}
         linkedCode={joining.linkedCode}
@@ -485,7 +538,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         codeMayBeOld={codeMayBeOld}
         codeIsOld={codeIsOld}
         hasNoCode={hasNoCode}
-        removesGoogle={google === 'other_device'}
+        removesGoogle={access === 'other_device'}
         hasNewerRequest={hasNewerRequest}
         isRevoked={isRemoved}
         onReplace={() => void replaceCode()}
@@ -497,7 +550,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         request={deletion}
         isSpaceDeleted={isMember ? isSpaceDeleted && !isUnfinished : wasDeleted}
         isMember={isMember}
-        mayHaveGoogle={hasGoogle || (hasNoCode && google === undefined)}
+        mayHaveGoogle={hasGoogle || (hasNoCode && access === undefined)}
         isBehind={view.look !== 'good' && !isSpaceDeleted}
         blockedBy={storageStatus !== 'ok' ? 'notKept' : isFirstSyncDone ? undefined : 'firstSync'}
         onDelete={() => void deleteData()}

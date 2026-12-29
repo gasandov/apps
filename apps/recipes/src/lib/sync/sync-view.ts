@@ -1,4 +1,5 @@
 import { es } from '@/i18n/es';
+import type { GoogleEntryState } from '@/lib/sync/google-entry';
 import type {
   CloudDeletionErrorKind,
   MembershipErrorKind,
@@ -118,6 +119,21 @@ function textOfStop(reason: StopReason, isWeb: boolean, tooLarge: TooLarge | und
 export function textOfSyncError(error: MembershipErrorKind, isWeb: boolean): string {
   const { errors } = es.sync;
   return error === 'storage' ? forPlace(errors.storage, isWeb) : errors[error];
+}
+
+/** Why getting in with Google didn't work, if so. None of these has changed anything on this device. */
+export function textOfGoogleEntry(entry: GoogleEntryState, isWeb: boolean): string | undefined {
+  const { problems, notLeft } = es.sync.googleDialog;
+  switch (entry.status) {
+    case 'idle':
+      return entry.problem === undefined ? undefined : problems[entry.problem];
+    case 'notLeft':
+      return entry.reason === 'notSaved' ? notLeft : textOfSyncError(entry.reason, isWeb);
+    case 'failed':
+      return textOfSyncError(entry.error, isWeb);
+    default:
+      return undefined;
+  }
 }
 
 /** Why there is no new code, and whether the one before is still good. */

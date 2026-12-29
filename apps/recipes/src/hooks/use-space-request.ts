@@ -22,7 +22,8 @@ export function requestAfter(answer: MembershipAnswer): SpaceRequest {
       ? { status: 'done', code, isSaved: false, googleRemoved, mayBeOld: answer.mayBeOld }
       : { status: 'done', code, isSaved: true, googleRemoved };
   }
-  return answer.error === 'cancelled' ? { status: 'idle' } : { status: 'failed', ...answer };
+  const { error, googleRemoved } = answer;
+  return error === 'cancelled' ? { status: 'idle' } : { status: 'failed', error, googleRemoved };
 }
 
 /**
