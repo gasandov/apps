@@ -75,6 +75,7 @@
   "jest": {
     "preset": "jest-expo",
     "testTimeout": 30000,
+    "dependencyExtractor": "<rootDir>/jest.dependencies.js",
     "setupFiles": [
       "<rootDir>/jest.setup.ts"
     ],
