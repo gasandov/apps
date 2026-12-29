@@ -286,9 +286,11 @@ it('deletes the files of a photo only once its row was deleted for good and no r
   arrive(three, kept);
   replaced(store, old ?? '');
   const has = (photoId = '') => files.has(`${photoId} full`);
+  const inForm = randomUUID(); // Picked in a form that isn't saved yet.
+  keepBoth(inForm);
   connect()();
   await pass(0);
-  expect(files.size).toBe(10); // A replaced one can be recovered.
+  expect(files.size).toBe(12); // A replaced one can be recovered.
   await mergeChanges(store, deleteReplacedPhotos(store, [old ?? '']));
   deleteRecipe(store, two);
   store.delRow('recipePhotos', kept ?? '');
@@ -296,6 +298,7 @@ it('deletes the files of a photo only once its row was deleted for good and no r
   await pass(0);
   expect([shown, old, ofDeleted, kept, mine].map(has)).toEqual([true, false, false, true, true]);
   expect(photoIdOf(own(three))).toBe(kept);
+  expect(has(inForm)).toBe(true);
 });
 
 it('waits if the photos of this device can not be listed, and tries again', async () => {
