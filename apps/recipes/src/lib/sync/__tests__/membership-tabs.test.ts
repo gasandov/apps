@@ -92,6 +92,8 @@ function createWorld(random: () => number, { losesAnswers }: Habits) {
       server.gaveBackUnseen ||= device.kept === null;
       return ask(() => (places.delete(token) ? { done: true } : refuse('revoked')));
     },
+    linkGoogle: async () => ({ error: 'offline' }),
+    unlinkGoogle: async () => ({ error: 'offline' }),
     deleteSpace: async () => ({ error: 'offline' }),
     async getTicket(token, _signal, code) {
       const answer = await ask(() => places.get(token));
@@ -139,12 +141,7 @@ async function runOrder(seed: number, habits: Habits) {
     await new Promise((resolve) => setTimeout(resolve, under(4 * SECOND)));
     const controller = new AbortController();
     if (habits.cancels && random() < 0.3) {
-      setTimeout(
-        () => {
-          controller.abort();
-        },
-        under(6 * SECOND),
-      );
+      setTimeout(() => controller.abort(), under(6 * SECOND));
     }
     const way = random();
     if (habits.withGoogle && way < 0.4) {

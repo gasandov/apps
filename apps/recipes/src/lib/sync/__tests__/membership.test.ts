@@ -66,6 +66,8 @@ function createDevice() {
       hasGoogle: jest.fn(async () => true),
       enterWithGoogle: jest.fn(async () => ({ token: 'token-G' })),
       createWithGoogle: jest.fn(async () => A),
+      linkGoogle: jest.fn(async () => ({ done: true }) as const),
+      unlinkGoogle: jest.fn(async () => ({ done: true }) as const),
       replaceCode: jest.fn(async () => ({ code: codeOf('C') })),
       disconnect: jest.fn(async () => ({ done: true }) as const),
       deleteSpace: jest.fn(async () => ({ done: true }) as const),
@@ -1216,7 +1218,7 @@ describe('getting in with Google', () => {
     const device = createDevice();
     const { membership, client } = device.open();
     expect(await membership.enterWithGoogle(PROOF, signal)).toEqual({ entered: true });
-    expect(client.enterWithGoogle).toHaveBeenCalledWith(PROOF);
+    expect(client.enterWithGoogle).toHaveBeenCalledWith(PROOF, undefined);
     for (const one of [membership, device.open().membership]) {
       expect(one.getState()).toMatchObject({ status: 'member', codeMayBeOld: false });
       expect(one.getState()).not.toHaveProperty('code');

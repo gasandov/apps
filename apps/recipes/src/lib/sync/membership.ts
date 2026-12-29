@@ -39,8 +39,8 @@ export const DELETED_SPACE_KEY = 'recipes.syncDeletedSpace';
 /** What the server gives to a device that gets in. With Google it doesn't say the code. */
 type Way = Pick<Entry, 'token'> & Partial<Pick<Entry, 'code'>>;
 
-/** More than a membership takes. */
-const TRIAL_TEXT = ' '.repeat(300);
+/** More than a membership takes, also while the device moves and keeps two places. */
+const TRIAL_TEXT = ' '.repeat(1_000);
 
 /** A request for a new code that hasn't ended, or whose answer never came. */
 type Asking = Readonly<{
@@ -55,11 +55,8 @@ const ASKING_LIMIT_MS = 2 * SYNC_LIMIT_MS;
 /** How long until the code is checked again if that failed. Then twice as long each time. */
 const CHECK_AGAIN_MS = 60_000;
 
-/**
- * What is kept on the device. An app from before `code` could be missing says that it can't read one
- * without it: it neither connects nor writes over it, and only forgets it if the person asks.
- */
-type Membership = Readonly<{
+/** The device's place in one space. */
+type Place = Readonly<{
   code?: string;
   token: string;
   /** Random, and new each time the device joins. Not a secret: the first sync's mark has it. */
@@ -69,6 +66,17 @@ type Membership = Readonly<{
   /** The requests for a new code of all the tabs. */
   asking: readonly Asking[];
 }>;
+
+/**
+ * What is kept on the device, always written whole. An app from before `code` could be missing says that
+ * it can't read one without it: it neither connects nor writes over it, and only forgets it if the person
+ * asks. One from before `previous` follows the new place, and only drops `previous` if it writes.
+ */
+type Membership = Place &
+  Readonly<{
+    /** While the device moves: where it was until the first sync with the new space ends. */
+    previous?: Place;
+  }>;
 
 export type MembershipState =
   | Readonly<{
@@ -104,6 +112,16 @@ export type MembershipState =
        * from an older server.
        */
       google?: GoogleAccess;
+      /**
+       * When another device last left this space for the one of a Google account (ms), by the server's
+       * clock. Known as `google` is. Not there once the space has an account of its own.
+       */
+      spaceMovedAt?: number;
+      /**
+       * This device comes from another space, and keeps its place there until its first sync with this
+       * one ends. Until then it can go back.
+       */
+      isMoving?: true;
       /** The same object until the device leaves the space, also with a new code. */
       access: SyncAccess;
     }>;
@@ -138,6 +156,10 @@ export type MembershipAnswer =
 export type EntryAnswer =
   Readonly<{ entered: true }> | Readonly<{ error: MembershipErrorKind | 'cancelled' }>;
 
+/** `linked`: the account opens the space that this device is in, so there is nowhere to move. */
+export type LinkAnswer =
+  Readonly<{ linked: true }> | Readonly<{ error: MembershipErrorKind | 'cancelled' }>;
+
 /** Why the data in the cloud wasn't deleted, or may not be. */
 export type CloudDeletionErrorKind =
   | MembershipErrorKind
@@ -161,6 +183,23 @@ export type MembershipStore = Readonly<{
   enterWithGoogle: (proof: GoogleProof, signal: AbortSignal) => Promise<EntryAnswer>;
   /** Creates the space of a Google account that has none. */
   createWithGoogle: (proof: GoogleProof) => Promise<MembershipAnswer>;
+  /** Lets a Google account into the space, unless the device's place isn't `id` any more. */
+  linkGoogle: (proof: GoogleProof, id: string) => Promise<LinkAnswer>;
+  /** Takes the Google account away from it. The devices stay in. Without `error`, it is done. */
+  unlinkGoogle: (id: string) => Promise<Readonly<{ error?: MembershipErrorKind }>>;
+  /**
+   * Moves the device to the space of a Google account. The place `id`, where it was, is kept until
+   * `finishMove`. The steps, and what is stored after each one, are in the spec (S7.2).
+   */
+  moveWithGoogle: (
+    proof: GoogleProof,
+    id: string,
+    signal: AbortSignal,
+  ) => Promise<EntryAnswer | LinkAnswer>;
+  /** Drops the place before `id`, if the first sync with this one is done. Call it once up to date. */
+  finishMove: (id: string) => void;
+  /** Leaves `id` for the place before it, also without a network. Without `error`, it is back. */
+  goBack: (id: string) => Promise<Readonly<{ error?: 'storage' | 'busy' | 'not_member' }>>;
   /** Also disconnects the other devices. */
   replaceCode: () => Promise<MembershipAnswer>;
   /**
@@ -196,6 +235,16 @@ export type MembershipDeps = Readonly<{
   newId: () => string;
 }>;
 
+/** What a ticket says of Google, for the place `id`. */
+type SaidOfGoogle = Readonly<{ id: string; google?: GoogleAccess; spaceMovedAt?: number }>;
+
+/** After these an account may be linked: the answer was lost, now or the time before. */
+const LINK_IN_DOUBT: ReadonlySet<SyncErrorKind> = new Set([
+  'offline',
+  'unavailable',
+  'invalid_grant',
+]);
+
 /** After these, the server may have replaced the code, or another device did. */
 const CODE_IN_DOUBT: ReadonlySet<SyncErrorKind> = new Set(['offline', 'unavailable', 'revoked']);
 
@@ -222,13 +271,7 @@ function parseAsking(saved: unknown): readonly Asking[] {
     : [];
 }
 
-function parseMembership(text: string): Membership | undefined {
-  let saved: unknown;
-  try {
-    saved = JSON.parse(text);
-  } catch {
-    return undefined; // Without the error, which quotes the text.
-  }
+function parsePlace(saved: unknown): Place | undefined {
   if (
     !isRecord(saved) ||
     typeof saved.id !== 'string' ||
@@ -246,6 +289,18 @@ function parseMembership(text: string): Membership | undefined {
     codeMayBeOld: code !== undefined && saved.codeMayBeOld === true,
     asking: parseAsking(saved.asking),
   };
+}
+
+function parseMembership(text: string): Membership | undefined {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(text);
+  } catch {
+    return undefined; // Without the error, which quotes the text.
+  }
+  const place = parsePlace(saved);
+  const previous = isRecord(saved) ? parsePlace(saved.previous) : undefined;
+  return place && { ...place, ...(previous !== undefined && { previous }) };
 }
 
 /**
@@ -271,7 +326,9 @@ export function createMembershipStore({
   /** An older server, which can't say it, was asked about this one. */
   let unknownCode: string | undefined;
   /** What the last ticket of a membership said of Google. */
-  let lastSaid: Readonly<{ id: string; google?: GoogleAccess }> | undefined;
+  let lastSaid: SaidOfGoogle | undefined;
+  /** How many times this tab changed the account. A ticket asked for before says what was before. */
+  let accountChanges = 0;
 
   function toState(next: Membership): MembershipState {
     const access =
@@ -286,7 +343,10 @@ export function createMembershipStore({
       codeMayBeOld: next.codeMayBeOld || codeIsOld, // Also if that couldn't be written.
       codeIsOld,
       askedAt: lastOf(next.asking),
-      google: lastSaid?.id === next.id ? lastSaid.google : undefined,
+      ...(lastSaid?.id === next.id
+        ? { google: lastSaid.google, spaceMovedAt: lastSaid.spaceMovedAt }
+        : {}),
+      ...(next.previous !== undefined && { isMoving: true }),
       access,
     };
   }
@@ -357,15 +417,24 @@ export function createMembershipStore({
   }
 
   /** Notes what the server said of Google for a membership. */
-  function learnGoogle(id: string, google?: GoogleAccess) {
-    if (membership?.id !== id) {
+  function learnGoogle(said: SaidOfGoogle) {
+    if (membership?.id !== said.id) {
       return; // Late: it is about a place that this device has left.
     }
-    lastSaid = { id, google };
-    if (state?.status === 'member' && state.google !== google) {
+    lastSaid = said;
+    if (
+      state?.status === 'member' &&
+      (state.google !== said.google || state.spaceMovedAt !== said.spaceMovedAt)
+    ) {
       state = toState(membership);
       tellWatchers();
     }
+  }
+
+  /** Notes that this device changed the space's account. */
+  function changeGoogle(id: string, google: GoogleAccess) {
+    accountChanges++;
+    learnGoogle({ id, google });
   }
 
   /** Notes what the server said of the code in `asked`, unless another one is kept by now. */
@@ -413,10 +482,13 @@ export function createMembershipStore({
     refresh();
     const asked = membership?.id === id ? membership : undefined;
     const wasSettled = asked?.asking.some(isRunning) === false;
+    const changesBefore = accountChanges;
     const answer = await client.getTicket(token, signal, asked?.code);
     if (asked !== undefined && !('error' in answer)) {
       learnCode(asked, wasSettled, answer.codeIsCurrent);
-      learnGoogle(id, answer.google);
+      if (changesBefore === accountChanges) {
+        learnGoogle({ id, google: answer.google, spaceMovedAt: answer.spaceMovedAt });
+      }
     }
     return answer;
   }
@@ -451,7 +523,7 @@ export function createMembershipStore({
    * got into the same space: there the server only knows the last token, which only it can tell. Undefined
    * if there is no answer.
    */
-  async function isReplaced(kept: Membership): Promise<boolean | undefined> {
+  async function isReplaced(kept: Place): Promise<boolean | undefined> {
     try {
       const answer = await withTimeLimit(SYNC_LIMIT_MS, (signal) =>
         client.getTicket(kept.token, signal),
@@ -462,63 +534,91 @@ export function createMembershipStore({
     }
   }
 
-  /** Keeps a way into a space as this device's place, unless the one that another tab got is good. */
-  async function settle(entry: Way, isWanted: boolean): Promise<'kept' | 'notKept' | 'notSaved'> {
+  /**
+   * Keeps a way into a space as this device's place, unless the one that another tab got is good.
+   * `leaving`: the ID of the place that the device had when it asked, which is kept too.
+   */
+  async function settle(
+    entry: Way,
+    isWanted: boolean,
+    leaving?: string,
+  ): Promise<'kept' | 'notSaved' | 'notWanted' | 'inAnother'> {
     refresh();
     const kept = membership;
-    if (kept === undefined && !isWanted) {
+    const isAsBefore = kept?.id === leaving;
+    if (isAsBefore ? !isWanted : kept === undefined) {
       void client.disconnect(entry.token); // If it fails, the server keeps a place nobody uses.
-      return 'notKept';
+      return 'notWanted';
     }
-    const isLast = kept === undefined || (await isReplaced(kept));
+    const isLast = isAsBefore || kept === undefined || (await isReplaced(kept));
     refresh();
     if (membership?.id !== kept?.id) {
-      return settle(entry, isWanted); // Another tab changed it meanwhile.
+      return settle(entry, isWanted, leaving); // Another tab changed it meanwhile.
     }
     if (isLast !== true) {
       if (isLast === false) {
         void client.disconnect(entry.token); // Nothing was sent to that space.
       }
-      return 'notKept';
+      return 'inAnother';
     }
     const { token, code } = entry;
-    const place = { token, id: newId(), codeMayBeOld: false, asking: [] };
+    const place: Place = { code, token, id: newId(), codeMayBeOld: false, asking: [] };
+    const asking = membership?.asking ?? [];
+    if (isAsBefore) {
+      return save({ ...place, previous: membership }) ? 'kept' : 'notSaved';
+    }
     // With Google the server doesn't say the code. The one of the other tab is probably still good.
-    const known = code ?? membership?.code;
-    const isDoubted = code === undefined && known !== undefined;
+    const isDoubted = code === undefined && membership?.code !== undefined;
     const isSaved = save({
       ...place,
-      code: known,
-      ...(isDoubted && { codeMayBeOld: true, asking: membership?.asking ?? [] }),
+      ...(isDoubted && { code: membership?.code, codeMayBeOld: true, asking }),
+      previous: membership?.previous,
     });
     return isSaved ? 'kept' : 'notSaved';
   }
 
-  /** Asks for a way into a space, and keeps it as this device's place. */
+  /**
+   * Asks for a way into a space, and keeps it as this device's place. `leaving`: the ID of the place that
+   * it has now, which is kept too. Without it, the device must be in no space.
+   */
   async function enter<Entered extends Way>(
-    ask: () => Promise<Entered | Readonly<{ error: SyncErrorKind }>>,
+    ask: (leaving?: string) => Promise<Entered | Readonly<{ error: SyncErrorKind }>>,
     signal?: AbortSignal,
+    leaving?: string,
   ): Promise<
     | Readonly<{ entry: Entered; isSaved: boolean }>
     | Readonly<{ error: MembershipErrorKind | 'cancelled' }>
   > {
     const { status } = refresh();
-    if (status !== 'none') {
-      return { error: status === 'member' ? 'already_member' : 'storage' };
+    if (status === 'unreadable') {
+      return { error: 'storage' };
+    }
+    if (membership?.id !== leaving) {
+      return { error: leaving === undefined ? 'already_member' : 'not_member' };
+    }
+    if (membership?.previous !== undefined) {
+      return { error: 'busy' }; // One move at a time: only one place before can be kept.
     }
     if (!canSave()) {
       return { error: 'storage' };
     }
-    const entry = await ask();
+    const entry = await ask(membership?.token);
     const isWanted = signal?.aborted !== true;
     if ('error' in entry) {
       return isWanted ? entry : { error: 'cancelled' };
     }
-    const end = await settle(entry, isWanted);
+    const end = await settle(entry, isWanted, leaving);
     if (!isWanted) {
       return { error: 'cancelled' };
     }
-    return end === 'notKept' ? { error: 'already_member' } : { entry, isSaved: end === 'kept' };
+    switch (end) {
+      case 'notWanted':
+        return { error: 'not_member' }; // Another tab left, which the person asked for later.
+      case 'inAnother':
+        return { error: 'already_member' };
+      default:
+        return { entry, isSaved: end === 'kept' };
+    }
   }
 
   async function enterWithCode(...how: Parameters<typeof enter<Entry>>): Promise<MembershipAnswer> {
@@ -528,6 +628,56 @@ export function createMembershipStore({
     }
     const code = formatSyncCode(answer.entry.code);
     return answer.isSaved ? { code } : { error: 'not_saved', code };
+  }
+
+  /** Gets in with Google, which brings no code: if it can't be kept, signing in again gives another. */
+  async function enterByGoogle(
+    proof: GoogleProof,
+    signal: AbortSignal,
+    leaving?: string,
+  ): Promise<EntryAnswer> {
+    const answer = await enter((token) => client.enterWithGoogle(proof, token), signal, leaving);
+    if ('error' in answer) {
+      return answer;
+    }
+    if (!answer.isSaved) {
+      void client.disconnect(answer.entry.token);
+      return { error: 'storage' };
+    }
+    return { entered: true };
+  }
+
+  /** The place `id`, if the device still has it and isn't moving. */
+  function settledPlace(id: string): Place | Readonly<{ error: MembershipErrorKind }> {
+    if (refresh().status === 'unreadable') {
+      return { error: 'storage' };
+    }
+    if (membership?.id !== id) {
+      return { error: 'not_member' };
+    }
+    return membership.previous === undefined ? membership : { error: 'busy' };
+  }
+
+  async function link(proof: GoogleProof, id: string): Promise<LinkAnswer> {
+    const place = settledPlace(id);
+    if ('error' in place) {
+      return place;
+    }
+    const answer = await client.linkGoogle(place.token, proof);
+    if (!('error' in answer)) {
+      changeGoogle(id, 'this_device');
+      return { linked: true };
+    }
+    if (LINK_IN_DOUBT.has(answer.error)) {
+      const ticket = await withTimeLimit(SYNC_LIMIT_MS, (signal) =>
+        client.getTicket(place.token, signal),
+      ).catch(() => undefined);
+      if (ticket !== undefined && !('error' in ticket) && ticket.google === 'this_device') {
+        changeGoogle(id, 'this_device');
+        return { linked: true };
+      }
+    }
+    return answer;
   }
 
   return {
@@ -551,17 +701,51 @@ export function createMembershipStore({
     joinSpace: (typedCode, signal) =>
       alone(() => enterWithCode(() => client.joinSpace(typedCode), signal)),
     createWithGoogle: (proof) => alone(() => enterWithCode(() => client.createWithGoogle(proof))),
-    enterWithGoogle: (proof, signal) =>
+    enterWithGoogle: (proof, signal) => alone(() => enterByGoogle(proof, signal)),
+    linkGoogle: (proof, id) => alone(() => link(proof, id)),
+    unlinkGoogle: (id) =>
       alone(async () => {
-        const answer = await enter(() => client.enterWithGoogle(proof), signal);
+        const place = settledPlace(id);
+        if ('error' in place) {
+          return place;
+        }
+        const answer = await client.unlinkGoogle(place.token);
         if ('error' in answer) {
           return answer;
         }
-        if (!answer.isSaved) {
-          void client.disconnect(answer.entry.token); // Signing in again gives another.
+        changeGoogle(id, 'none');
+        return {};
+      }),
+    moveWithGoogle: (proof, id, signal) =>
+      alone(async () => {
+        const answer = await enterByGoogle(proof, signal, id);
+        // Another device has linked the account to this very space since it was asked.
+        return 'error' in answer && answer.error === 'already_here' ? link(proof, id) : answer;
+      }),
+    finishMove(id) {
+      refresh();
+      const now = membership;
+      if (now?.id !== id || now.previous === undefined || !firstSync.isDone(id)) {
+        return;
+      }
+      // Here first: the other way round, closing the app in between would offer a place that is gone.
+      if (save({ ...now, previous: undefined })) {
+        void client.disconnect(now.previous.token);
+      }
+    },
+    goBack: (id) =>
+      alone(async () => {
+        refresh();
+        const now = membership;
+        if (now?.id !== id || now.previous === undefined) {
+          return { error: 'not_member' };
+        }
+        // Another ID, as when joining again: the first sync decides about what both spaces had.
+        if (!save({ ...now.previous, id: newId() })) {
           return { error: 'storage' };
         }
-        return { entered: true };
+        void client.disconnect(now.token);
+        return {};
       }),
     replaceCode: () =>
       alone(async () => {
@@ -600,7 +784,7 @@ export function createMembershipStore({
         const code = formatSyncCode(answer.code);
         const { googleRemoved } = answer;
         if (googleRemoved) {
-          learnGoogle(before.id, 'none');
+          changeGoogle(before.id, 'none');
         }
         if (now === undefined) {
           return { error: 'not_saved', code, googleRemoved };
@@ -650,6 +834,7 @@ export function createMembershipStore({
       alone(async () => {
         refresh();
         const token = membership?.token;
+        const previous = membership?.previous;
         // Here first: it works offline, and closing the app halfway leaves the device out, not in.
         try {
           await storage.removeItem(MEMBERSHIP_KEY);
@@ -659,6 +844,9 @@ export function createMembershipStore({
         take(null);
         if (token === undefined) {
           return { toldServer: false };
+        }
+        if (previous !== undefined) {
+          void client.disconnect(previous.token);
         }
         const answer = await client.disconnect(token);
         return { toldServer: !('error' in answer) || answer.error === 'revoked' };
@@ -673,7 +861,8 @@ export function createMembershipStore({
         if (before.id !== id) {
           return { error: 'not_member' };
         }
-        if (!firstSync.isDone(before.id)) {
+        // While it moves, it isn't up to date with this space yet.
+        if (!firstSync.isDone(before.id) || before.previous !== undefined) {
           return { error: 'first_sync' };
         }
         // Forgotten only once it is surely done: until then the token is the only way to ask again.
