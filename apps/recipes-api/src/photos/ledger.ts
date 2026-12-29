@@ -276,9 +276,10 @@ export async function goneSpaces(
   );
 }
 
-export async function hasSpaces(db: Database): Promise<boolean> {
-  const { results } = await prepare(db, sql`SELECT 1 FROM sync_spaces LIMIT 1`).all();
-  return results.length > 0;
+export async function countSpaces(db: Database): Promise<number> {
+  const { results } = await prepare(db, sql`SELECT COUNT(*) AS spaces FROM sync_spaces`).all();
+  const [row] = results;
+  return isRecord(row) ? Number(row.spaces) : 0;
 }
 
 /** A photo that isn't stored, as it was when it was read. */

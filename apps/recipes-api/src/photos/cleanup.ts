@@ -4,11 +4,11 @@ import { type Bucket, DELETED_AT_ONCE, filesOf } from './bucket';
 import {
   claimLost,
   confirmUpload,
+  countSpaces,
   forgetClaimed,
   forgetPhotosOf,
   forgetUsageOf,
   goneSpaces,
-  hasSpaces,
   type LostPhoto,
   lostPhotos,
   type PhotoId,
@@ -19,6 +19,13 @@ import { LOST_PER_CLEANUP } from './limits';
 
 /** More spaces with photos than this don't disappear by themselves: the table must be wrong. */
 export const MOST_GONE_SPACES = 20;
+
+/**
+ * Batches of photos of spaces that are gone in one cleanup; the next one goes on. Each takes up to 4 calls
+ * to D1 and R2, and the lost uploads up to 630 (3 for each of `LOST_PER_CLEANUP`, and a few for each
+ * group). Cloudflare allows 1,000, and the last one corrects the counts.
+ */
+export const GONE_BATCHES = 80;
 
 /** Lost uploads to look for in R2 at once. */
 const LOOKED_AT_ONCE = 20;
@@ -34,46 +41,53 @@ const deleteFiles = (bucket: Bucket, photos: readonly PhotoId[]) =>
 /**
  * Deletes all the photos of a space that no longer exists in D1, so nobody can start another upload.
  * Whoever is ending one sees that the space is gone and deletes it (routes.ts). It can be repeated, and
- * goes on where it stopped.
+ * goes on where it stopped. Returns how many batches it took, which are never more than `batches`.
  */
 export async function deletePhotosOf(
   db: Database,
   bucket: Bucket,
   spaceId: string,
   now = Date.now(),
-): Promise<void> {
+  batches = Infinity,
+): Promise<number> {
   let after = '';
-  for (;;) {
+  for (let batch = 1; batch <= batches; batch++) {
     const photos = await within(DATABASE_MS, photosOf(db, spaceId, DELETED_AT_ONCE, after));
     const last = photos.at(-1)?.photoId;
-    if (last === undefined) break;
-    await deleteFiles(bucket, photos);
-    await within(DATABASE_MS, forgetPhotosOf(db, spaceId, after, last, now));
-    after = last;
+    if (last !== undefined) {
+      await deleteFiles(bucket, photos);
+      await within(DATABASE_MS, forgetPhotosOf(db, spaceId, after, last, now));
+      after = last;
+    }
+    if (photos.length < DELETED_AT_ONCE) {
+      await within(DATABASE_MS, forgetUsageOf(db, spaceId));
+      return batch;
+    }
   }
-  await within(DATABASE_MS, forgetUsageOf(db, spaceId));
+  return batches;
 }
 
 /**
  * Deletes the photos of spaces that no longer exist, which are few: a space deletes its own. R2 has no
- * way back, so if many are gone, or all, the table of spaces is taken for wrong and nothing is deleted.
+ * way back, so if many are gone, or as many as there are left, the table of spaces is taken for wrong and
+ * no stored photo is deleted. It may have been emptied, and a new space created since then.
  * Only spaces with stored photos count for that. An upload can't be confirmed once its space is gone,
  * so nobody can leave such spaces behind on purpose to stop the cleanup.
  */
 async function deleteGoneSpaces(db: Database, bucket: Bucket, now: number): Promise<void> {
   const gone = await goneSpaces(db);
   if (gone.length === 0) return;
-  if (!(await hasSpaces(db))) {
-    console.error('Kept all photos: there are no spaces');
-    return;
-  }
+  const existing = await countSpaces(db);
   const withPhotos = gone.filter(({ hasStored }) => hasStored);
-  const isTableWrong = withPhotos.length > MOST_GONE_SPACES;
+  const isTableWrong = withPhotos.length > MOST_GONE_SPACES || withPhotos.length >= existing;
   if (isTableWrong) {
-    console.error(`Kept the photos of ${withPhotos.length} spaces that are gone: too many at once`);
+    console.error(
+      `Kept the photos of ${withPhotos.length} spaces that are gone, with ${existing} left`,
+    );
   }
+  let batches = GONE_BATCHES;
   for (const { spaceId } of isTableWrong ? gone.filter(({ hasStored }) => !hasStored) : gone) {
-    await deletePhotosOf(db, bucket, spaceId, now);
+    batches -= await deletePhotosOf(db, bucket, spaceId, now, batches);
   }
 }
 

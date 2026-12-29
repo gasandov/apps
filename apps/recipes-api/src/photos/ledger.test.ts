@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from '../sync/database';
 import { createTestDatabase } from '../sync/test-database';
-import { filesOf } from './bucket';
-import { cleanUpPhotos, deletePhotosOf, MOST_GONE_SPACES } from './cleanup';
+import { DELETED_AT_ONCE, filesOf } from './bucket';
+import { cleanUpPhotos, deletePhotosOf, GONE_BATCHES, MOST_GONE_SPACES } from './cleanup';
 import {
   askDownload,
   confirmUpload,
@@ -196,6 +196,7 @@ describe('the cleanup', () => {
     await reserve('retried');
     await reserve('retried', MB, 'mine', LATER);
     await run("DELETE FROM sync_spaces WHERE id = 'other'"); // As the API from before this would.
+    await run("INSERT INTO sync_spaces (id, created_at) VALUES ('new', 0)");
     await cleanUpPhotos(db, bucket, LATER);
     expect(states()).toEqual([
       ['kept', 'stored'],
@@ -237,6 +238,40 @@ describe('the cleanup', () => {
     expect(files.size).toBe(1);
   });
 
+  it('keeps an upload that ends while it looks', async () => {
+    const { db, bucket, files, reserve, states } = await setup();
+    await reserve('late');
+    const photo = { spaceId: 'mine', photoId: 'late' };
+    await cleanUpPhotos(
+      db,
+      {
+        ...bucket,
+        async head() {
+          for (const key of Object.values(filesOf('mine', 'late'))) {
+            await bucket.put(key, new Uint8Array());
+          }
+          await confirmUpload(db, photo);
+          return null; // As it was when R2 was asked.
+        },
+      },
+      LATER,
+    );
+    expect([states(), files.size]).toEqual([[['late', 'stored']], 2]);
+  });
+
+  it('leaves for the next one what is too much for one, and still corrects the counts', async () => {
+    const { db, run, bucket, states, usage } = await setup();
+    const count = (GONE_BATCHES + 1) * DELETED_AT_ONCE;
+    await run(`WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM numbers WHERE n < ${count})
+      INSERT INTO photos SELECT 'gone', 'photo ' || n, 1, 'stored', 0, '', 1 FROM numbers`);
+    await cleanUpPhotos(db, bucket, LATER);
+    expect(states()).toHaveLength(DELETED_AT_ONCE);
+    expect(usage().all).toEqual([DELETED_AT_ONCE, 0, 0]);
+    await cleanUpPhotos(db, bucket, LATER);
+    expect(states()).toEqual([]);
+    expect(usage().all).toEqual([0, 0, 0]);
+  });
+
   describe('when the table of spaces looks wrong', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     beforeEach(() => void log.mockClear());
@@ -249,7 +284,25 @@ describe('the cleanup', () => {
       await cleanUpPhotos(db, bucket, LATER);
       expect(files.size).toBe(2);
       expect(log).toHaveBeenCalledOnce();
+      // Nor once somebody creates a space.
+      await addSpaces(db, 1);
+      await cleanUpPhotos(db, bucket, LATER);
+      expect(files.size).toBe(2);
+      // One that is gone among several is just gone.
+      await addSpaces(db, 2);
+      await cleanUpPhotos(db, bucket, LATER);
+      expect(files.size).toBe(0);
     });
+
+    /** Creates this many spaces, called `new 0` and so on, unless they exist. */
+    const addSpaces = (db: Database, count: number) =>
+      db.batch(
+        Array.from({ length: count }, (_, index) =>
+          db
+            .prepare('INSERT OR IGNORE INTO sync_spaces (id, created_at) VALUES (?, 0)')
+            .bind(`new ${index}`),
+        ),
+      );
 
     /** Rows of this many spaces that are gone. */
     const addGone = (db: Database, count: number, state: string) =>
@@ -263,6 +316,7 @@ describe('the cleanup', () => {
 
     it('deletes no stored photo if many are gone, and the usual few if not', async () => {
       const { db, run, bucket, states } = await setup();
+      await addSpaces(db, 2 * MOST_GONE_SPACES);
       await addGone(db, MOST_GONE_SPACES + 1, 'stored');
       await cleanUpPhotos(db, bucket, LATER);
       expect(states()).toHaveLength(MOST_GONE_SPACES + 1);
@@ -291,13 +345,15 @@ describe('the cleanup', () => {
 
   it('goes on after a failure, and meanwhile nobody can upload what it is deleting', async () => {
     const r2 = { fails: true };
-    const { db, bucket, files, reserve, states } = await setup(async () => {
+    const { db, run, bucket, files, reserve, states, usage } = await setup(async () => {
       if (r2.fails) throw new Error('Unavailable');
     });
     await reserve('lost');
     await bucket.put(filesOf('mine', 'lost').photo, new Uint8Array());
+    await run('UPDATE photo_usage SET bytes = 0');
     await expect(cleanUpPhotos(db, bucket, LATER)).rejects.toThrow('Unavailable');
     expect(states()).toEqual([['lost', 'deleting']]);
+    expect(usage().all).toEqual([MB, 1, 0]); // The counts are corrected all the same.
     expect(await reserve('lost', MB, 'mine', LATER)).toBe('busy');
     expect(await confirmUpload(db, { spaceId: 'mine', photoId: 'lost' })).toBe(false);
     r2.fails = false;
