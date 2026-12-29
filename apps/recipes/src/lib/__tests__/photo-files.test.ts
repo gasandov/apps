@@ -2,6 +2,7 @@ import {
   fitWithin,
   keptPhotoKey,
   needsKeeping,
+  photoIdOf,
   photoToDelete,
   thumbnailKey,
   photoToKeep,
@@ -102,4 +103,13 @@ describe('photoToKeep', () => {
     expect(photoToKeep('photo:a', { isUsed: false, shown: '' })).toBe('photo:a');
     expect(photoToKeep('photo:a', { isUsed: false, shown: undefined })).toBe('photo:a');
   });
+});
+
+it('knows the id of a kept photo on phones and on web, and of nothing else', () => {
+  const id = '3f2b0c1d-0000-4000-8000-00000000000a';
+  expect(photoIdOf(`photo:${id}`)).toBe(id);
+  expect(photoIdOf(`photo:${id}.jpg`)).toBe(id);
+  for (const uri of ['', 'photo:3f2b', `photo:${id}.thumb`, `https://a.b/${id}`, `photo:x${id}`]) {
+    expect(photoIdOf(uri)).toBeUndefined();
+  }
 });

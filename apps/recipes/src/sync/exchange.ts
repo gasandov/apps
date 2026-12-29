@@ -3,6 +3,7 @@ import { type CheckedRows, checkDeletions } from '@/store/deletion-rule';
 import type { MergeKeepingDeletions } from '@/store/keep-deletions';
 import { applyStamped } from '@/store/mergeable-stamps';
 import { hasRecipe } from '@/store/recently-deleted';
+import { settlePhotos } from '@/store/recipe-photos';
 import type { Relay } from '@/store/relay';
 import { copyFromRelay } from '@/store/relay-copy';
 import { copyPartToRelay, type PartResult } from '@/store/upload-parts';
@@ -105,6 +106,8 @@ export function createExchange(
         copied = hashOf(relay);
       });
       received = copied;
+      // Not through `write`: if it changes something, that has to go up in another exchange.
+      settlePhotos(store);
       reportLost(mayBeLost);
     },
     send(size) {

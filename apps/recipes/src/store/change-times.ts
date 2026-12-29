@@ -18,10 +18,15 @@ export function firstTooFarAhead(now: number): string {
   return instantOf(now + MAX_AHEAD_MS + 1);
 }
 
+/** The instant (ms) of a time. */
+export function msOf(time: string): number {
+  const [instant] = decodeTime(time);
+  return instant;
+}
+
 /** From when on (ms) a change with this time is accepted. */
 export function acceptedFrom(time: string): number {
-  const [instant] = decodeTime(time);
-  return instant - MAX_AHEAD_MS;
+  return msOf(time) - MAX_AHEAD_MS;
 }
 
 /** How every time from this moment on starts, or is greater than. Only text to compare. */

@@ -97,7 +97,7 @@ function recipeCells(input: RecipeInput) {
 
 function childRowIds(
   store: AppStore,
-  tableId: 'recipeIngredients' | 'recipeSteps' | 'menuItems' | 'recipeMessages',
+  tableId: 'recipeIngredients' | 'recipeSteps' | 'recipePhotos' | 'menuItems' | 'recipeMessages',
   recipeId: string,
 ): string[] {
   return store
@@ -285,6 +285,9 @@ export function deleteRecipe(store: AppStore, id: string): boolean {
     }
     for (const rowId of childRowIds(store, 'recipeMessages', id)) {
       store.delRow('recipeMessages', rowId);
+    }
+    for (const rowId of childRowIds(store, 'recipePhotos', id)) {
+      store.delRow('recipePhotos', rowId);
     }
     store.delRow('favorites', id);
     store.delRow('recipes', id);

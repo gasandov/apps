@@ -27,6 +27,8 @@ export const DAYS_TO_RECOVER = 30;
  */
 export const DAYS_TO_DELETE = 60;
 const DELETE_AFTER_MS = DAYS_TO_DELETE * DAY_MS;
+/** A replaced photo is really deleted when the promised days end (decision 0034). */
+export const DELETE_PHOTO_AFTER_MS = DAYS_TO_RECOVER * DAY_MS;
 /** By its own clock, a longer time between two looks doesn't count. */
 export const LONGEST_STEP_MS = 7 * DAY_MS;
 
@@ -83,16 +85,22 @@ export function lookAtClock(
   };
 }
 
-/** The recipes to delete for good, as their 60 days are over for sure. Call it just after `lookAtClock`. */
-export function expiredRecipes({ last, hasSynced, counted, seen }: DeletionClock): string[] {
+/**
+ * The recipes to delete for good, as their 60 days are over for sure, or the time given. Call it just
+ * after `lookAtClock`.
+ */
+export function expiredRecipes(
+  { last, hasSynced, counted, seen }: DeletionClock,
+  afterMs = DELETE_AFTER_MS,
+): string[] {
   if (last === undefined || (hasSynced && last.space === undefined)) {
     return [];
   }
   return [...seen].flatMap(([id, { deletedAt, from }]) => {
     const sinceDate = last.now - deletedAt;
     // A date in the future is of a wrong clock and says nothing.
-    const isDateOver = sinceDate < 0 || sinceDate >= DELETE_AFTER_MS;
-    return isDateOver && counted - from >= DELETE_AFTER_MS ? [id] : [];
+    const isDateOver = sinceDate < 0 || sinceDate >= afterMs;
+    return isDateOver && counted - from >= afterMs ? [id] : [];
   });
 }
 

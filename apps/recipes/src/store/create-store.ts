@@ -57,6 +57,13 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
         position: { type: 'number', default: 0 },
         text: { type: 'string', default: '' },
       },
+      // The photos of recipes in the cloud, by their id (`recipe-photos.ts`).
+      recipePhotos: {
+        recipeId: { type: 'string', default: '' },
+        pickedAt: { type: 'number', default: 0 },
+        // Since when it isn't the recipe's photo any more; null if it is.
+        replacedAt: { type: 'number', allowNull: true, default: null },
+      },
       ingredients: {
         name: { type: 'string', default: '' },
         storeSection: { type: 'string', default: '' },

@@ -52,6 +52,13 @@ export function keptPhotoKey(uri: string): string | undefined {
   return KEPT_PHOTO_KEY.test(key) ? key : undefined;
 }
 
+const PHOTO_ID = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})(?:\.jpg)?$/;
+
+/** The id of a kept photo, the same on all devices once it is in the cloud. Undefined for anything else. */
+export function photoIdOf(uri: string): string | undefined {
+  return PHOTO_ID.exec(keptPhotoKey(uri) ?? '')?.[1];
+}
+
 /**
  * The key of a kept photo's thumbnail, stored next to the photo:
  * "3f2b.jpg" -> "3f2b.thumb.jpg" (phone file), "3f2b" -> "3f2b.thumb" (web).
