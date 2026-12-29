@@ -1,4 +1,4 @@
-import { hasPhoto, listPhotoKeys, putPhoto } from '../photo-db.web';
+import { getPhoto, hasPhoto, listPhotoKeys, putPhoto } from '../photo-db.web';
 import { KEPT_PHOTO_PREFIX, photoOfKey, thumbnailKey } from '../photo-files';
 import { removePhoto } from '../photo-storage.web';
 
@@ -14,6 +14,10 @@ export const devicePhotos: DevicePhotos = {
   list: async () => (await listPhotoKeys()).flatMap((key) => photoOfKey(key) ?? []),
   isKept: (file) => hasPhoto(keyOf(file)),
   keep: (file, bytes) => putPhoto(keyOf(file), new Blob([bytes], { type: 'image/jpeg' })),
+  async read(file) {
+    const photo = await getPhoto(keyOf(file));
+    return photo && new Uint8Array(await photo.arrayBuffer());
+  },
   remove: (photoId) => removePhoto(uriOf(photoId)),
   /** The other tabs want the same photos, in the same order. Old browsers download them twice. */
   inTurn: (file, signal, action) =>

@@ -1,14 +1,10 @@
 import { type SetTimer, setRealTimer } from '@/sync/waits';
 
 import type { PhotoAnswer, PhotoErrorKind, PhotoFile } from './client';
+import { DAY, DAY_SPREAD_MS, HOUR, MINUTE, SECOND, untilNextDay } from './waits';
 
 /** How many at once: a phone and the server cope, and 900 thumbnails still take a few minutes. */
 export const AT_ONCE = 3;
-
-const SECOND = 1_000;
-const MINUTE = 60 * SECOND;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
 
 /** After each failure in a row; the last one from then on. */
 type Waits = readonly number[];
@@ -35,8 +31,6 @@ const WAITS: Readonly<
   not_saved: { all: [10 * MINUTE, HOUR] },
 };
 
-/** So that not all devices ask again in the first second of the day. */
-const DAY_SPREAD_MS = 15 * MINUTE;
 /** No wait is longer. One that seems to be is of a clock that was set back. */
 const LONGEST_MS = DAY + DAY_SPREAD_MS;
 /** Someone who opens a recipe asks for its photo again, but not all the time. */
@@ -124,8 +118,7 @@ export function createDownloads({
       return;
     }
     if (trouble === 'daily_limit') {
-      const left = DAY - ((source?.serverNow() ?? now()) % DAY);
-      pauseAll(left + random() * DAY_SPREAD_MS);
+      pauseAll(untilNextDay(source?.serverNow() ?? now(), random()));
       return;
     }
     const { photo, all } = WAITS[trouble];

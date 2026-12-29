@@ -3,6 +3,7 @@ import { createWsSynchronizer } from 'tinybase/synchronizers/synchronizer-ws-cli
 
 import { type ContentHashes, readServerHashes } from '@/store/first-sync';
 import type { Relay } from '@/store/relay';
+import { hasRoomForPhoto } from '@/store/space-room';
 
 import type { SyncAccess, TicketAnswer } from './access';
 import { createSyncChannel } from './channel';
@@ -32,6 +33,12 @@ export const UP_TO_DATE_LIMIT_MS = 30_000;
 /** If this device's clock moves this much against the other one, someone set it or the device slept. */
 const CLOCK_JUMP_MS = 60_000;
 
+/**
+ * See `ConnectionOptions`. `hasRoom` says whether the row of one more photo fits in the space, and goes
+ * through all of it.
+ */
+export type OnUpToDate = (isStillUpToDate: () => boolean, hasRoom: () => boolean) => void;
+
 type LinkOptions = Pick<
   SchedulerAccess,
   'store' | 'merge' | 'saveToDisk' | 'onRecipesLost' | 'onProgress'
@@ -47,7 +54,7 @@ type LinkOptions = Pick<
     partSize: number;
     onOpen: () => void;
     /** See `ConnectionOptions`. */
-    onUpToDate?: (isStillUpToDate: () => boolean) => void;
+    onUpToDate?: OnUpToDate;
     /** It ended by itself, and everything is already closed. Never called after `close`. */
     onEnd: (event: SyncEvent, goodMs: number) => void;
   }>;
@@ -224,6 +231,7 @@ export function openLink({
             isAllCopied() &&
             isRecent(now() - saidAt.now) &&
             isRecent(monotonicNow() - saidAt.monotonic),
+          () => hasRoomForPhoto(relay),
         );
       },
     });

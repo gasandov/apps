@@ -44,6 +44,10 @@ export const devicePhotos: DevicePhotos = {
       deleteIfExists(new File(partUri));
     }
   },
+  async read(file) {
+    const kept = fileOf(file);
+    return kept.exists ? kept.bytes() : undefined;
+  },
   remove: (photoId) => removePhoto(uriOf(photoId)),
   inTurn: (_file, _signal, action) => action(), // There are no tabs.
 };

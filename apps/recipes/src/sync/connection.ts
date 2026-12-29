@@ -6,7 +6,7 @@ import { MOCK_ID_PREFIX } from '@/store/synced-data';
 
 import type { SyncAccess } from './access';
 import { createDailyAttempts } from './daily-attempts';
-import { openLink, type SyncLink } from './link';
+import { type OnUpToDate, openLink, type SyncLink } from './link';
 import type { LostRecipe } from './lost-recipes';
 import {
   afterAsking,
@@ -84,7 +84,7 @@ export type ConnectionOptions = Readonly<{
    * it has. That isn't true for long, so ask `isStillUpToDate` again right before anything that
    * depends on it. `synced` is not enough: later exchanges don't wait for the server's answer.
    */
-  onUpToDate?: (isStillUpToDate: () => boolean) => void;
+  onUpToDate?: OnUpToDate;
 }>;
 
 /**

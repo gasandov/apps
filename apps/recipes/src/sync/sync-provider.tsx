@@ -11,6 +11,7 @@ import {
 import { useAppStore, useDeviceStorage } from '@/store/store-provider';
 
 import type { SyncAccess } from './access';
+import type { OnUpToDate } from './link';
 import type { LostRecipe } from './lost-recipes';
 import { type AppSyncState, createSyncSwitch, type SyncSwitch } from './sync-switch';
 
@@ -56,10 +57,10 @@ function useSyncSwitch(): SyncSwitch {
 }
 
 /** Runs `onUpToDate` as `ConnectionOptions` says. Use inside SyncProvider. */
-export function useUpToDate(onUpToDate: (isStillUpToDate: () => boolean) => void): void {
+export function useUpToDate(onUpToDate: OnUpToDate): void {
   const { watchUpToDate } = useSyncSwitch();
   const tell = useEffectEvent(onUpToDate);
-  useEffect(() => watchUpToDate((isStillUpToDate) => tell(isStillUpToDate)), [watchUpToDate]);
+  useEffect(() => watchUpToDate((...about) => tell(...about)), [watchUpToDate]);
 }
 
 /** How sync is going, and a way to try now (see `SyncConnection`). Use inside SyncProvider. */

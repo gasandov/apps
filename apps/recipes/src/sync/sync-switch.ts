@@ -89,8 +89,7 @@ export function createSyncSwitch(load = loadSyncCode): SyncSwitch {
       try {
         const opened = createAppConnection({
           ...options,
-          onUpToDate: (isStillUpToDate) =>
-            [...upToDateWatchers].forEach((watcher) => watcher(isStillUpToDate)),
+          onUpToDate: (...about) => [...upToDateWatchers].forEach((watcher) => watcher(...about)),
         });
         connection = opened;
         opened.watch(() => setState(opened.getState()));

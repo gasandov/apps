@@ -138,7 +138,7 @@ export async function deleteExpired(options: ExpiryOptions): Promise<readonly st
 /**
  * The same for the photos that were replaced, whose 37 days are counted in the same way. Their
  * deletion tells the room to delete them from the cloud, so only a device of a space does it: ask it
- * with the server's clock. Nothing calls it yet (task S8.5 of the spec).
+ * with the server's clock.
  */
 export async function deleteExpiredPhotos(options: ExpiryOptions): Promise<readonly string[]> {
   const { store, storage } = options;
