@@ -10,10 +10,12 @@ import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
+import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
 import { useToday } from '@/hooks/use-today';
 import { es } from '@/i18n/es';
+import { createLock } from '@/lib/lock';
 import { type MenuDish, visibleMeals } from '@/lib/menu';
 import { batchServings } from '@/lib/servings';
 import { isPastWeek, isWeekStart } from '@/lib/week';
@@ -40,6 +42,9 @@ export default function DishScreen() {
   // while it closes, so it never flashes "not found" for a dish it just removed.
   const [leavingWith, setLeavingWith] = useState<typeof found>();
   const shown = leavingWith ?? found;
+  const [hasFailed, setHasFailed] = useState(false);
+  // Kept once it works, so a second tap while the screen closes does nothing.
+  const [lock] = useState(createLock);
 
   if (shown === undefined) {
     return <MenuNotice title={es.dishForm.editTitle} message={es.dishForm.notFound} />;
@@ -50,12 +55,21 @@ export default function DishScreen() {
   }
 
   function leave(change: () => void) {
-    if (leavingWith !== undefined) {
-      return; // A second tap while the screen closes.
+    const giveBack = lock.take();
+    if (!giveBack) {
+      return;
     }
     setLeavingWith(shown);
+    try {
+      change();
+    } catch (error) {
+      console.error('The dish could not be changed', error);
+      giveBack();
+      setLeavingWith(undefined);
+      setHasFailed(true);
+      return;
+    }
     goBack();
-    change();
   }
 
   return (
@@ -63,6 +77,7 @@ export default function DishScreen() {
       key={shown.dish.id}
       dish={shown.dish}
       weekStart={shown.weekStart}
+      hasFailed={hasFailed}
       onSave={(placement) => leave(() => updateDish(store, id, placement))}
       onRemove={() => leave(() => removeDish(store, id))}
     />
@@ -72,11 +87,13 @@ export default function DishScreen() {
 type DishEditorProps = Readonly<{
   dish: MenuDish;
   weekStart: string;
+  /** The last change could not be saved. */
+  hasFailed: boolean;
   onSave: (placement: DishPlacement) => void;
   onRemove: () => void;
 }>;
 
-function DishEditor({ dish, weekStart, onSave, onRemove }: DishEditorProps) {
+function DishEditor({ dish, weekStart, hasFailed, onSave, onRemove }: DishEditorProps) {
   const showBreakfast = useValue('showBreakfast');
   const showDinner = useValue('showDinner');
   const [placement, setPlacement] = useState<DishPlacement>({
@@ -126,6 +143,11 @@ function DishEditor({ dish, weekStart, onSave, onRemove }: DishEditorProps) {
         meals={visibleMeals({ showBreakfast, showDinner }, [dish.meal, placement.meal])}
         onChange={setPlacement}
       />
+      {hasFailed ? (
+        <Text className="text-destructive" role="alert">
+          {strings.changeFailed}
+        </Text>
+      ) : null}
       <VStack space="md">
         <Button className="min-h-11" onPress={() => onSave(placement)}>
           <ButtonText>{strings.save}</ButtonText>

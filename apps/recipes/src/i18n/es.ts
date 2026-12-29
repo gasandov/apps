@@ -727,6 +727,7 @@ export const es = {
     meal: 'Tiempo de comida',
     add: 'Agregar al menú',
     addFailed: 'No se pudo agregar el platillo. Intenta de nuevo.',
+    changeFailed: 'No se pudo guardar el cambio. Intenta de nuevo.',
     save: 'Guardar',
     cancel: 'Cancelar',
     remove: 'Quitar del menú',
