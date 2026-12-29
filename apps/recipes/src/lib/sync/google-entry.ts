@@ -48,6 +48,8 @@ type Deps = Readonly<{
   isOnline: () => boolean;
   /** Leaves the page. `onReturn`: the browser brought it back as it was. */
   goTo: (address: string, onReturn: () => void) => void;
+  /** Stays on the page, if `goTo` hasn't left it yet. */
+  stay: () => void;
 }>;
 
 /** If the page is still here after this, the browser or the person stopped it from leaving. */
@@ -63,7 +65,7 @@ const MAY_WORK_LATER: ReadonlySet<MembershipErrorKind> = new Set([
 ]);
 const IDLE: GoogleEntryState = { status: 'idle' };
 
-export function createGoogleEntry({ membership, signIn, isOnline, goTo }: Deps): GoogleEntry {
+export function createGoogleEntry({ membership, signIn, isOnline, goTo, stay }: Deps): GoogleEntry {
   const watchers = new Set<() => void>();
   let state = IDLE;
   /** Only in memory: if the page loads again, the person signs in again. */
@@ -77,6 +79,12 @@ export function createGoogleEntry({ membership, signIn, isOnline, goTo }: Deps):
 
   const fail = (error: MembershipErrorKind, step: 'enter' | 'create') =>
     setState({ status: 'failed', error, ...(MAY_WORK_LATER.has(error) && { retry: step }) });
+
+  /** Without this the page could still leave later, while the person is writing something. */
+  function stopLeaving() {
+    stay();
+    signIn.end();
+  }
 
   async function enter() {
     if (proof === undefined || state.status === 'entering') {
@@ -137,6 +145,7 @@ export function createGoogleEntry({ membership, signIn, isOnline, goTo }: Deps):
       const leaving: GoogleEntryState = { status: 'leaving' };
       /** The person hasn't closed it. */
       const isStillLeaving = () => state === leaving;
+      const isLeavingAgain = () => state.status === 'leaving';
       setState(leaving);
       let address: string;
       try {
@@ -148,6 +157,9 @@ export function createGoogleEntry({ membership, signIn, isOnline, goTo }: Deps):
       // The last thing before leaving, so that nothing new can be left unsaved.
       const isSaved = await save();
       if (!isStillLeaving()) {
+        if (!isLeavingAgain()) {
+          signIn.end(); // Unless it is of another one, that the person has just started.
+        }
         return;
       }
       if (!isSaved) {
@@ -163,6 +175,7 @@ export function createGoogleEntry({ membership, signIn, isOnline, goTo }: Deps):
       });
       setTimeout(() => {
         if (isStillLeaving()) {
+          stopLeaving();
           setState(IDLE);
         }
       }, LEAVE_LIMIT_MS);
@@ -195,6 +208,9 @@ export function createGoogleEntry({ membership, signIn, isOnline, goTo }: Deps):
       }
     },
     cancel() {
+      if (state.status === 'leaving') {
+        stopLeaving();
+      }
       entering?.abort();
       if (state.status !== 'creating') {
         proof = undefined;

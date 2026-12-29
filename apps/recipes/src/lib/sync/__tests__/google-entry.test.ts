@@ -22,15 +22,17 @@ function setUp() {
   const goTo = jest.fn((_address: string, onReturn: () => void) => {
     device.onReturn = onReturn;
   });
+  const stay = jest.fn();
   const entry = createGoogleEntry({
     membership: { enterWithGoogle, createWithGoogle },
     signIn,
     isOnline: () => device.isOnline,
     goTo,
+    stay,
   });
   const seen: GoogleEntryState['status'][] = [];
   entry.watch(() => seen.push(entry.getState().status));
-  return { entry, device, enterWithGoogle, createWithGoogle, signIn, goTo, seen };
+  return { entry, device, enterWithGoogle, createWithGoogle, signIn, goTo, stay, seen };
 }
 const isSaved = async () => true;
 
@@ -91,6 +93,38 @@ describe('leaving for Google', () => {
     await entry.leave(isSaved);
     device.onReturn?.();
     expect(entry.getState()).toEqual({ status: 'idle', problem: 'noAnswer' });
+  });
+
+  it.each(['the person cancels', 'it takes too long'])(
+    'does not leave later, once %s',
+    async (why) => {
+      const { entry, signIn, stay } = setUp();
+      await entry.leave(isSaved);
+      expect(stay).not.toHaveBeenCalled();
+      if (why === 'it takes too long') {
+        jest.advanceTimersByTime(LEAVE_LIMIT_MS);
+      } else {
+        entry.cancel();
+      }
+      expect(stay).toHaveBeenCalledTimes(1);
+      expect(signIn.end).toHaveBeenCalledTimes(1);
+      expect(entry.getState()).toEqual({ status: 'idle' });
+      entry.cancel();
+      expect(stay).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('forgets a secret that was made after the person cancelled', async () => {
+    const { entry, signIn, goTo } = setUp();
+    let begin: (address: string) => void = () => undefined;
+    signIn.begin.mockReturnValueOnce(new Promise((resolve) => (begin = resolve)));
+    const leaving = entry.leave(isSaved);
+    entry.cancel();
+    signIn.end.mockClear();
+    begin(GONE);
+    await leaving;
+    expect(signIn.end).toHaveBeenCalledTimes(1);
+    expect(goTo).not.toHaveBeenCalled();
   });
 
   it('goes once for two presses', async () => {

@@ -108,6 +108,7 @@ jest.mock('@/lib/sync/app-google-entry', () => ({
     signIn: { begin: async () => 'https://api.test/auth/start', end: () => mockGoogle.result },
     isOnline: () => mockDevice.isOnline,
     goTo: (address) => mockGoogle.goTo(address),
+    stay: () => undefined,
   }),
 }));
 jest.mock('@/sync/online', () => ({
@@ -1661,6 +1662,20 @@ describe('getting in with Google', () => {
     await endFade();
     expect(mockScreen.texts).not.toContain(googleDialog.asking.question);
     await answer(ENTRY);
+    expect(mockScreen.texts).toEqual(expect.arrayContaining([SHOWN, googleDialog.keepCode]));
+  });
+
+  it('says that a creation failed also if the dialog was closed before', async () => {
+    await startWithGoogle();
+    mockClient.enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    await comeBack();
+    const answer = later(mockClient.createWithGoogle);
+    await press(googleDialog.asking.confirm);
+    await closeDialog();
+    await endFade();
+    await answer({ error: 'bot_check' });
+    expect(mockScreen.texts).toContain(errors.bot_check);
+    await press(strings.retry);
     expect(mockScreen.texts).toEqual(expect.arrayContaining([SHOWN, googleDialog.keepCode]));
   });
 

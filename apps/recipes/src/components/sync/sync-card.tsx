@@ -375,13 +375,16 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     }
   }
 
-  // What came back from Google goes on by itself, and a code must be seen also if the dialog was closed.
+  // What came back from Google goes on by itself. A creation whose dialog was closed says how it ended.
   if (google.entry !== seenEntry) {
     setSeenEntry(google.entry);
     const { status: step } = google.entry;
     if (step === 'entered' && dialog === 'google') {
       close();
-    } else if ((step === 'entering' || step === 'created') && dialog !== 'google') {
+    } else if (
+      (step === 'entering' || step === 'created' || step === 'failed') &&
+      dialog !== 'google'
+    ) {
       open('google');
     }
   }
