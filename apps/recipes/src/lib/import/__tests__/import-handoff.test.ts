@@ -1,3 +1,4 @@
+import type { IngredientDraft, RecipeDraft } from '../../recipe-draft';
 import type * as Handoff from '../import-handoff';
 
 jest.mock('../waiting-draft', () => jest.requireActual('../waiting-draft.web'));
@@ -14,24 +15,31 @@ function loadPage(): typeof Handoff {
   return jest.requireActual<typeof Handoff>('../import-handoff');
 }
 
+/** With every field, so that a new one has to be added here, and then read from the tab. */
+const RICE: Required<IngredientDraft> = {
+  quantity: '½',
+  unit: 'cup',
+  name: 'arroz',
+  note: '',
+  toTaste: false,
+  fixed: true,
+};
+const wholeDraft = (title: string): Required<RecipeDraft> => ({
+  title,
+  description: '',
+  notes: 'Sirve con limón.',
+  cuisine: '',
+  course: '',
+  baseServings: '4',
+  prepMinutes: '10',
+  cookMinutes: '',
+  sourceUrl: 'https://x.test/p',
+  photoUri: '',
+  ingredients: [RICE, { quantity: '', unit: null, name: 'sal', note: 'al gusto', toTaste: true }],
+  steps: ['Cocer', 'Servir'],
+});
 const draftOf = (title: string): Handoff.ImportedDraft => ({
-  draft: {
-    title,
-    description: '',
-    notes: 'Sirve con limón.',
-    cuisine: '',
-    course: '',
-    baseServings: '4',
-    prepMinutes: '10',
-    cookMinutes: '',
-    sourceUrl: 'https://x.test/p',
-    photoUri: '',
-    ingredients: [
-      { quantity: '½', unit: 'cup', name: 'arroz', note: '', toTaste: false, fixed: true },
-      { quantity: '', unit: null, name: 'sal', note: 'al gusto', toTaste: true },
-    ],
-    steps: ['Cocer', 'Servir'],
-  },
+  draft: wholeDraft(title),
   missing: ['servings'],
   sourceType: 'voice',
 });
@@ -78,6 +86,14 @@ test.each([
   expect(page.peekImportedDraft()).toBeUndefined();
   expect(loadPage().peekImportedDraft()).toBeUndefined();
   expect(kept.size).toBe(0);
+});
+
+test('a draft that breaks the form is not there after loading the page again', () => {
+  const page = loadPage();
+  page.setImportedDraft(draftOf('Sopa'));
+  // The form asks for it and fails, so it never takes it.
+  page.peekImportedDraft();
+  expect(loadPage().peekImportedDraft()).toBeUndefined();
 });
 
 test('a new draft takes the place of one that was waiting', () => {
