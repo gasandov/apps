@@ -8,9 +8,9 @@ const { signal } = new AbortController();
 const codeOf = (number: number) => String(number).padStart(28, 'A');
 const OLD = { id: 'before', code: codeOf(0), token: 'old', codeMayBeOld: false, asking: [] };
 
-type Answer<Name extends 'enterWithGoogle' | 'linkGoogle' | 'getTicket' | 'replaceCode'> = Awaited<
-  ReturnType<SyncClient[Name]>
->;
+type Answer<
+  Name extends 'disconnect' | 'enterWithGoogle' | 'linkGoogle' | 'getTicket' | 'replaceCode',
+> = Awaited<ReturnType<SyncClient[Name]>>;
 
 /** What the server knows of one device: which token opens which space, and the code of each. */
 function createServer() {
@@ -82,9 +82,9 @@ function createDevice(kept: object | null = OLD) {
         unlinkGoogle: jest.fn(async (_token: string): Promise<Answer<'linkGoogle'>> => ({
           done: true,
         })),
-        disconnect: jest.fn(async (token: string) => {
+        disconnect: jest.fn(async (token: string): Promise<Answer<'disconnect'>> => {
           server.places.delete(token);
-          return { done: true } as const;
+          return { done: true };
         }),
         getTicket: jest.fn(async (token: string, _until: AbortSignal, code?: string) =>
           server.ticket(token, code),
@@ -168,6 +168,80 @@ describe('moving', () => {
     expect(placeOf(membership).access.firstSyncDone()).toBe(false);
     expect(client.disconnect.mock.calls).toEqual([['new-2']]);
     expect(await membership.goBack(id)).toEqual({ error: 'not_member' });
+  });
+
+  it.each<[string, () => Promise<Answer<'getTicket'>>]>([
+    ['works', async () => ({ ticket: 't', serverTime: 1 })],
+    ['has no tickets left', async () => ({ error: 'daily_limit' })],
+    ['can not be asked', () => Promise.reject(new Error('Offline'))],
+  ])('goes back when the old place %s', async (_name, ask) => {
+    const { device, membership, client, place } = await startMove();
+    client.getTicket.mockImplementation(ask);
+    expect(await membership.goBack(place.id)).toEqual({});
+    expect(client.getTicket).toHaveBeenCalledWith('old', expect.anything());
+    expect(keptBy(device).token).toBe('old');
+  });
+
+  it('does not give up a good place for one that no longer works', async () => {
+    const { device, membership, client, place } = await startMove();
+    device.server.places.delete('old'); // Its code was replaced, or the space deleted.
+    device.canWrite = false;
+    expect(await membership.goBack(place.id)).toEqual({ error: 'storage' });
+    device.canWrite = true;
+    expect(await membership.goBack(place.id)).toEqual({ error: 'old_place_gone' });
+    expect(keptBy(device)).toMatchObject({ id: place.id, token: 'new-2' });
+    expect(placeOf(membership).isMoving).toBeUndefined(); // So the card offers the rest again.
+    expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('does not end the move while it is going back', async () => {
+    const { device, membership, client, place } = await startMove();
+    let answer: (value: Answer<'getTicket'>) => void = () => undefined;
+    client.getTicket.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const going = membership.goBack(place.id);
+    place.access.markFirstSyncDone();
+    membership.finishMove(place.id);
+    expect(keptBy(device)).toHaveProperty('previous');
+    answer({ ticket: 't', serverTime: 1 });
+    expect(await going).toEqual({});
+    expect(keptBy(device).token).toBe('old');
+  });
+
+  it('stays where another tab took it while the old place was asked about', async () => {
+    const { device, membership, client, place } = await startMove();
+    place.access.markFirstSyncDone();
+    client.getTicket.mockImplementation(async () => {
+      device.open().membership.finishMove(place.id);
+      return { ticket: 't', serverTime: 1 };
+    });
+    expect(await membership.goBack(place.id)).toEqual({ error: 'not_member' });
+    expect(keptBy(device)).toMatchObject({ token: 'new-2' });
+    expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  describe('telling the others', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    async function finishWith(...answers: readonly ('offline' | 'unavailable' | 'revoked')[]) {
+      const { membership, client, place } = await startMove();
+      for (const error of answers) client.disconnect.mockResolvedValueOnce({ error });
+      place.access.markFirstSyncDone();
+      membership.finishMove(place.id);
+      await jest.advanceTimersByTimeAsync(3_600_000);
+      expect(client.disconnect.mock.calls.every(([token]) => token === 'old')).toBe(true);
+      return client.disconnect.mock.calls.length;
+    }
+
+    it('tries again after a failure, a few times', async () => {
+      expect(await finishWith()).toBe(1);
+      expect(await finishWith('offline', 'unavailable')).toBe(3);
+      expect(await finishWith(...Array.from({ length: 9 }, () => 'offline' as const))).toBe(5);
+    });
+
+    it('does not when it was done, although the answer was lost', async () => {
+      expect(await finishWith('offline', 'revoked')).toBe(2);
+    });
   });
 
   it('stays where it was when it can not write, at any step', async () => {
@@ -528,7 +602,9 @@ async function runOrder(seed: number, isHard: boolean) {
   check(30);
   const [{ membership }] = tabs;
   if (!server.places.has(keptBy(device).token) && keptBy(device).previous !== undefined) {
-    expect(await membership.goBack(placeOf(membership).id)).toEqual({});
+    const going = membership.goBack(placeOf(membership).id);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(await going).toEqual({});
     expect(server.places.has(keptBy(device).token)).toBe(true);
   }
   sync(tabs[0]);

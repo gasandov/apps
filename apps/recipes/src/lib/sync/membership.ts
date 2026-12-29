@@ -198,8 +198,13 @@ export type MembershipStore = Readonly<{
   ) => Promise<EntryAnswer | LinkAnswer>;
   /** Drops the place before `id`, if the first sync with this one is done. Call it once up to date. */
   finishMove: (id: string) => void;
-  /** Leaves `id` for the place before it, also without a network. Without `error`, it is back. */
-  goBack: (id: string) => Promise<Readonly<{ error?: 'storage' | 'busy' | 'not_member' }>>;
+  /**
+   * Leaves `id` for the place before it, also without a network. Without `error`, it is back. If the
+   * server says that the one before no longer works, `old_place_gone`: it stays in `id`, for good.
+   */
+  goBack: (
+    id: string,
+  ) => Promise<Readonly<{ error?: 'storage' | 'busy' | 'not_member' | 'old_place_gone' }>>;
   /** Also disconnects the other devices. */
   replaceCode: () => Promise<MembershipAnswer>;
   /**
@@ -237,6 +242,9 @@ export type MembershipDeps = Readonly<{
 
 /** What a ticket says of Google, for the place `id`. */
 type SaidOfGoogle = Readonly<{ id: string; google?: GoogleAccess; spaceMovedAt?: number }>;
+
+/** How long after each failure a device that moved tells it again to the space that it left. */
+const TELL_AGAIN_MS = [5_000, 30_000, 120_000, 300_000];
 
 /** After these an account may be linked: the answer was lost, now or the time before. */
 const LINK_IN_DOUBT: ReadonlySet<SyncErrorKind> = new Set([
@@ -317,6 +325,8 @@ export function createMembershipStore({
   const watchers = new Set<() => void>();
   let stopWatching: (() => void) | undefined;
   let isBusy = false;
+  /** It must not end the move meanwhile. */
+  let isGoingBack = false;
   /** What was last read or written. Undefined before that, and if it can't be read. */
   let knownText: string | null | undefined;
   let membership: Membership | undefined;
@@ -515,6 +525,17 @@ export function createMembershipStore({
       return await action();
     } finally {
       isBusy = false;
+    }
+  }
+
+  /** Once moved. Nobody waits for it, but until it is done the other devices don't know. */
+  async function giveUpOldPlace(token: string, failures = 0): Promise<void> {
+    const answer = await client.disconnect(token, true);
+    const wait = TELL_AGAIN_MS[failures];
+    const mayWorkLater =
+      'error' in answer && (answer.error === 'offline' || answer.error === 'unavailable');
+    if (mayWorkLater && wait !== undefined) {
+      setTimeout(() => void giveUpOldPlace(token, failures + 1), wait);
     }
   }
 
@@ -725,12 +746,12 @@ export function createMembershipStore({
     finishMove(id) {
       refresh();
       const now = membership;
-      if (now?.id !== id || now.previous === undefined || !firstSync.isDone(id)) {
+      if (isGoingBack || now?.id !== id || now.previous === undefined || !firstSync.isDone(id)) {
         return;
       }
       // Here first: the other way round, closing the app in between would offer a place that is gone.
       if (save({ ...now, previous: undefined })) {
-        void client.disconnect(now.previous.token, true);
+        void giveUpOldPlace(now.previous.token);
       }
     },
     goBack: (id) =>
@@ -740,11 +761,21 @@ export function createMembershipStore({
         if (now?.id !== id || now.previous === undefined) {
           return { error: 'not_member' };
         }
+        isGoingBack = true;
+        const isGone = await isReplaced(now.previous).finally(() => (isGoingBack = false));
+        refresh();
+        if (membership?.id !== id || membership.previous === undefined) {
+          return { error: 'not_member' }; // Another tab ended the move, or went back.
+        }
+        const { previous, ...here } = membership;
+        if (isGone === true) {
+          return { error: save(here) ? 'old_place_gone' : 'storage' };
+        }
         // Another ID, as when joining again: the first sync decides about what both spaces had.
-        if (!save({ ...now.previous, id: newId() })) {
+        if (!save({ ...previous, id: newId() })) {
           return { error: 'storage' };
         }
-        void client.disconnect(now.token);
+        void client.disconnect(here.token);
         return {};
       }),
     replaceCode: () =>
