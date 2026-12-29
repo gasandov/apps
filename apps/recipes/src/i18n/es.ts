@@ -268,11 +268,16 @@ export const es = {
         where:
           'Tus recetas, menús, lista del súper y fotos se guardan en este navegador. Las recetas, los menús y la lista del súper que ya se sincronizaron también están en la nube.',
         loss: 'Si borras los datos del navegador, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás necesitas tu código. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
+        /** On a device that got in with Google. */
+        lossWithoutCode:
+          'Si borras los datos del navegador, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
       },
       phone: {
         where:
           'Tus recetas, menús, lista del súper y fotos se guardan en este dispositivo. Las recetas, los menús y la lista del súper que ya se sincronizaron también están en la nube.',
         loss: 'Si desinstalas la app, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás guarda tu código.',
+        lossWithoutCode:
+          'Si desinstalas la app, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo.',
       },
     },
     used: ({ amount, unit }: RoundedSpace) =>
@@ -817,10 +822,17 @@ export const es = {
     section: 'Sincronizar entre dispositivos',
     intro:
       'Ten las mismas recetas, menús y lista del súper en todos tus dispositivos. No necesitas una cuenta, solo un código. Se guarda una copia en la nube.',
+    /** Instead of `intro`, where people can get in with Google. */
+    introWithGoogle:
+      'Ten las mismas recetas, menús y lista del súper en todos tus dispositivos. Puedes usar tu cuenta de Google o un código. Se guarda una copia en la nube.',
     staysHere:
       'Por ahora, las fotos se quedan en cada dispositivo. Las conversaciones con CHEF tampoco se sincronizan.',
     create: 'Crear un código',
     join: 'Tengo un código',
+    continueWithGoogle: 'Continuar con Google',
+    /** On a device that was removed, next to why. */
+    removedWithGoogle:
+      'Si una cuenta de Google abre tus recetas, también puedes desconectar este dispositivo y volver a unirlo con ella.',
     left: 'Este dispositivo se desconectó. Sus recetas no se borraron.',
     deleted:
       'Se eliminaron tus datos de la nube. Las recetas y fotos de este dispositivo siguen aquí.',
@@ -881,6 +893,46 @@ export const es = {
       pending: 'Uniendo…',
       notSaved:
         'El código es correcto, pero este dispositivo no pudo guardarlo, así que no quedó conectado. Libera espacio e inténtalo de nuevo.',
+    },
+    googleDialog: {
+      title: 'Continuar con Google',
+      intro:
+        'Si tu cuenta ya tiene recetas en la nube, se juntarán con las de este dispositivo, igual que los menús y la lista del súper. Después, lo que cambies o elimines en un dispositivo cambiará en todos. Si no tiene, te preguntaremos antes de guardar las de aquí.',
+      /** As `joinDialog.deletedBefore`. */
+      deletedBefore:
+        'Si una receta estaba también en tu cuenta y la eliminaste allí, se eliminará aquí. Si la eliminaste aquí, es posible que se elimine allí. Las que creaste aquí y no has sincronizado se conservarán.',
+      whoEnters:
+        'Quien pueda entrar a esa cuenta de Google podrá ver y cambiar tus recetas. Usa solo la tuya o la de alguien de confianza.',
+      privacy:
+        'De tu cuenta solo guardamos el número que Google le da. No guardamos tu nombre ni tu correo.',
+      leaving: 'Abriendo Google…',
+      entering: 'Entrando…',
+      enteringDetail: 'Estamos uniendo este dispositivo a las recetas de tu cuenta.',
+      asking: {
+        title: 'Esta cuenta no tiene recetas',
+        question:
+          '¿Quieres guardar en ella una copia de las recetas, los menús y la lista del súper de este dispositivo?',
+        /** Google may have been taken away from the space, by the person or another device. */
+        expected:
+          'Si esperabas encontrar tus recetas, tal vez usaste otra cuenta, o esta se quitó al generar un código nuevo. En ese caso no guardes nada aquí: usa el código actual, que puedes ver en un dispositivo conectado.',
+        otherAccount: 'Usar otra cuenta',
+        confirm: 'Guardar mis recetas',
+        pending: 'Guardando…',
+      },
+      doneTitle: 'Tu cuenta ya abre tus recetas',
+      keepCode:
+        'En tus otros dispositivos entra con la misma cuenta o con este código. Guárdalo en un lugar seguro: te sirve si un día no puedes entrar a tu cuenta.',
+      notLeft:
+        'Hay cambios que todavía no se guardan en este dispositivo, así que no abrimos Google. Libera espacio e inténtalo de nuevo.',
+      problems: {
+        cancelled: 'No entraste con Google, así que no cambió nada.',
+        noAnswer: 'No terminaste de entrar con Google, así que no cambió nada.',
+        failed: 'No pudimos entrar con Google. No cambió nada. Inténtalo de nuevo.',
+        daily_limit:
+          'Se alcanzó el límite de intentos con Google de hoy. No cambió nada. Inténtalo mañana o usa un código.',
+        notOurs:
+          'Esa respuesta de Google no era de esta pestaña, así que no la usamos. No cambió nada. Inténtalo de nuevo desde aquí.',
+      },
     },
     disconnectDialog: {
       title: '¿Dejar de sincronizar?',
@@ -950,7 +1002,7 @@ export const es = {
       anyOldCode:
         'Si ya tenías un código, ese y su QR dejarán de funcionar. Este dispositivo seguirá conectado.',
       removesGoogle:
-        'Tampoco se podrá entrar con la cuenta de Google que ahora abre estas recetas, porque este dispositivo no entró con ella. Quien la use necesitará el código nuevo.',
+        'La cuenta de Google que ahora abre estas recetas dejará de abrirlas, porque este dispositivo no entró con ella. Quien la use necesitará el código nuevo.',
       googleRemoved:
         'La cuenta de Google ya no abre estas recetas. Ahora solo se entra con un código.',
       confirm: 'Generar código',
@@ -960,6 +1012,8 @@ export const es = {
         'En cada uno de tus otros dispositivos, abre Ajustes, toca «Desconectar para volver a unirlo» y después «Tengo un código».',
       notSaved:
         'Este dispositivo no pudo guardar el código nuevo. Cópialo ahora, porque no podremos mostrarlo otra vez. El anterior ya no funciona.',
+      notSavedInDoubt:
+        'Este dispositivo no pudo guardar el código nuevo, y tal vez ya se pidió otro después. Cópialo ahora, porque no podremos mostrarlo otra vez. Si no funciona, genera otro.',
       /** After an error, when the server surely did nothing. */
       unchanged: 'Tu código no cambió.',
       /** The same two cases on a device that had no code. */
@@ -996,9 +1050,12 @@ export const es = {
     /** On a device that got in with Google. */
     noCode:
       'Este dispositivo entró con Google, así que no tiene el código. Para unir otro con un código, búscalo en un dispositivo que lo tenga o genera uno nuevo aquí.',
-    /** The same, when Google doesn't open the space any more, or another account does. */
-    noWayBack:
-      'Este dispositivo sigue conectado, pero no tiene el código y su cuenta de Google ya no abre estas recetas. Genera un código y guárdalo: sin él, si pierdes este dispositivo no podrás recuperar tus recetas de la nube.',
+    /** The same, by what the server says of Google: no account, or not the one it got in with. */
+    noWayBack: {
+      none: 'Este dispositivo sigue conectado, pero no tiene el código y ninguna cuenta de Google abre ya estas recetas. Genera un código y guárdalo: sin él, si pierdes este dispositivo no podrás recuperar tus recetas de la nube.',
+      other_device:
+        'Este dispositivo sigue conectado, pero no tiene el código y no entró con la cuenta de Google que ahora abre estas recetas. Genera un código y guárdalo: sin él, si pierdes este dispositivo tal vez no puedas recuperar tus recetas de la nube.',
+    },
     /** Added to `spaceFull`: signing in would lead there again. */
     fullWithGoogle:
       'La cuenta de Google seguirá abriendo el espacio lleno. Para entrar al nuevo, usa el código.',
@@ -1155,7 +1212,7 @@ export const es = {
       noWayBack: {
         title: 'Guarda un código para no perder tus recetas',
         message:
-          'Tu cuenta de Google ya no abre las recetas de la nube. Genera un código en Ajustes y guárdalo.',
+          'Este dispositivo no tiene otra forma de volver a tus recetas de la nube. Genera un código en Ajustes y guárdalo.',
       },
       open: 'Ver en Ajustes',
     },
@@ -1163,9 +1220,14 @@ export const es = {
       invalid_code: 'Ese código no es válido. Revisa que esté completo: son 28 letras y números.',
       code_not_found: 'No encontramos ese código. Revisa que sea el actual, porque pudo cambiar.',
       daily_limit: 'Se alcanzó el límite de intentos de hoy. Inténtalo de nuevo mañana.',
+      invalid_grant:
+        'Pasó demasiado tiempo desde que entraste con Google, o ese intento ya se usó. Entra otra vez.',
+      account_without_space: 'Esa cuenta de Google no tiene recetas en la nube.',
+      account_has_space: 'Esa cuenta de Google ya tiene recetas en la nube.',
       bot_check:
         'No pudimos comprobar que eres una persona. Revisa tu conexión a internet e inténtalo de nuevo.',
       revoked: 'Este dispositivo ya no está conectado.',
+      not_asked: 'No hay conexión. Inténtalo cuando vuelva tu internet.',
       offline: 'No recibimos respuesta. Revisa tu conexión a internet e inténtalo de nuevo.',
       storage: {
         browser:

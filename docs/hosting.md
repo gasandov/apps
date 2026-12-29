@@ -193,7 +193,7 @@ The two numbers are `DAILY_UPLOADS.all` and `DAILY_DOWNLOADS.all`: if they chang
 
 ### Google sign-in
 
-A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). It is off until the owner sets its three secrets: [auth-setup.md](auth-setup.md). Google only says who the person is. After that the device has a token like any other, and the rest of sync is the same. No app uses it yet (S7).
+A second way into a space ([ADR 0024](decisions/0024-sync-code-and-google.md)). It is off until the owner sets its three secrets: [auth-setup.md](auth-setup.md). Google only says who the person is. After that the device has a token like any other, and the rest of sync is the same. The web version uses it on devices that aren't in a space; the rest is on its way (S7).
 
 | Route | What it does |
 | --- | --- |

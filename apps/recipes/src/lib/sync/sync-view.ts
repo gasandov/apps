@@ -1,5 +1,10 @@
 import { es } from '@/i18n/es';
-import type { CloudDeletionErrorKind, MembershipErrorKind } from '@/lib/sync/membership';
+import type { GoogleEntryState } from '@/lib/sync/google-entry';
+import type {
+  CloudDeletionErrorKind,
+  MembershipErrorKind,
+  MembershipState,
+} from '@/lib/sync/membership';
 import { isOut, titleOfTooLarge } from '@/lib/sync/sync-problem';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { StorageStatus } from '@/store/device-storage';
@@ -116,6 +121,21 @@ export function textOfSyncError(error: MembershipErrorKind, isWeb: boolean): str
   return error === 'storage' ? forPlace(errors.storage, isWeb) : errors[error];
 }
 
+/** Why getting in with Google didn't work, if so. None of these has changed anything on this device. */
+export function textOfGoogleEntry(entry: GoogleEntryState, isWeb: boolean): string | undefined {
+  const { problems, notLeft } = es.sync.googleDialog;
+  switch (entry.status) {
+    case 'idle':
+      return entry.problem === undefined ? undefined : problems[entry.problem];
+    case 'notLeft':
+      return entry.reason === 'notSaved' ? notLeft : textOfSyncError(entry.reason, isWeb);
+    case 'failed':
+      return textOfSyncError(entry.error, isWeb);
+    default:
+      return undefined;
+  }
+}
+
 /** Why there is no new code, and whether the one before is still good. */
 export function textOfReplaceError(
   error: MembershipErrorKind,
@@ -171,6 +191,21 @@ export function textOfDeletionError(error: DeletionError, isWeb: boolean): strin
     default:
       return textOfSyncError(error, isWeb);
   }
+}
+
+/** Where the recipes are, and what would be lost with this device's data. */
+export function textOfStorage(
+  membership: MembershipState,
+  state: AppSyncState,
+  isWeb: boolean,
+): Readonly<{ where: string; loss: string }> {
+  const { deviceStorage } = es;
+  // Of a space that this device is out of, the cloud may have nothing any more.
+  if (membership.status !== 'member' || isOut(state)) {
+    return isWeb ? deviceStorage.browser : deviceStorage.phone;
+  }
+  const { where, loss, lossWithoutCode } = deviceStorage.synced[isWeb ? 'browser' : 'phone'];
+  return { where, loss: membership.code === undefined ? lossWithoutCode : loss };
 }
 
 /** Why this device can't start to sync, if it can't: what it joins would be lost on closing. */

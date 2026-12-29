@@ -10,7 +10,7 @@ import { useMembership } from '@/hooks/use-membership';
 import { useSpaceUse } from '@/hooks/use-space-use';
 import { es } from '@/i18n/es';
 import { isSpaceLow, roundSpace } from '@/lib/space-use';
-import { isOut } from '@/lib/sync/sync-problem';
+import { textOfStorage } from '@/lib/sync/sync-view';
 import { useStorageStatus } from '@/store/store-provider';
 import { useSync } from '@/sync/sync-provider';
 
@@ -23,8 +23,7 @@ export function StorageCard() {
   const status = useStorageStatus();
   const spaceUse = useSpaceUse();
   const { state } = useSync();
-  // Of a space that this device is out of, the cloud may have nothing any more.
-  const isSyncing = useMembership().status === 'member' && !isOut(state);
+  const membership = useMembership();
   // Nothing is being stored then: the banner on every screen says so, and only a copy can help.
   if (status === 'refused' || status === 'memoryOnly') {
     return (
@@ -34,13 +33,12 @@ export function StorageCard() {
       </VStack>
     );
   }
-  const texts = isSyncing ? strings.synced : strings;
-  const place = Platform.OS === 'web' ? texts.browser : texts.phone;
+  const { where, loss } = textOfStorage(membership, state, Platform.OS === 'web');
   return (
     <VStack space="sm" className="rounded-xl border border-border bg-card p-4">
       <Heading size="lg">{strings.section}</Heading>
-      <Text>{place.where}</Text>
-      <Text className="text-muted-foreground">{place.loss}</Text>
+      <Text>{where}</Text>
+      <Text className="text-muted-foreground">{loss}</Text>
       {spaceUse ? <Text>{strings.used(roundSpace(spaceUse.usedBytes))}</Text> : null}
       {spaceUse && isSpaceLow(spaceUse) ? (
         <HStack space="md" className="items-center" role="status">

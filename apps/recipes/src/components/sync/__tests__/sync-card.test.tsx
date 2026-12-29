@@ -4,6 +4,8 @@ import { act, type PropsWithChildren, type ReactNode } from 'react';
 import type * as Card from '@/components/sync/sync-card';
 import { es } from '@/i18n/es';
 import type { Entry } from '@/lib/sync/client';
+import type * as Google from '@/lib/sync/google-entry';
+import type { SignInResult } from '@/lib/sync/google-sign-in';
 import * as Membership from '@/lib/sync/membership';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { AppSyncState } from '@/sync/sync-switch';
@@ -23,6 +25,9 @@ const ENTRY: Entry = { code: CODE, token: 'token' };
 const mockClient = {
   createSpace: jest.fn(),
   joinSpace: jest.fn(),
+  hasGoogle: jest.fn(),
+  enterWithGoogle: jest.fn(),
+  createWithGoogle: jest.fn(),
   replaceCode: jest.fn(),
   disconnect: jest.fn(),
   deleteSpace: jest.fn(),
@@ -60,15 +65,16 @@ const mockFocusOn = jest.fn();
 const mockMarks = new Map<string, string>();
 const mockAway: {
   isFocused: boolean;
-  blur?: () => void;
+  blurs: Set<() => void>;
   appState?: (state: string) => void;
-} = { isFocused: true };
+} = { isFocused: true, blurs: new Set() };
 
 jest.mock('@/lib/sync/app-membership', () => {
   let ids = 0;
   const { createMembershipStore, MEMBERSHIP_KEY } =
     jest.requireActual<typeof Membership>('@/lib/sync/membership');
   return {
+    appSyncClient: mockClient,
     appMembership: createMembershipStore({
       client: mockClient,
       newId: () => `id-${++ids}`,
@@ -91,6 +97,19 @@ jest.mock('@/lib/sync/app-membership', () => {
     }),
   };
 });
+/** The trip to Google. The test says how it ends. */
+const mockGoogle: { result?: SignInResult; goTo: jest.Mock; isSaved: boolean } = {
+  goTo: jest.fn(),
+  isSaved: true,
+};
+jest.mock('@/lib/sync/app-google-entry', () => ({
+  appGoogleEntry: jest.requireActual<typeof Google>('@/lib/sync/google-entry').createGoogleEntry({
+    membership: jest.requireMock('@/lib/sync/app-membership').appMembership,
+    signIn: { begin: async () => 'https://api.test/auth/start', end: () => mockGoogle.result },
+    isOnline: () => mockDevice.isOnline,
+    goTo: (address) => mockGoogle.goTo(address),
+  }),
+}));
 jest.mock('@/sync/online', () => ({
   isOnline: () => mockDevice.isOnline,
   watchIsOnline: () => () => undefined,
@@ -104,6 +123,7 @@ jest.mock('@/lib/backup/app-backup', () => ({ appBackup: { make: mockMakeBackup 
 jest.mock('@/store/store-provider', () => ({
   useStorageStatus: () => mockStorage.status,
   useAppStore: () => 'the store',
+  useDeviceStorage: () => ({ save: async () => mockGoogle.isSaved }),
 }));
 
 const mockInside = ({ children }: PropsWithChildren) => children;
@@ -122,8 +142,12 @@ jest.mock('expo-router', () => ({
   useIsFocused: () => mockAway.isFocused,
   useFocusEffect: (effect: () => () => void) =>
     jest.requireActual<typeof React>('react').useEffect(() => {
-      mockAway.blur = effect();
-      return mockAway.blur;
+      const blur = effect();
+      mockAway.blurs.add(blur);
+      return () => {
+        mockAway.blurs.delete(blur);
+        blur();
+      };
     }, [effect]),
 }));
 jest.mock('@/lib/focus-on', () => ({ focusOn: mockFocusOn }));
@@ -237,6 +261,9 @@ const copyCode = jest.requireMock<{ setStringAsync: jest.Mock }>('expo-clipboard
 const { appMembership } = jest.requireMock<{ appMembership: Membership.MembershipStore }>(
   '@/lib/sync/app-membership',
 );
+const { appGoogleEntry } = jest.requireMock<{ appGoogleEntry: Google.GoogleEntry }>(
+  '@/lib/sync/app-google-entry',
+);
 const SYNCED: AppSyncState = {
   status: 'synced',
   isWorking: false,
@@ -291,6 +318,13 @@ beforeEach(() => {
   mockClient.createSpace.mockReset().mockResolvedValue(ENTRY);
   mockClient.joinSpace.mockReset().mockResolvedValue(ENTRY);
   mockClient.replaceCode.mockReset().mockResolvedValue({ code: NEW_CODE });
+  mockClient.hasGoogle.mockReset().mockResolvedValue(false);
+  mockClient.enterWithGoogle.mockReset().mockResolvedValue({ token: 'token-G' });
+  mockClient.createWithGoogle.mockReset().mockResolvedValue(ENTRY);
+  mockGoogle.result = undefined;
+  mockGoogle.isSaved = true;
+  mockGoogle.goTo.mockReset();
+  appGoogleEntry.reset();
   mockClient.disconnect.mockReset().mockResolvedValue({ done: true });
   mockClient.deleteSpace.mockReset().mockResolvedValue({ done: true });
   mockClient.getTicket.mockReset();
@@ -307,13 +341,20 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
+/** Only whether Google is on, once for the visit. */
+function expectNothingAsked() {
+  const { hasGoogle, ...others } = mockClient;
+  Object.values(others).forEach((ask) => expect(ask).not.toHaveBeenCalled());
+  expect(hasGoogle).toHaveBeenCalledTimes(1);
+}
+
 it('asks nothing of the server until the person says so', async () => {
   await start();
   expect(mockScreen.texts).toContain(strings.intro);
   expect(mockScreen.texts).not.toContain(strings.status.synced.title);
   await press(strings.create);
   await press(strings.join).catch(() => undefined);
-  Object.values(mockClient).forEach((ask) => expect(ask).not.toHaveBeenCalled());
+  expectNothingAsked();
 });
 
 describe('creating a code', () => {
@@ -809,7 +850,7 @@ describe('a new code', () => {
     mockDevice.isOnline = false;
     await ask();
     expect(mockClient.replaceCode).not.toHaveBeenCalled();
-    expect(mockScreen.texts).toContain(`${errors.offline} ${replaceDialog.unchanged}`);
+    expect(mockScreen.texts).toContain(`${errors.not_asked} ${replaceDialog.unchanged}`);
     await press(strings.close);
     await press(strings.showCode);
     expect(mockScreen.texts).toContain(SHOWN);
@@ -1204,7 +1245,7 @@ describe('the code that is shown', () => {
   });
 
   it('hides when another screen is in view', async () => {
-    await act(async () => mockAway.blur?.());
+    await act(async () => mockAway.blurs.forEach((blur) => blur()));
     await draw();
     expect(mockScreen.texts).not.toContain(SHOWN);
     expect(mockScreen.qr).toBeUndefined();
@@ -1277,7 +1318,7 @@ describe('a link with a code', () => {
     const inOrder: readonly string[] = [fromLink.title, fromLink.onlyYours, joinDialog.combine];
     expect(mockScreen.texts.filter((text) => inOrder.includes(text))).toEqual(inOrder);
     await act(async () => void (await jest.advanceTimersByTimeAsync(60_000)));
-    Object.values(mockClient).forEach((ask) => expect(ask).not.toHaveBeenCalled());
+    expectNothingAsked();
     await press(joinDialog.confirm);
     expect(mockClient.joinSpace).toHaveBeenCalledWith(SHOWN);
     expect(mockScreen.texts).toContain(strings.status.synced.title);
@@ -1332,7 +1373,7 @@ describe('a link with a code', () => {
     expect(mockScreen.texts).toContain(text);
     expect(mockScreen.field).toBeUndefined();
     expect(mockDevice.kept).toBe(kept);
-    Object.values(mockClient).forEach((ask) => expect(ask).not.toHaveBeenCalled());
+    expectNothingAsked();
     await press(strings.disconnect);
     expect(mockScreen.texts).not.toContain(text);
   });
@@ -1373,7 +1414,11 @@ describe('a device that got in with Google', () => {
   it('has nothing to show, and nothing wrong', async () => {
     await startWithoutCode('this_device');
     expect(mockScreen.texts).toContain(strings.noCode);
-    for (const text of [strings.codeMayBeOld, strings.codeIsOld, strings.noWayBack]) {
+    for (const text of [
+      strings.codeMayBeOld,
+      strings.codeIsOld,
+      ...Object.values(strings.noWayBack),
+    ]) {
       expect(mockScreen.texts).not.toContain(text);
     }
     expect(mockScreen.buttons.has(strings.showCode)).toBe(false);
@@ -1383,7 +1428,7 @@ describe('a device that got in with Google', () => {
     'is told that it has no way back when the ticket says %s',
     async (google) => {
       await startWithoutCode(google);
-      expect(mockScreen.texts).toContain(strings.noWayBack);
+      expect(mockScreen.texts).toContain(strings.noWayBack[google]);
       expect(mockScreen.texts).not.toContain(strings.noCode);
     },
   );
@@ -1404,6 +1449,29 @@ describe('a device that got in with Google', () => {
     expect(mockScreen.texts).not.toContain(strings.noCode);
   });
 
+  it('is told that nothing was made when nothing was asked', async () => {
+    await startWithoutCode('this_device');
+    mockDevice.isOnline = false;
+    await press(strings.replaceCode);
+    await press(replaceDialog.confirm);
+    expect(mockClient.replaceCode).not.toHaveBeenCalled();
+    expect(mockScreen.texts).toContain(`${errors.not_asked} ${replaceDialog.noneMade}`);
+  });
+
+  it('is shown a first code that it could not keep, although another may replace it', async () => {
+    const asking = [{ id: 'other tab', at: Date.now(), isMixed: false }];
+    await startWithoutCode('this_device', { asking });
+    await press(strings.replaceCode);
+    const answer = later(mockClient.replaceCode);
+    await press(replaceDialog.confirm);
+    mockDevice.canWrite = false;
+    await answer({ code: NEW_CODE });
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([NEW_SHOWN, replaceDialog.notSavedInDoubt]),
+    );
+    expect(mockScreen.texts).not.toContain(replaceDialog.notSaved);
+  });
+
   it('is not told of an old code when no answer comes', async () => {
     await startWithoutCode('this_device');
     mockClient.replaceCode.mockResolvedValue({ error: 'offline' });
@@ -1420,6 +1488,7 @@ describe('a device that got in with Google', () => {
     ['other_device', disconnectDialog.noCode],
     [undefined, disconnectDialog.noCode],
   ] as const)('is warned before it leaves, when Google is %s', async (google, text) => {
+    mockClient.hasGoogle.mockResolvedValue(true);
     await startWithoutCode(google);
     await press(strings.disconnect);
     expect(mockScreen.texts).toEqual(
@@ -1430,6 +1499,13 @@ describe('a device that got in with Google', () => {
     await endFade();
     expect(mockScreen.texts).toContain(replaceDialog.title);
     expect(mockClient.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('is not told to come back with Google while it is off', async () => {
+    await startWithoutCode('this_device');
+    await press(strings.disconnect);
+    expect(mockScreen.texts).toContain(disconnectDialog.noCode);
+    expect(mockScreen.texts).not.toContain(disconnectDialog.noCodeButGoogle);
   });
 
   it('does not use the code of a link', async () => {
@@ -1443,6 +1519,11 @@ describe('a device that got in with Google', () => {
     mockSync.state = { status: 'stopped', reason: 'spaceFull' };
     await startWithoutCode('this_device');
     expect(mockScreen.texts).toContain(strings.fullWithGoogle);
+    // One long text is the problem then, not the space.
+    mockSync.tooLarge = { kind: 'other' };
+    await startWithoutCode('this_device');
+    expect(mockScreen.texts).not.toContain(strings.fullWithGoogle);
+    mockSync.tooLarge = undefined;
     await startWithoutCode('none');
     expect(mockScreen.texts).not.toContain(strings.fullWithGoogle);
   });
@@ -1481,5 +1562,178 @@ describe('a device that got in with Google', () => {
     expect(mockScreen.texts).toEqual(
       expect.arrayContaining([errors.code_in_doubt, replaceDialog.googleRemoved]),
     );
+  });
+});
+
+describe('getting in with Google', () => {
+  const { googleDialog } = strings;
+  const PROOF = { proof: { grant: 'grant', verifier: 'verifier' } };
+  const CAME_BACK = { kind: 'google', grant: 'grant' } as const;
+
+  /** Opens Ajustes on a device that isn't in a space, where Google is on. */
+  async function startWithGoogle() {
+    mockClient.hasGoogle.mockResolvedValue(true);
+    await start();
+    await draw();
+  }
+  /** The page loads again with Google's answer. */
+  async function comeBack(result: SignInResult = PROOF) {
+    mockGoogle.result = result;
+    await act(async () => void (await appGoogleEntry.arrive(CAME_BACK)));
+    await draw();
+  }
+
+  it('is as if it did not exist while it is off, and asks once for each visit', async () => {
+    await start();
+    await draw();
+    expect(mockScreen.buttons.has(strings.continueWithGoogle)).toBe(false);
+    expect(mockScreen.texts).toContain(strings.intro);
+    expect(mockClient.hasGoogle).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what will happen, saves, and goes to Google', async () => {
+    await startWithGoogle();
+    expect(mockScreen.texts).toContain(strings.introWithGoogle);
+    expect(mockScreen.buttons.has(strings.create)).toBe(true);
+    await press(strings.continueWithGoogle);
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([
+        googleDialog.intro,
+        googleDialog.deletedBefore,
+        googleDialog.whoEnters,
+      ]),
+    );
+    expect(mockGoogle.goTo).not.toHaveBeenCalled();
+    await press(strings.continueWithGoogle);
+    expect(mockGoogle.goTo).toHaveBeenCalledWith('https://api.test/auth/start');
+    expect(mockScreen.buttons.get(googleDialog.leaving)?.['aria-disabled']).toBe(true);
+  });
+
+  it('does not leave while something is not saved', async () => {
+    await startWithGoogle();
+    mockGoogle.isSaved = false;
+    await press(strings.continueWithGoogle);
+    await press(strings.continueWithGoogle);
+    expect(mockGoogle.goTo).not.toHaveBeenCalled();
+    expect(mockScreen.texts).toContain(googleDialog.notLeft);
+    expect(mockScreen.buttons.has(strings.continueWithGoogle)).toBe(true);
+  });
+
+  it('gets in by itself on the way back, and shows the state', async () => {
+    await startWithGoogle();
+    const answer = later(mockClient.enterWithGoogle);
+    mockGoogle.result = PROOF;
+    await act(async () => void appGoogleEntry.arrive(CAME_BACK));
+    await draw();
+    expect(mockScreen.texts).toContain(googleDialog.entering);
+    await answer({ token: 'token-G' });
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([strings.status.synced.title, strings.noCode]),
+    );
+    expect(mockScreen.texts).not.toContain(googleDialog.entering);
+    await endFade();
+    expect(mockFocusOn).toHaveBeenCalled();
+  });
+
+  it('asks before creating a space, and then shows its code', async () => {
+    await startWithGoogle();
+    mockClient.enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    await comeBack();
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([googleDialog.asking.question, googleDialog.asking.expected]),
+    );
+    expect(mockClient.createWithGoogle).not.toHaveBeenCalled();
+    await press(googleDialog.asking.confirm);
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([SHOWN, googleDialog.keepCode, strings.status.synced.title]),
+    );
+    await press(strings.done);
+    expect(mockScreen.buttons.has(strings.showCode)).toBe(true);
+  });
+
+  it('shows the code also if the dialog was closed before it came', async () => {
+    await startWithGoogle();
+    mockClient.enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    await comeBack();
+    const answer = later(mockClient.createWithGoogle);
+    await press(googleDialog.asking.confirm);
+    await closeDialog();
+    await endFade();
+    expect(mockScreen.texts).not.toContain(googleDialog.asking.question);
+    await answer(ENTRY);
+    expect(mockScreen.texts).toEqual(expect.arrayContaining([SHOWN, googleDialog.keepCode]));
+  });
+
+  it('creates nothing if the person cancels, or wants another account', async () => {
+    await startWithGoogle();
+    mockClient.enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    await comeBack();
+    await press(googleDialog.asking.otherAccount);
+    expect(mockGoogle.goTo).toHaveBeenCalledTimes(1);
+    await comeBack();
+    await closeDialog();
+    expect(mockScreen.texts).toContain(strings.introWithGoogle);
+    expect(mockScreen.texts).not.toContain(googleDialog.asking.question);
+    expect(mockClient.createWithGoogle).not.toHaveBeenCalled();
+    expect(mockDevice.kept).toBeNull();
+  });
+
+  it.each(['cancelled', 'failed', 'daily_limit', 'noAnswer', 'notOurs'] as const)(
+    'says in the card why nothing came, until the person tries again: %s',
+    async (problem) => {
+      await startWithGoogle();
+      await comeBack({ problem });
+      expect(mockScreen.texts).toContain(googleDialog.problems[problem]);
+      expect(mockClient.enterWithGoogle).not.toHaveBeenCalled();
+      await press(strings.continueWithGoogle);
+      expect(mockScreen.texts).toContain(googleDialog.intro);
+      expect(mockScreen.texts).not.toContain(googleDialog.problems[problem]);
+    },
+  );
+
+  it.each(['offline', 'unavailable', 'bot_check'] as const)(
+    'tries the same again after %s',
+    async (error) => {
+      await startWithGoogle();
+      mockClient.enterWithGoogle.mockResolvedValueOnce({ error });
+      await comeBack();
+      expect(mockScreen.texts).toContain(errors[error]);
+      await press(strings.retry);
+      expect(mockGoogle.goTo).not.toHaveBeenCalled();
+      expect(mockScreen.texts).toContain(strings.status.synced.title);
+    },
+  );
+
+  it('goes to Google again when the sign-in is too old', async () => {
+    await startWithGoogle();
+    mockClient.enterWithGoogle.mockResolvedValueOnce({ error: 'invalid_grant' });
+    await comeBack();
+    expect(mockScreen.texts).toContain(errors.invalid_grant);
+    await press(strings.continueWithGoogle);
+    expect(mockGoogle.goTo).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses nothing if another tab got in meanwhile', async () => {
+    mockClient.hasGoogle.mockResolvedValue(true);
+    await start({ isMember: true });
+    await comeBack();
+    expect(mockClient.enterWithGoogle).not.toHaveBeenCalled();
+    expect(mockScreen.texts).toContain(errors.already_member);
+    expect(mockDevice.kept).toContain(CODE);
+    // Going to Google again would end here too.
+    expect(mockScreen.buttons.has(strings.continueWithGoogle)).toBe(false);
+    await press(strings.close);
+    expect(mockScreen.texts).not.toContain(errors.already_member);
+  });
+
+  it('is a way back for a device that was removed', async () => {
+    mockSync.state = { status: 'stopped', reason: 'revoked' };
+    mockClient.hasGoogle.mockResolvedValue(true);
+    await start({ isMember: true });
+    await draw();
+    expect(mockScreen.texts).toContain(strings.removedWithGoogle);
+    mockSync.state = { status: 'stopped', reason: 'spaceDeleted' };
+    await draw();
+    expect(mockScreen.texts).not.toContain(strings.removedWithGoogle);
   });
 });

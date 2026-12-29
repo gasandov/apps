@@ -21,6 +21,7 @@ import {
   stillDismissed,
   type SyncProblem,
   textOfProblem,
+  withGoogleAgain,
 } from '../sync-problem';
 import { findTooLarge } from '../too-large';
 
@@ -278,7 +279,7 @@ describe('a device without a code', () => {
     for (const good of [place(), place('this_device'), place('none', 'A')]) {
       expect(problemOfCode(good)).toBeUndefined();
     }
-    expect(textOfProblem(NO_WAY_BACK, true).message).toContain('Google');
+    expect(textOfProblem(NO_WAY_BACK, true).message).toContain('Ajustes');
   });
 
   it('is not told again after dismissing it, until it has one', () => {
@@ -287,8 +288,10 @@ describe('a device without a code', () => {
     for (const same of [place(), place('none'), place('other_device')]) {
       expect(stillDismissed(dismissed, synced(), same)).toBe(dismissed);
     }
-    for (const solved of [place('this_device'), place('none', 'A')]) {
-      expect(stillDismissed(dismissed, CONNECTING, solved)).toBe(NONE_DISMISSED);
-    }
+    // A tab that hasn't connected since then still believes that Google opens the space.
+    expect(stillDismissed(dismissed, synced(), place('this_device'))).toBe(dismissed);
+    expect(stillDismissed(dismissed, CONNECTING, place('none', 'A'))).toBe(NONE_DISMISSED);
+    expect(withGoogleAgain(dismissed)).toEqual(NONE_DISMISSED);
+    expect(withGoogleAgain(NONE_DISMISSED)).toBe(NONE_DISMISSED);
   });
 });

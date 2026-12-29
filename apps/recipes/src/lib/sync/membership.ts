@@ -3,8 +3,16 @@ import { formatSyncCode, type GoogleAccess, isRecord } from '@apps/shared';
 import type { SyncAccess, TicketAnswer } from '@/sync/access';
 
 import type { KeyValueStorage } from '../chef/device-id';
+import { withTimeLimit } from '../time-limit';
 
-import { type NewCode, SYNC_LIMIT_MS, type SyncClient, type SyncErrorKind } from './client';
+import {
+  type Entry,
+  type GoogleProof,
+  type NewCode,
+  SYNC_LIMIT_MS,
+  type SyncClient,
+  type SyncErrorKind,
+} from './client';
 import { createFirstSyncMark, createSyncAccess } from './sync-access';
 
 /** Where the device keeps its secrets for sync, and its ID there. Any call may throw. */
@@ -28,6 +36,9 @@ const TRIAL_KEY = 'recipes.syncTrial';
  * another tab, which may have been hidden and offline, knows that it didn't just leave.
  */
 export const DELETED_SPACE_KEY = 'recipes.syncDeletedSpace';
+/** What the server gives to a device that gets in. With Google it doesn't say the code. */
+type Way = Pick<Entry, 'token'> & Partial<Pick<Entry, 'code'>>;
+
 /** More than a membership takes. */
 const TRIAL_TEXT = ' '.repeat(300);
 
@@ -99,6 +110,8 @@ export type MembershipState =
 
 export type MembershipErrorKind =
   | SyncErrorKind
+  /** Nothing was asked, as there is surely no network. The screens say it, not the store. */
+  | 'not_asked'
   /** Another of these requests hasn't ended. */
   | 'busy'
   /** It is in a space already: disconnect first. */
@@ -113,11 +126,17 @@ export type MembershipErrorKind =
 /** `code` has its dashes. `googleRemoved` may also come with `code_in_doubt`. */
 export type MembershipAnswer =
   | NewCode
-  /** Done, but this device couldn't keep it. The code is nowhere else, so show it. */
-  | (Readonly<{ error: 'not_saved' }> & NewCode)
+  /**
+   * Done, but this device couldn't keep it. The code is nowhere else, so show it. `mayBeOld`: another
+   * request may replace it, or did.
+   */
+  | (Readonly<{ error: 'not_saved'; mayBeOld?: boolean }> & NewCode)
   /** Nobody waited for the answer any more, so the device isn't in the space. */
-  | Readonly<{ error: 'cancelled' }>
-  | Readonly<{ error: MembershipErrorKind; googleRemoved?: boolean }>;
+  | Readonly<{ error: 'cancelled' | MembershipErrorKind; googleRemoved?: boolean }>;
+
+/** The same for a way in that brings no code. If the device can't keep its place it is `storage`. */
+export type EntryAnswer =
+  Readonly<{ entered: true }> | Readonly<{ error: MembershipErrorKind | 'cancelled' }>;
 
 /** Why the data in the cloud wasn't deleted, or may not be. */
 export type CloudDeletionErrorKind =
@@ -138,6 +157,10 @@ export type MembershipStore = Readonly<{
    * was asked goes on until then, or the server could keep a token that nobody knows.
    */
   joinSpace: (typedCode: string, signal?: AbortSignal) => Promise<MembershipAnswer>;
+  /** The same with a Google account that has a space. */
+  enterWithGoogle: (proof: GoogleProof, signal: AbortSignal) => Promise<EntryAnswer>;
+  /** Creates the space of a Google account that has none. */
+  createWithGoogle: (proof: GoogleProof) => Promise<MembershipAnswer>;
   /** Also disconnects the other devices. */
   replaceCode: () => Promise<MembershipAnswer>;
   /**
@@ -335,8 +358,11 @@ export function createMembershipStore({
 
   /** Notes what the server said of Google for a membership. */
   function learnGoogle(id: string, google?: GoogleAccess) {
+    if (membership?.id !== id) {
+      return; // Late: it is about a place that this device has left.
+    }
     lastSaid = { id, google };
-    if (membership?.id === id && state?.status === 'member' && state.google !== google) {
+    if (state?.status === 'member' && state.google !== google) {
       state = toState(membership);
       tellWatchers();
     }
@@ -420,10 +446,33 @@ export function createMembershipStore({
     }
   }
 
-  async function enter(
-    ask: () => ReturnType<SyncClient['createSpace']>,
+  /**
+   * Whether the server let this device into the same space as `kept`, which another tab has just joined:
+   * then it only knows the newest of the two tokens. Without two codes to compare, it asks. Undefined
+   * if there is no answer.
+   */
+  async function isSamePlace(kept: Membership, entry: Way): Promise<boolean | undefined> {
+    if (kept.code !== undefined && kept.code === entry.code) {
+      return true;
+    }
+    try {
+      const answer = await withTimeLimit(SYNC_LIMIT_MS, (signal) =>
+        client.getTicket(kept.token, signal),
+      );
+      return 'error' in answer && answer.error === 'revoked';
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Asks for a way into a space, and keeps it as this device's place. */
+  async function enter<Entered extends Way>(
+    ask: () => Promise<Entered | Readonly<{ error: SyncErrorKind }>>,
     signal?: AbortSignal,
-  ): Promise<MembershipAnswer> {
+  ): Promise<
+    | Readonly<{ entry: Entered; isSaved: boolean }>
+    | Readonly<{ error: MembershipErrorKind | 'cancelled' }>
+  > {
     const { status } = refresh();
     if (status !== 'none') {
       return { error: status === 'member' ? 'already_member' : 'storage' };
@@ -441,16 +490,28 @@ export function createMembershipStore({
     if ('error' in entry) {
       return entry;
     }
-    // Another tab may have joined meanwhile. If with the same code, the server only knows one of
-    // the two tokens, probably the last one. If not, this space goes: nothing was sent to it.
-    if (refresh().status === 'member' && membership?.code !== entry.code) {
-      void client.disconnect(entry.token);
-      return { error: 'already_member' };
+    // Another tab may have joined meanwhile. If it is another space, this one goes: nothing was sent.
+    refresh();
+    if (membership !== undefined) {
+      const isSame = await isSamePlace(membership, entry);
+      if (isSame === false) {
+        void client.disconnect(entry.token);
+      }
+      if (!isSame) {
+        return { error: 'already_member' };
+      }
     }
-    const code = formatSyncCode(entry.code);
-    return save({ ...entry, id: newId(), codeMayBeOld: false, asking: [] })
-      ? { code }
-      : { error: 'not_saved', code };
+    const { token, code } = entry;
+    return { entry, isSaved: save({ code, token, id: newId(), codeMayBeOld: false, asking: [] }) };
+  }
+
+  async function enterWithCode(...how: Parameters<typeof enter<Entry>>): Promise<MembershipAnswer> {
+    const answer = await enter(...how);
+    if ('error' in answer) {
+      return answer;
+    }
+    const code = formatSyncCode(answer.entry.code);
+    return answer.isSaved ? { code } : { error: 'not_saved', code };
   }
 
   return {
@@ -470,8 +531,22 @@ export function createMembershipStore({
       };
     },
     refresh: () => void refresh(),
-    createSpace: () => alone(() => enter(client.createSpace)),
-    joinSpace: (typedCode, signal) => alone(() => enter(() => client.joinSpace(typedCode), signal)),
+    createSpace: () => alone(() => enterWithCode(client.createSpace)),
+    joinSpace: (typedCode, signal) =>
+      alone(() => enterWithCode(() => client.joinSpace(typedCode), signal)),
+    createWithGoogle: (proof) => alone(() => enterWithCode(() => client.createWithGoogle(proof))),
+    enterWithGoogle: (proof, signal) =>
+      alone(async () => {
+        const answer = await enter(() => client.enterWithGoogle(proof), signal);
+        if ('error' in answer) {
+          return answer;
+        }
+        if (!answer.isSaved) {
+          void client.disconnect(answer.entry.token); // Signing in again gives another.
+          return { error: 'storage' };
+        }
+        return { entered: true };
+      }),
     replaceCode: () =>
       alone(async () => {
         const { status } = refresh();
@@ -515,10 +590,10 @@ export function createMembershipStore({
           return { error: 'not_saved', code, googleRemoved };
         }
         const isSaved = save({ ...now, asking, code: answer.code, codeMayBeOld: !isSure });
-        if (!isSure) {
-          return { error: 'code_in_doubt', googleRemoved };
+        if (!isSaved) {
+          return { error: 'not_saved', code, googleRemoved, ...(!isSure && { mayBeOld: true }) };
         }
-        return isSaved ? { code, googleRemoved } : { error: 'not_saved', code, googleRemoved };
+        return isSure ? { code, googleRemoved } : { error: 'code_in_doubt', googleRemoved };
       }),
     settleDoubt() {
       let isStopped = false;

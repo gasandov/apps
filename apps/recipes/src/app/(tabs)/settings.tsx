@@ -18,9 +18,11 @@ import { es } from '@/i18n/es';
 import { COLOR_SCHEMES, parseColorScheme, type ColorScheme } from '@/lib/color-scheme';
 import { focusOn } from '@/lib/focus-on';
 import { rememberColorScheme } from '@/lib/remember-color-scheme';
-import { takeLinkedCode } from '@/lib/sync/sync-link';
+import { appGoogleEntry } from '@/lib/sync/app-google-entry';
+import { takeLink } from '@/lib/sync/sync-link';
+import { whyCannotStart } from '@/lib/sync/sync-view';
 import { useValue } from '@/store/hooks';
-import { useAppStore } from '@/store/store-provider';
+import { useAppStore, useStorageStatus } from '@/store/store-provider';
 
 type SettingSwitchProps = Readonly<{
   label: string;
@@ -110,12 +112,18 @@ export default function SettingsScreen() {
   /** Undefined until the sync card is drawn. */
   const [syncTop, setSyncTop] = useState<number>();
   const [link, setLink] = useState<SyncLink>();
+  /** If not, the card says why. */
+  const canStart = whyCannotStart(useStorageStatus(), true) === undefined;
   useSyncSection(syncTop !== undefined, () => {
     scroll.current?.scrollTo({ y: syncTop, animated: false });
     focusOn(syncHeading.current);
     // Last, so that its dialog gives the focus back to the card.
-    const code = takeLinkedCode();
-    if (code !== undefined) setLink({ code });
+    const taken = takeLink();
+    if (taken?.kind === 'code') {
+      setLink({ code: taken.code });
+    } else if (taken !== undefined && canStart) {
+      void appGoogleEntry.arrive(taken);
+    }
   });
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
