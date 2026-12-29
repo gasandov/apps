@@ -251,11 +251,19 @@ Rules: [0024](../decisions/0024-sync-code-and-google.md), [0005](../decisions/00
   - [x] **S8.1 API.** `PUT` and `GET /photos/<id>` with the thumbnail, the limits, deletion with the space and a cleanup of lost uploads ([how](../hosting.md#photos-r2)). No app uses it yet. *Tests:* many uploads at once at each limit, other spaces' photos, wrong types, stops halfway, repeated uploads, a space deleted meanwhile.
   - [x] **S8.2 Data in the app.** The synced table `recipePhotos`, with a row for each uploaded photo, and the rule for two photos (`store/recipe-photos.ts`). Logic only: nothing uploads yet. *Tests:* a household at random over the real connection, with an older app, deletions, recoveries, a backup and a new space; wrong clocks; how many recipes fit.
   - [ ] **S8.3 Photos that nobody uses (API).** The room, the only one that has the space's recipes, decides what is deleted ([0034](../decisions/0034-photos-in-the-cloud.md)). Before S8.5.
-    - *A recipe really deleted*, by hand or after its 60 days: its photos go at once, when the device that deleted it syncs, which is when the room learns it. If R2 fails, the next time that the room is awake, which needs a device of the space to connect.
-    - *A replaced photo:* when its own 30 days end, in the same way.
-    - *A photo that nobody can explain*, uploaded without its row: after 30 days in a row without one. The room compares them with D1 at most once a day.
-    - *How the room knows:* a deleted row keeps its id, which is the photo's. So any photo whose row is deleted goes, and also one whose row names a deleted recipe, as an older app leaves that row. No two recipes share a photo.
-    - None if something of the space can't be read.
+    - *When a photo is deleted.* Only if one of these is true in what the room has stored:
+      1. Its row is deleted, with every cell. That is what a recipe really deleted (by hand or after its 60 days) and a replaced photo whose 30 days are over leave behind. A deleted row keeps its id, which is the photo's.
+      2. Its row names a recipe that is deleted with every cell, as an older app leaves it. Not a sample recipe, which can come back.
+      3. It has no row at all, not even a deleted one, and hadn't for 30 days in a row at the check *before* this one. So a device that comes back after a long time has at least 20 hours to bring the row.
+    - *When it looks.* For 1 and 2, as soon as it has saved a deletion. For all three, when a device connects, or every half hour while one stays, but at most once in 20 hours. If D1 or R2 fails, when the next device connects.
+    - *What prevents it.* Any doubt keeps the photo:
+      - Something of the space can't be read, or isn't saved yet: nothing is deleted.
+      - A cell of the row is still there, as when someone recovered the photo offline: a device with the rule of S4.1 has to end the deletion first.
+      - As many photos without a row as with one, or more: the rows must be what is missing, so none of those goes, and it logs an error.
+      - The space is being deleted: that has its own way.
+    - *How.* It marks the photos in D1 (`leaving`), so nobody can upload them meanwhile, reads the rows from its storage again, deletes the files, and then forgets them. Whatever changed in between is kept. If it stops halfway, the cleanup puts back those with both files in R2, and the room decides again. An API from before this does the same, and deletes no more.
+    - *What is left.* A row that comes back after its files are gone shows no photo, until a device that has the file uploads it again (S8.4, S8.5). The room can't know of a change that no device has brought yet.
+    - *Tests:* each reason and each doubt; a row that comes back between the mark and the deletion; stopping at each step; the same id in two spaces; the cleanup of the version before; the app's own deletions against the real room.
   - [ ] **S8.4 Download and show.** Thumbnails first, the full photo when it is opened. *Tests:* no token in any address, a photo that isn't there yet.
   - [ ] **S8.5 Upload.** On save, and once for the photos from before. The texts on what is stored where, the dialog of S9 included. *Tests:* the row is written only after the 204, each answer of the API, closing the app halfway, and that an id is never given to another picture.
   - [ ] **S8.6 Recover a replaced photo**, for 30 days, also one that a person took away. The texts of S8.5 and S8.6 must say so.
