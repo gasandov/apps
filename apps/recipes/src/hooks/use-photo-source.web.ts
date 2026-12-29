@@ -3,11 +3,14 @@ import { useEffect, useState } from 'react';
 import { getPhoto } from '@/lib/photo-db.web';
 import { keptPhotoKey, type PhotoSize, thumbnailKey } from '@/lib/photo-files';
 
-/** The thumbnail when asked for and readable, else the photo itself. */
+/**
+ * The copy asked for, or the other one if it isn't there: old photos have no thumbnail, and one of
+ * the cloud may have only that yet.
+ */
 async function readPhoto(key: string, size: PhotoSize): Promise<Blob | undefined> {
-  const thumbnail =
-    size === 'thumbnail' ? await getPhoto(thumbnailKey(key)).catch(() => undefined) : undefined;
-  return thumbnail ?? getPhoto(key);
+  const [first, second] =
+    size === 'thumbnail' ? [thumbnailKey(key), key] : [key, thumbnailKey(key)];
+  return (await getPhoto(first).catch(() => undefined)) ?? getPhoto(second);
 }
 
 /**

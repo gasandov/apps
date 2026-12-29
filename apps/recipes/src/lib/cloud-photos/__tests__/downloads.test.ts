@@ -33,7 +33,7 @@ function setup(...ids: string[]) {
   const downloads = createDownloads({
     keeper,
     wanted: () => state.lacking.filter((id) => !here.has(id)).map(thumbnail),
-    onKept: () => undefined,
+    onKept: ({ photoId }) => void here.add(photoId),
     onChange: () => undefined,
     random: () => 0,
   });

@@ -1,8 +1,10 @@
 import type { AppStore } from '@/store/create-store';
 import type { DeviceStorage } from '@/store/device-storage';
+import { photoCells } from '@/store/photo-places';
+import { removePhotos } from '@/store/recipe-photos';
 import { isPhotoUsed, type RecipeInput, updateRecipe } from '@/store/recipes';
 
-import { photoToDelete } from './photo-files';
+import { photoIdOf, photoToDelete } from './photo-files';
 
 /**
  * Deletes a photo that a recipe just stopped using, but only once that change
@@ -22,19 +24,42 @@ export function removePhotoOnceSaved(
   });
 }
 
+/** Whether a photo is in the cloud, or was. */
+export function isCloudPhoto(store: AppStore, uri: string): boolean {
+  const id = photoIdOf(uri);
+  return id !== undefined && photoCells(store, id) !== undefined;
+}
+
+type EditOptions = Readonly<{
+  removePhoto: (uri: string) => void;
+  /** The photo that the form opened with, which may be one of the cloud and not in `photoUri`. */
+  shownPhoto?: string;
+  /** The server's clock, for a photo of the cloud that the person takes away. */
+  now?: () => number;
+}>;
+
 /**
  * Saves an edited recipe and removes the photo it had until now. That may not be
  * the one the form opened with: another tab may have replaced it meanwhile.
+ *
+ * With a photo of the cloud, one that the person didn't touch stays as it is now, as another
+ * device may have changed it meanwhile. One that they took away goes on every device.
  */
 export function updateRecipeAndPhoto(
   store: AppStore,
   recipeId: string,
   input: RecipeInput,
-  removePhoto: (uri: string) => void,
+  { removePhoto, shownPhoto = '', now = Date.now }: EditOptions,
 ): void {
   const previous = store.getCell('recipes', recipeId, 'photoUri') ?? '';
-  updateRecipe(store, recipeId, input);
-  const replaced = photoToDelete(previous, input.photoUri ?? '');
+  const picked = input.photoUri ?? '';
+  const isOfCloud = isCloudPhoto(store, shownPhoto) || isCloudPhoto(store, previous);
+  const photoUri = isOfCloud && picked === shownPhoto ? previous : picked;
+  updateRecipe(store, recipeId, { ...input, photoUri });
+  if (picked === '' && shownPhoto !== '') {
+    removePhotos(store, recipeId, now());
+  }
+  const replaced = photoToDelete(previous, photoUri);
   if (replaced !== undefined) {
     removePhoto(replaced);
   }

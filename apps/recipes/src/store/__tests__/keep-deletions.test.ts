@@ -298,9 +298,10 @@ describe('random changes in three tabs', () => {
         () => {
           if (recipeId !== '') {
             files.add(photoUri);
-            updateRecipeAndPhoto(store, recipeId, input, (uri) =>
-              removePhotoOnceSaved(uri, store, storage.whenSaved, removePhoto),
-            );
+            updateRecipeAndPhoto(store, recipeId, input, {
+              removePhoto: (uri) =>
+                removePhotoOnceSaved(uri, store, storage.whenSaved, removePhoto),
+            });
           }
         },
         () => {

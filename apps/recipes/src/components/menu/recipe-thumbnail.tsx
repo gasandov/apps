@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Image, View } from 'react-native';
+import { useShownPhoto } from '@/hooks/use-shown-photo';
 
-import { useShownPhoto } from '@/components/recipes/cloud-photos-provider';
 import { PhotoPlaceholder } from '@/components/recipes/recipe-card';
 import { usePhotoSource } from '@/hooks/use-photo-source';
 

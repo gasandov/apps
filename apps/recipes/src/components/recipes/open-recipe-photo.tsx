@@ -1,8 +1,8 @@
 import { View } from 'react-native';
 
-import { useOpenPhoto } from '@/components/recipes/cloud-photos-provider';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { Text } from '@/components/ui/text';
+import { useOpenPhoto } from '@/hooks/use-shown-photo';
 import { es } from '@/i18n/es';
 
 type OpenRecipePhotoProps = Readonly<{

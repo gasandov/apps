@@ -2,13 +2,13 @@ import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 
-import { useShownPhoto } from '@/components/recipes/cloud-photos-provider';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { Icon } from '@/components/icon';
 import { HStack } from '@/components/ui/hstack';
 import { Pressable } from '@/components/ui/pressable';
 import { Text } from '@/components/ui/text';
 import { usePhotoSource } from '@/hooks/use-photo-source';
+import { useShownPhoto } from '@/hooks/use-shown-photo';
 import { es } from '@/i18n/es';
 import { placeholderTint } from '@/lib/recipe-grid';
 
