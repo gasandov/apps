@@ -81,6 +81,17 @@ export async function readStart(
 }
 
 /**
+ * Reads what is left of a body that isn't wanted. Without it the connection is closed while the device
+ * still sends, and with a large photo it loses the reason of the refusal, or the whole answer. Never rejects.
+ */
+export async function skipRest(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+): Promise<void> {
+  await body.pipeTo(new WritableStream(), { signal }).catch(() => {});
+}
+
+/**
  * Stores both files, the photo as it arrives: the runtime moves it without spending our CPU time.
  * Rejects if the upload stops halfway or `signal` says so. Then R2 has no part of the photo.
  */
