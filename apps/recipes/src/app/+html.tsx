@@ -13,7 +13,7 @@ import {
   START_LIMIT_MS,
   watchStart,
 } from '@/lib/start-watch';
-import { catchSyncLinks, LINK_MARK, SYNC_ADDRESS } from '@/lib/sync/sync-link';
+import { catchSyncLinks, LINK_MARKS, SYNC_ADDRESS } from '@/lib/sync/sync-link';
 
 /**
  * Sets the light or dark theme class before the app's JavaScript loads, so the
@@ -22,8 +22,8 @@ import { catchSyncLinks, LINK_MARK, SYNC_ADDRESS } from '@/lib/sync/sync-link';
  */
 const themeScript = `(${script.toString()})((${readSavedColorScheme.toString()})(${JSON.stringify(COLOR_SCHEME_STORAGE_KEY)}))`;
 
-/** Takes the code of a sync link out of the address, before anything else loads (decision 0029). */
-const linkScript = `(${catchSyncLinks.toString()})(window,${JSON.stringify(LINK_MARK)},${JSON.stringify(SYNC_ADDRESS)})`;
+/** Takes what a sync link or Google's answer brings out of the address, before anything else loads (decision 0029). */
+const linkScript = `(${catchSyncLinks.toString()})(window,${JSON.stringify(LINK_MARKS)},${JSON.stringify(SYNC_ADDRESS)})`;
 
 /** Says that the app can't start, instead of showing its skeleton for ever. */
 const startScript = `(${watchStart.toString()})(window,${JSON.stringify({ messageId: START_ERROR_ID, skeletonId: SKELETON_ID, appFiles: APP_FILES, limitMs: START_LIMIT_MS })})`;

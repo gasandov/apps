@@ -31,5 +31,7 @@ describe('useFormRows', () => {
     expect(current().keys).toHaveLength(1);
     expect(current().keys[0]).not.toBe(only);
     expect(current().isOpen(0)).toBe(true);
+    await act(async () => current().add());
+    expect(new Set([only, ...current().keys]).size).toBe(3);
   });
 });

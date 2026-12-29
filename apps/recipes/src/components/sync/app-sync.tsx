@@ -31,6 +31,7 @@ import {
   seeSync,
   stillDismissed,
   type SyncProblem,
+  withGoogleAgain,
 } from '@/lib/sync/sync-problem';
 import { findTooLarge, type TooLarge } from '@/lib/sync/too-large';
 import { useDeletedRecipes, useRecipes } from '@/store/hooks';
@@ -134,6 +135,14 @@ function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProvid
       keptDismissed.update(membershipId, (before) => stillDismissed(before, state, code));
     }
   }, [membershipId, state, code]);
+
+  // Only when this tab hears it: later it may be old news.
+  const isWithGoogle = code?.google === 'this_device';
+  useEffect(() => {
+    if (membershipId !== undefined && isWithGoogle) {
+      keptDismissed.update(membershipId, withGoogleAgain);
+    }
+  }, [membershipId, isWithGoogle]);
 
   function dismissLost() {
     if (membershipId !== undefined) {

@@ -157,10 +157,17 @@ function deleteChildren(store: AppStore, recipeId: string) {
   }
 }
 
-/** Adds a recipe with its ingredients and steps. Returns the new recipe id. */
-export function addRecipe(store: AppStore, input: RecipeInput, deps: Deps = defaultDeps) {
+/**
+ * Adds a recipe with its ingredients and steps. Returns the new recipe id. With an `id` of the
+ * caller, trying again after an error doesn't add the recipe twice.
+ */
+export function addRecipe(
+  store: AppStore,
+  input: RecipeInput,
+  deps: Deps = defaultDeps,
+  id = deps.newId(),
+): string {
   validateRecipe(input);
-  const id = deps.newId();
   const now = deps.now();
   store.transaction(() => {
     // Every cell is written: a default has no time, so after a deletion it would not count.

@@ -1,3 +1,5 @@
+import type { TicketAnswer } from '@/sync/access';
+
 import type { Entry, SyncClient } from '../client';
 import {
   createMembershipStore,
@@ -61,6 +63,9 @@ function createDevice() {
     const client = {
       createSpace: jest.fn(async () => A),
       joinSpace: jest.fn(async () => B),
+      hasGoogle: jest.fn(async () => true),
+      enterWithGoogle: jest.fn(async () => ({ token: 'token-G' })),
+      createWithGoogle: jest.fn(async () => A),
       replaceCode: jest.fn(async () => ({ code: codeOf('C') })),
       disconnect: jest.fn(async () => ({ done: true }) as const),
       deleteSpace: jest.fn(async () => ({ done: true }) as const),
@@ -744,7 +749,11 @@ describe('two tabs', () => {
           return { code: codeOf('C') };
         },
       });
-      expect(await membership.replaceCode()).toEqual({ error: 'code_in_doubt' });
+      expect(await membership.replaceCode()).toEqual({
+        error: 'not_saved',
+        code: shown('C'),
+        mayBeOld: true,
+      });
     });
   });
 
@@ -768,6 +777,20 @@ describe('two tabs', () => {
     expect(await membership.createSpace()).toEqual({ error: 'already_member' });
     expect(client.disconnect).toHaveBeenCalledWith(A.token);
     expect(membership.getState()).toEqual(member('B'));
+  });
+
+  it('keep the place of one that got in with Google meanwhile', async () => {
+    const device = createDevice();
+    const place = JSON.stringify({ id: 'google', token: 'token-G' });
+    const { membership, client } = device.open({
+      createSpace: async () => {
+        device.kept = place;
+        return A;
+      },
+    });
+    expect(await membership.createSpace()).toEqual({ error: 'already_member' });
+    expect(client.disconnect).toHaveBeenCalledWith(A.token);
+    expect(device.kept).toBe(place);
   });
 
   it('keep the newest token when both joined the same space', async () => {
@@ -1105,6 +1128,43 @@ describe('a place without a code', () => {
     expect(stateOf(membership)).toMatchObject({ codeMayBeOld: false, google: 'none' });
   });
 
+  it('hands over a first code that it could not keep, also if another request may replace it', async () => {
+    const { device, membership } = createPlace({
+      replaceCode: async () => {
+        device.canWrite = false;
+        return { code: codeOf('C') };
+      },
+    });
+    const asking = [{ id: 'other tab', at: Date.now(), isMixed: false }];
+    device.kept = JSON.stringify({ ...PLACE, asking });
+    expect(await membership.replaceCode()).toMatchObject({
+      error: 'not_saved',
+      code: shown('C'),
+      mayBeOld: true,
+    });
+    expect(stateOf(membership).code).toBeUndefined();
+  });
+
+  it('is not told by the late answer of a place that it left', async () => {
+    let answerOld: (google: 'none') => void = () => undefined;
+    const getTicket: SyncClient['getTicket'] = (token) =>
+      token === PLACE.token
+        ? new Promise((resolve) => {
+            answerOld = (google) => resolve({ ticket: 'ticket', serverTime: 1, google });
+          })
+        : say('other_device')();
+    const { membership } = createPlace({ getTicket });
+    const late = accessOf(membership).getTicket(signal);
+    await membership.disconnect();
+    await membership.joinSpace('x');
+    await accessOf(membership).getTicket(signal);
+    answerOld('none');
+    await late;
+    // Drawn again, for another reason.
+    await membership.replaceCode();
+    expect(stateOf(membership).google).toBe('other_device');
+  });
+
   it('knows what the last ticket said of Google, with and without a code', async () => {
     const { device, membership } = createPlace({ getTicket: say('this_device') });
     const onChange = jest.fn();
@@ -1144,5 +1204,107 @@ describe('a place without a code', () => {
     await membership.replaceCode(); // It is written again.
     expect(JSON.parse(String(device.kept))).toMatchObject(PLACE);
     expect(JSON.parse(String(device.kept))).not.toHaveProperty('code');
+  });
+});
+
+describe('getting in with Google', () => {
+  const PROOF = { grant: 'grant', verifier: 'verifier' };
+  const { signal } = new AbortController();
+
+  it('has a place without a code, also after opening the app again', async () => {
+    const device = createDevice();
+    const { membership, client } = device.open();
+    expect(await membership.enterWithGoogle(PROOF, signal)).toEqual({ entered: true });
+    expect(client.enterWithGoogle).toHaveBeenCalledWith(PROOF);
+    for (const one of [membership, device.open().membership]) {
+      expect(one.getState()).toMatchObject({ status: 'member', codeMayBeOld: false });
+      expect(one.getState()).not.toHaveProperty('code');
+    }
+    expect(JSON.parse(String(device.kept))).toEqual({
+      id: idOf(membership),
+      token: 'token-G',
+      codeMayBeOld: false,
+      asking: [],
+    });
+  });
+
+  it('keeps the code of a space that it creates', async () => {
+    const { membership, client } = createDevice().open();
+    expect(await membership.createWithGoogle(PROOF)).toEqual({ code: shown('A') });
+    expect(client.createWithGoogle).toHaveBeenCalledWith(PROOF);
+    expect(membership.getState()).toEqual(member('A'));
+  });
+
+  it('changes nothing after a refusal', async () => {
+    const device = createDevice();
+    const refuse = async () => ({ error: 'account_without_space' }) as const;
+    const { membership } = device.open({ enterWithGoogle: refuse });
+    expect(await membership.enterWithGoogle(PROOF, signal)).toEqual({
+      error: 'account_without_space',
+    });
+    expect(device.kept).toBeNull();
+  });
+
+  it('leaves if nobody waits, or if it can not keep its place', async () => {
+    const waiting = new AbortController();
+    const device = createDevice();
+    const { membership, client } = device.open({
+      enterWithGoogle: async () => {
+        waiting.abort();
+        return { token: 'token-G' };
+      },
+    });
+    expect(await membership.enterWithGoogle(PROOF, waiting.signal)).toEqual({ error: 'cancelled' });
+    expect(client.disconnect).toHaveBeenCalledWith('token-G');
+    expect(device.kept).toBeNull();
+
+    const full = createDevice();
+    const tab = full.open({
+      enterWithGoogle: async () => {
+        full.canWrite = false;
+        return { token: 'token-G' };
+      },
+    });
+    expect(await tab.membership.enterWithGoogle(PROOF, signal)).toEqual({ error: 'storage' });
+    expect(tab.client.disconnect).toHaveBeenCalledWith('token-G');
+    expect(tab.membership.getState()).toEqual({ status: 'none' });
+  });
+
+  /** Another tab gets in first, and then the server says of its token what `ofTheFirst` does. */
+  async function enterTwice(ofTheFirst: SyncClient['getTicket']) {
+    const device = createDevice();
+    const { membership, client } = device.open({
+      enterWithGoogle: async () => {
+        await device.open().membership.enterWithGoogle(PROOF, signal);
+        return { token: 'newest' };
+      },
+      getTicket: jest.fn(ofTheFirst),
+    });
+    const answer = await membership.enterWithGoogle(PROOF, signal);
+    expect(client.getTicket).toHaveBeenCalledWith('token-G', expect.any(AbortSignal));
+    const { token } = JSON.parse(String(device.kept));
+    return { answer, token, client };
+  }
+
+  it('keeps the newest token of two tabs in the same space, the only one that works', async () => {
+    const { answer, token, client } = await enterTwice(async () => ({ error: 'revoked' }));
+    expect({ answer, token }).toEqual({ answer: { entered: true }, token: 'newest' });
+    expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  // Only a token that is still good has a limit.
+  it.each<TicketAnswer>([{ ticket: 'ticket', serverTime: 1 }, { error: 'daily_limit' }])(
+    'gives way to another tab that is in another space: %j',
+    async (ofTheFirst) => {
+      const { answer, token, client } = await enterTwice(async () => ofTheFirst);
+      expect({ answer, token }).toEqual({ answer: { error: 'already_member' }, token: 'token-G' });
+      expect(client.disconnect).toHaveBeenCalledWith('newest');
+    },
+  );
+
+  it('gives up no token when it can not know which one works', async () => {
+    const { answer, token, client } = await enterTwice(() => Promise.reject(new Error('Offline')));
+    expect({ answer, token }).toEqual({ answer: { error: 'already_member' }, token: 'token-G' });
+    expect(client.disconnect).not.toHaveBeenCalled();
   });
 });

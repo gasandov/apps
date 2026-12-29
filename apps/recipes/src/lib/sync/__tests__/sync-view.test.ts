@@ -10,9 +10,12 @@ import {
   lostRecipesText,
   parseLostRecipes,
 } from '../lost-recipes-text';
+import type { MembershipState } from '../membership';
+import { createSyncAccess } from '../sync-access';
 import {
   textOfDeletionError,
   textOfReplaceError,
+  textOfStorage,
   textOfSyncError,
   viewOfSync,
   whyCannotStart,
@@ -340,4 +343,29 @@ describe('recipes with changes that were lost', () => {
     const title = 'é'.repeat(40);
     expect(lostRecipesText([lost('a', title)])?.title).toMatch(`«${title}»`);
   });
+});
+
+it('says what is lost with this device, and never speaks of a code that it does not have', () => {
+  const off: AppSyncState = { status: 'off' };
+  const revoked: AppSyncState = { status: 'stopped', reason: 'revoked' };
+  const place = (code?: string): MembershipState => ({
+    status: 'member',
+    id: 'one',
+    code,
+    codeMayBeOld: false,
+    codeIsOld: false,
+    access: createSyncAccess('one', () => Promise.reject(new Error('Not asked')), {
+      isDone: () => true,
+      setDone: () => undefined,
+    }),
+  });
+  const { deviceStorage } = es;
+  for (const [isWeb, where] of [[true, 'browser'] as const, [false, 'phone'] as const]) {
+    const synced = deviceStorage.synced[where];
+    expect(textOfStorage({ status: 'none' }, off, isWeb)).toEqual(deviceStorage[where]);
+    expect(textOfStorage(place('A'), revoked, isWeb)).toEqual(deviceStorage[where]);
+    expect(textOfStorage(place('A'), off, isWeb).loss).toBe(synced.loss);
+    expect(textOfStorage(place(), off, isWeb).loss).toBe(synced.lossWithoutCode);
+    expect(synced.lossWithoutCode).not.toContain('tu código');
+  }
 });

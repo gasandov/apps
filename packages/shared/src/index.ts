@@ -1,6 +1,7 @@
 export { UNIT_CODES, type UnitCode, isUnitCode, unitCodeFromText } from './units';
 export * from './import';
 export { isRecord } from './is-record';
+export { hashSecret, isToken, newToken } from './secrets';
 export { countNested, SYNC_MESSAGE_LIMITS } from './sync-messages';
 export {
   bytesOf,

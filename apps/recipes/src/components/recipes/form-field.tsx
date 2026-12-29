@@ -1,4 +1,7 @@
+import { use } from 'react';
+
 import { TextField, type TextFieldProps } from '@/components/fields/text-field';
+import { FormLockContext } from '@/components/recipes/form-lock';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 
@@ -24,6 +27,7 @@ export function FormField({
   className,
   ...field
 }: FormFieldProps) {
+  const isLocked = use(FormLockContext);
   const invalid = error !== undefined;
   return (
     <VStack space="xs" className={className}>
@@ -31,6 +35,7 @@ export function FormField({
         {label}
       </Text>
       <TextField
+        editable={!isLocked}
         {...field}
         isInvalid={invalid}
         aria-label={accessibleLabel ?? label}

@@ -6,7 +6,8 @@ import { RecipeForm } from '@/components/recipes/recipe-form';
 import { useGoBack } from '@/hooks/use-go-back';
 import { peekImportedDraft, takeImportedDraft } from '@/lib/import/import-handoff';
 import { manualEntryStart } from '@/lib/import/manual-entry';
-import { addRecipe } from '@/store/recipes';
+import { newId } from '@/lib/uuid';
+import { addRecipe, defaultDeps } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
 export default function NewRecipeScreen() {
@@ -19,6 +20,8 @@ export default function NewRecipeScreen() {
   useEffect(() => void takeImportedDraft(), []);
   // An import that found nothing sends the user here with the post link, to type the recipe.
   const [manual] = useState(() => manualEntryStart(url));
+  // Known from the start, so that trying again after an error can't save it twice.
+  const [id] = useState(newId);
   const initialDraft = imported?.draft ?? manual.draft;
 
   // The title comes from the root layout's options for this route.
@@ -29,9 +32,10 @@ export default function NewRecipeScreen() {
         review={imported?.missing}
         onCancel={goBack}
         onSave={(input) => {
-          const id = addRecipe(store, { ...input, sourceType: (imported ?? manual).sourceType });
+          const { sourceType } = imported ?? manual;
+          addRecipe(store, { ...input, sourceType }, defaultDeps, id);
           // Replace, so going back from the new recipe returns to the list, not the form.
-          router.replace({ pathname: '/recipes/[id]', params: { id } });
+          return () => router.replace({ pathname: '/recipes/[id]', params: { id } });
         }}
       />
     </View>

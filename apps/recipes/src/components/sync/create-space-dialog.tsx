@@ -4,8 +4,7 @@ import { AppDialog } from '@/components/app-dialog';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { FieldError } from '@/components/recipes/form-field';
 import { DialogButton } from '@/components/sync/dialog-button';
-import { SyncCode } from '@/components/sync/sync-code';
-import { SyncQr } from '@/components/sync/sync-qr';
+import { NewSpaceCode } from '@/components/sync/new-space-code';
 import { Text } from '@/components/ui/text';
 import type { SpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
@@ -52,22 +51,7 @@ export function CreateSpaceDialog({
       }
     >
       {isDone ? (
-        <>
-          {request.isSaved ? null : (
-            <Text bold role="alert">
-              {texts.notSaved}
-            </Text>
-          )}
-          <SyncCode code={request.code} />
-          <Text>{strings.keepCode}</Text>
-          <Text>{strings.anyoneWithCode}</Text>
-          {request.isSaved ? (
-            <>
-              <Text className="text-muted-foreground">{texts.howToUse}</Text>
-              <SyncQr code={request.code} />
-            </>
-          ) : null}
-        </>
+        <NewSpaceCode code={request.code} isSaved={request.isSaved} keepText={strings.keepCode} />
       ) : (
         <>
           <Text>{texts.intro}</Text>

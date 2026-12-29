@@ -25,6 +25,7 @@ type SelectFieldProps<T> = Readonly<{
   /** A value that matches no option shows `placeholder`. */
   value: T | null;
   placeholder?: string;
+  isDisabled?: boolean;
   onChange: (value: T) => void;
   /** Layout classes for the field's wrapper, e.g. `flex-1`. */
   className?: string;
@@ -41,6 +42,7 @@ export function SelectField<T>({
   options,
   value,
   placeholder = '',
+  isDisabled,
   onChange,
   className,
 }: SelectFieldProps<T>) {
@@ -52,6 +54,7 @@ export function SelectField<T>({
         {label}
       </Text>
       <Select
+        isDisabled={isDisabled}
         selectedValue={selected === -1 ? '' : String(selected)}
         onValueChange={(position) => {
           const option = options[Number(position)];

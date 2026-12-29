@@ -1,11 +1,12 @@
 import {
   catchSyncLinks,
   codeInLink,
-  LINK_MARK,
+  hasLink,
+  LINK_MARKS,
   type LinkPage,
   SYNC_ADDRESS,
   syncLinkOf,
-  takeLinkedCode,
+  takeLink,
 } from '../sync-link';
 
 const CODE = '0123456789ABCDEFGHJKMNPQRSTV';
@@ -38,7 +39,7 @@ function openPage(address: string) {
   // As `+html.tsx` does: from its text, so it can't use anything around it.
   const run: unknown = new Function(`return (${catchSyncLinks.toString()})`)();
   if (typeof run !== 'function') throw new Error('Not a function');
-  run(page, LINK_MARK, SYNC_ADDRESS);
+  run(page, LINK_MARKS, SYNC_ADDRESS);
   page.addEventListener('popstate', () => void seenByRouter.push(last().path));
   /** In the order of browsers. */
   const tell = () =>
@@ -66,7 +67,7 @@ it('makes a link with the code only after #, and reads it back', () => {
   expect(link.pathname + link.search).toBe('/settings');
   expect(link.hash).toBe(`#sync=${CODE}`);
   const { page } = openPage(link.href);
-  expect(takeLinkedCode(page)).toBe(SHOWN);
+  expect(takeLink(page)).toEqual({ kind: 'code', code: SHOWN });
 });
 
 it.each([
@@ -94,14 +95,14 @@ it.each([
 it('takes the code out of the address at once, and gives it only once', () => {
   const { page, entries } = openPage(`/settings#sync=${CODE}`);
   expect(entries).toEqual([{ state: null, path: SYNC_ADDRESS }]);
-  expect(takeLinkedCode(page)).toBe(SHOWN);
-  expect(takeLinkedCode(page)).toBeUndefined();
+  expect(takeLink(page)).toEqual({ kind: 'code', code: SHOWN });
+  expect(takeLink(page)).toBeUndefined();
   expect(JSON.stringify(page)).not.toContain(CODE);
 });
 
 it('finds nothing after loading again', () => {
   const { entries } = openPage(`/settings#sync=${CODE}`);
-  expect(takeLinkedCode(openPage(entries[0]?.path ?? '').page)).toBeUndefined();
+  expect(takeLink(openPage(entries[0]?.path ?? '').page)).toBeUndefined();
 });
 
 it.each(['/settings', '/settings#top', '/settings?sync=1', '/#synced'])(
@@ -109,21 +110,33 @@ it.each(['/settings', '/settings#top', '/settings?sync=1', '/#synced'])(
   (path) => {
     const { page, entries } = openPage(path);
     expect(entries).toEqual([{ state: null, path }]);
-    expect(takeLinkedCode(page)).toBeUndefined();
+    expect(takeLink(page)).toBeUndefined();
   },
 );
 
 it('reads a link opened in the same tab before the router, and not when going back', () => {
   const { page, goTo, back, seenByRouter } = openPage('/settings');
   goTo(`/settings#sync=${CODE}`);
-  expect(takeLinkedCode(page)).toBe(SHOWN);
+  expect(takeLink(page)).toEqual({ kind: 'code', code: SHOWN });
   goTo('/menu');
   back();
   back();
-  expect(takeLinkedCode(page)).toBeUndefined();
+  expect(takeLink(page)).toBeUndefined();
   expect(seenByRouter).toEqual([SYNC_ADDRESS, '/menu', SYNC_ADDRESS, '/settings']);
 });
 
 it('has nothing to read on phones, with or without a window', () => {
-  expect(takeLinkedCode()).toBeUndefined();
+  expect(takeLink()).toBeUndefined();
+});
+
+it.each([
+  ['#google=abc123', { kind: 'google', grant: 'abc123' }],
+  ['#google-error=cancelled', { kind: 'googleError', error: 'cancelled' }],
+])('takes the answer of Google out of the address too: %s', (hash, link) => {
+  const { page, entries } = openPage(`/settings${hash}`);
+  expect(entries).toEqual([{ state: null, path: SYNC_ADDRESS }]);
+  expect(hasLink(page)).toBe(true);
+  expect(takeLink(page)).toEqual(link);
+  expect(hasLink(page)).toBe(false);
+  expect(takeLink(page)).toBeUndefined();
 });

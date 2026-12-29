@@ -32,6 +32,8 @@ export const SYNCED: SyncState = {
 
 export type DeviceOptions = Readonly<{
   getTicket: (signal?: AbortSignal) => Promise<TicketAnswer>;
+  /** Its place as the app keeps it, instead of the test's own. */
+  access?: SyncAccess;
   openSocket: (ticket: string) => WebSocket;
   /** What it has before it connects. */
   fill?: (store: AppStore) => void;
@@ -57,13 +59,17 @@ export class Device {
   isTooSlow: (message: string) => boolean = () => false;
   connection: SyncConnection | undefined;
 
+  /** Another one is used the next time that it opens. */
+  access: SyncAccess | undefined;
+
   private readonly openSocket: DeviceOptions['openSocket'];
   private readonly watchers = new Set<() => void>();
   private isShown = true;
   private isKnown: boolean;
 
-  constructor({ getTicket, openSocket, fill, isKnown = false }: DeviceOptions) {
+  constructor({ getTicket, access, openSocket, fill, isKnown = false }: DeviceOptions) {
     this.getTicket = getTicket;
+    this.access = access;
     this.openSocket = openSocket;
     this.isKnown = isKnown;
     fill?.(this.store);
@@ -91,7 +97,7 @@ export class Device {
     const connection = createSyncConnection({
       store: this.store,
       storage,
-      access: this.createAccess(),
+      access: this.access ?? this.createAccess(),
       surroundings: this.createSurroundings(),
       onRecipesLost: (recipes) => this.lost.push(...recipes),
     });

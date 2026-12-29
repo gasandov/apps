@@ -1,32 +1,25 @@
+import { createLock } from './lock';
+
 /**
- * Lets a form be saved only once at a time, and not after it closes. It is outside React because
- * a second press, or a photo that takes long, can come before the next render.
+ * Lets a form be saved only once at a time, and not after it closes: a photo may take long, and
+ * the form may be left meanwhile.
  */
 export function createFormSaving() {
-  const watchers = new Set<() => void>();
-  let isSaving = false;
+  const lock = createLock();
   let isClosed = false;
-
-  function setSaving(next: boolean) {
-    isSaving = next;
-    watchers.forEach((watcher) => watcher());
-  }
 
   function close() {
     isClosed = true;
   }
 
   return {
-    isSaving: () => isSaving,
+    isSaving: lock.isTaken,
     isClosed: () => isClosed,
-    watch(watcher: () => void) {
-      watchers.add(watcher);
-      return () => void watchers.delete(watcher);
-    },
+    watch: lock.watch,
     /** Stays so after a save that worked, as the form is about to close. */
-    start: () => setSaving(true),
+    start: () => void lock.take(),
     /** After a save that failed: it can be saved again. */
-    stop: () => setSaving(false),
+    stop: lock.free,
     /** While the form is on screen. Returns how to close it. */
     open() {
       isClosed = false;
