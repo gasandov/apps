@@ -56,6 +56,16 @@ function readPhotos(store: AppStore, ids: readonly string[]): Photo[] {
   });
 }
 
+function groupBy<Item>(items: readonly Item[], keyOf: (item: Item) => string): Map<string, Item[]> {
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const group = groups.get(keyOf(item)) ?? [];
+    group.push(item);
+    groups.set(keyOf(item), group);
+  }
+  return groups;
+}
+
 const lastPickedFirst = (a: Photo, b: Photo) => b.pickedAt - a.pickedAt || (a.id < b.id ? -1 : 1);
 
 /** The photos of a recipe that are in any space, or were. */
@@ -66,10 +76,12 @@ const allPhotosOf = (store: AppStore, recipeId: string): Photo[] =>
   );
 
 /** Those in the space, the last one picked first: the same order on every device. */
-const photosOf = (store: AppStore, recipeId: string, spaceId: SpaceId): Photo[] =>
-  allPhotosOf(store, recipeId)
-    .filter(({ id }) => isPhotoIn(store, id, spaceId))
-    .sort(lastPickedFirst);
+const photosOf = (
+  store: AppStore,
+  recipeId: string,
+  spaceId: SpaceId,
+  all: readonly Photo[] = allPhotosOf(store, recipeId),
+): Photo[] => all.filter(({ id }) => isPhotoIn(store, id, spaceId)).sort(lastPickedFirst);
 
 const isCurrent = ({ replacedAt }: Row) => replacedAt === null;
 
@@ -135,11 +147,14 @@ export function capPickDates(store: AppStore, now: number): void {
  * Whether the photo that replaced this one is in another space, and not in this one. Then this one
  * is the recipe's here, or the recipe would have none. Not if the person took the photo away.
  */
-const isReplacedElsewhere = (store: AppStore, photo: Photo, spaceId: SpaceId): boolean =>
+const isReplacedElsewhere = (
+  store: AppStore,
+  photo: Photo,
+  spaceId: SpaceId,
+  all: readonly Photo[] = allPhotosOf(store, photo.recipeId),
+): boolean =>
   !isCurrent(photo) &&
-  allPhotosOf(store, photo.recipeId).some(
-    (other) => isCurrent(other) && !isPhotoIn(store, other.id, spaceId),
-  );
+  all.some((other) => isCurrent(other) && !isPhotoIn(store, other.id, spaceId));
 
 type LocalPhoto = Row & Readonly<{ photoUri: string }>;
 
@@ -155,6 +170,7 @@ function localPhoto(
   recipeId: string,
   spaceId: SpaceId,
   now: number,
+  all?: readonly Photo[],
 ): LocalPhoto | undefined {
   const photoUri = store.getCell('recipes', recipeId, 'photoUri') ?? '';
   const id = photoIdOf(photoUri);
@@ -163,7 +179,7 @@ function localPhoto(
   }
   const [row] = id === undefined ? [] : readPhotos(store, [id]);
   if (row !== undefined) {
-    const isBack = isReplacedElsewhere(store, row, spaceId);
+    const isBack = isReplacedElsewhere(store, row, spaceId, all);
     return { photoUri, pickedAt: row.pickedAt, replacedAt: isBack ? null : row.replacedAt };
   }
   return id !== undefined && photoCells(store, id) !== undefined
@@ -190,9 +206,10 @@ export function photoToShow(
   recipeId: string,
   spaceId: string | undefined,
   now = Date.now(),
+  all: readonly Photo[] = allPhotosOf(store, recipeId),
 ): ShownPhoto | undefined {
-  const local = localPhoto(store, recipeId, spaceId, now);
-  const current = photosOf(store, recipeId, spaceId).find(isCurrent);
+  const local = localPhoto(store, recipeId, spaceId, now, all);
+  const current = photosOf(store, recipeId, spaceId, all).find(isCurrent);
   if (local && isCurrent(local) && (current === undefined || local.pickedAt > current.pickedAt)) {
     return { kind: 'local', photoUri: local.photoUri };
   }
@@ -203,6 +220,62 @@ export function photoToShow(
   return photoIdOf(photoUri) === current.id
     ? { kind: 'local', photoUri }
     : { kind: 'remote', photoId: current.id };
+}
+
+export type CloudPhotoOfRecipe = Readonly<{
+  /** As `photoToShow` says. */
+  shown?: ShownPhoto;
+  /** Its photos that nobody replaced, of any space, the last one picked first. */
+  current: readonly string[];
+}>;
+
+/**
+ * What `photoToShow` says of every recipe that has rows of photos, by its id, reading them once: for
+ * a list, asking for each recipe would read all the rows each time. One that isn't here has only
+ * what its `photoUri` says.
+ */
+export function photosToShow(
+  store: AppStore,
+  spaceId: string | undefined,
+  now = Date.now(),
+): ReadonlyMap<string, CloudPhotoOfRecipe> {
+  const photos = readPhotos(store, store.getRowIds(TABLE));
+  const byRecipe = [...groupBy(photos, ({ recipeId }) => recipeId)].filter(([recipeId]) =>
+    store.hasRow('recipes', recipeId),
+  );
+  return new Map(
+    byRecipe.map(([recipeId, all]) => [
+      recipeId,
+      {
+        shown: photoToShow(store, recipeId, spaceId, now, all),
+        current: all
+          .filter(isCurrent)
+          .sort(lastPickedFirst)
+          .map(({ id }) => id),
+      },
+    ]),
+  );
+}
+
+/**
+ * Makes a downloaded photo this device's own copy, in `photoUri`, so it goes in a backup and stays
+ * after leaving the space. Changes nothing if it isn't the one shown, or if the one in `photoUri`
+ * may be only here, as it isn't in the space yet.
+ */
+export function keepDownloaded(
+  store: AppStore,
+  recipeId: string,
+  { photoId, photoUri }: Readonly<{ photoId: string; photoUri: string }>,
+  spaceId: string,
+): void {
+  const shown = photoToShow(store, recipeId, spaceId);
+  const own = store.getCell('recipes', recipeId, 'photoUri') ?? '';
+  const ownId = photoIdOf(own);
+  const isSafe = own === '' || (ownId !== undefined && isPhotoIn(store, ownId, spaceId));
+  if (shown?.kind === 'remote' && shown.photoId === photoId && isSafe) {
+    const photoPickedAt = store.getCell(TABLE, photoId, 'pickedAt') ?? 0;
+    store.setPartialRow('recipes', recipeId, { photoUri, photoPickedAt });
+  }
 }
 
 export type PhotoToSend = Readonly<{
@@ -311,16 +384,6 @@ export function recoverPhoto(
 
 const isPlacedCurrent = (store: AppStore, id: string, spaceId: SpaceId) =>
   store.getCell(TABLE, id, 'replacedAt') === null && isPhotoIn(store, id, spaceId);
-
-function groupBy<Item>(items: readonly Item[], keyOf: (item: Item) => string): Map<string, Item[]> {
-  const groups = new Map<string, Item[]>();
-  for (const item of items) {
-    const group = groups.get(keyOf(item)) ?? [];
-    group.push(item);
-    groups.set(keyOf(item), group);
-  }
-  return groups;
-}
 
 /**
  * Leaves each recipe with one current photo in the space, the last one picked. Call it after
