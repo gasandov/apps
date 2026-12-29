@@ -9,6 +9,7 @@ export {
   MAX_RECORD,
   MAX_ROOM,
   readGoogleAccess,
+  SAMPLE_ID_PREFIX,
   SYNC_PING,
   weighCell,
   weighKey,
