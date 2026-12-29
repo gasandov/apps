@@ -2,8 +2,15 @@ import { createMergeableStore, type MergeableStore } from 'tinybase';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DELETED_AT_ONCE, filesOf } from '../photos/bucket';
 import { cleanUpPhotos } from '../photos/cleanup';
-import { confirmUpload, reserveUpload } from '../photos/ledger';
-import { LOOK_EVERY_MS, LOST_AFTER_MS } from '../photos/limits';
+import {
+  confirmUpload,
+  forgetLeaving,
+  forgetStored,
+  keepLeaving,
+  markLeaving,
+  reserveUpload,
+} from '../photos/ledger';
+import { DAILY_LOOKS, LOOK_EVERY_MS, LOST_AFTER_MS } from '../photos/limits';
 import { createTestBucket } from '../photos/test-bucket';
 import type { Database } from './database';
 import {
@@ -46,22 +53,34 @@ async function setup() {
         .bind(`device ${id}`, id, `token ${id}`),
     ]);
   }
-  /** What happens in the middle: just after the photos are marked, and before R2 deletes. */
-  const hooks = { afterMark: async () => {}, beforeDelete: async () => {} };
+  /** What happens in the middle: once it has the list, around the marks, and before R2 deletes. */
+  const hooks = {
+    afterList: async () => {},
+    beforeMark: async () => {},
+    afterMark: async () => {},
+    beforeDelete: async () => {},
+  };
+  /** How many times it asked for the list. */
+  const asked = { lists: 0 };
   const db: Database = {
     prepare: (query) => {
+      const isList = query.startsWith('SELECT photo_id') && query.includes("state = 'stored'");
+      const isMark = query.includes("SET state = 'leaving'");
       const wrap = (statement: ReturnType<Database['prepare']>): typeof statement => ({
         ...statement,
         bind: (...values) => wrap(statement.bind(...values)),
         async all() {
+          if (isMark) await hooks.beforeMark();
           const result = await statement.all();
-          if (query.includes("SET state = 'leaving'")) await hooks.afterMark();
+          if (isMark) await hooks.afterMark();
+          if (isList) {
+            asked.lists++;
+            await hooks.afterList();
+          }
           return result;
         },
       });
-      return query.includes("SET state = 'leaving'")
-        ? wrap(tables.prepare(query))
-        : tables.prepare(query);
+      return isMark || isList ? wrap(tables.prepare(query)) : tables.prepare(query);
     },
     batch: tables.batch,
   };
@@ -81,6 +100,8 @@ async function setup() {
   let records: RoomRecords;
   let photos: ReturnType<typeof createRoomPhotos>;
   let looking: Promise<void> = Promise.resolve();
+  /** What the room knows of its id. */
+  const path = { id: 'mine' };
   /** Starts the room, or wakes it up without its memory. */
   function start() {
     room = createMergeableStore();
@@ -88,7 +109,7 @@ async function setup() {
       throw error;
     };
     records = createRoomRecords(room, disk.storage, budget, rethrow, (saved) => {
-      if (mayFreePhotos(saved)) looking = photos.afterDeletion('mine');
+      if (mayFreePhotos(saved)) looking = photos.afterDeletion(path.id);
     });
     records.load();
     photos = createRoomPhotos({
@@ -141,15 +162,34 @@ async function setup() {
       photo_id,
       state,
     ]);
+  const uploadOf = (photoId: string) =>
+    String(rows(`SELECT upload FROM photos WHERE photo_id = '${photoId}'`)[0]?.upload);
   const bytes = () =>
     rows('SELECT bytes FROM photo_usage ORDER BY owner').map((row) => Number(row.bytes) / MB);
   return {
-    ...{ hooks, disk, kept, files, start, send, sync, upload, stored, states, bytes, bucket },
+    ...{
+      asked,
+      path,
+      hooks,
+      disk,
+      kept,
+      files,
+      start,
+      send,
+      sync,
+      upload,
+      stored,
+      states,
+      bytes,
+      bucket,
+    },
+    uploadOf,
     db: tables,
     looking: () => looking,
     look: () => photos.lookSometimes('mine'),
     deleteSpace: () => (isSpaceDeleted = true),
     readStored: () => records.readStored(() => {}),
+    closeRecords: () => records.close(),
   };
 }
 
@@ -166,6 +206,7 @@ function deviceWith(...photoIds: string[]): MergeableStore {
   }
   return device;
 }
+const noteIn = (kept: ReadonlyMap<string, string>) => JSON.parse(kept.get(PHOTOS_KEY) ?? '{}');
 const copyOf = (device: MergeableStore) =>
   createMergeableStore().setMergeableContent(device.getMergeableContent());
 
@@ -186,7 +227,7 @@ describe('at once, when the room has saved it', () => {
     expect(files.size).toBe(2);
     expect(states()).toEqual([['b', 'stored']]);
     expect(bytes()).toEqual([1, 1]);
-    expect(kept.size).toBe(0); // It writes nothing of its own for this.
+    expect(noteIn(kept)).toEqual({ lookedAt: 0, day: '2027-01-01', looks: 1, withoutRow: {} });
   });
 
   it('waits for the rest of the messages, which are not saved yet', async () => {
@@ -407,10 +448,36 @@ describe('keeps a photo', () => {
 
   it('of a space whose deletion starts meanwhile', async () => {
     const { device, sync, deleteSpace, hooks, stored, kept } = await setupWith('a');
+    hooks.afterList = async () => void deleteSpace();
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
+    expect([stored(), kept.size]).toEqual([['a'], 0]); // Nothing may be written after it.
+  });
+
+  it('of a space whose deletion starts once it is marked', async () => {
+    const { device, sync, deleteSpace, hooks, stored } = await setupWith('a');
     hooks.afterMark = async () => void deleteSpace();
     device.delRow('recipePhotos', 'a');
     await sync(device);
-    expect([stored(), kept.size]).toEqual([['a'], 0]);
+    expect(stored()).toEqual(['a']);
+  });
+
+  it('that is uploaded again just before the mark, as R2 had lost it', async () => {
+    const { device, sync, hooks, db, uploadOf, stored, states } = await setupWith('a', 'b');
+    hooks.beforeMark = () => forgetStored(db, MINE_A, uploadOf('a'));
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
+    expect(stored()).toEqual(['a', 'b']);
+    expect(states()).toEqual([
+      ['a', 'uploading'],
+      ['b', 'stored'],
+    ]);
+  });
+
+  it('while the room is closed, as its records are being deleted', async () => {
+    const { closeRecords, readStored } = await setupWith('a');
+    closeRecords();
+    expect(readStored()).toBe(false);
   });
 });
 
@@ -466,6 +533,46 @@ describe('when it stops halfway', () => {
     expect(files.size).toBe(2);
   });
 
+  it('looks again if the room stopped just after it saved a deletion', async () => {
+    const { device, send, hooks, look, stored, start, kept } = await setupWith('a', 'b');
+    await look();
+    hooks.afterList = () => new Promise(() => {}); // The room stops here.
+    device.delRow('recipePhotos', 'a');
+    send(device);
+    await vi.waitFor(() => expect(noteIn(kept)).toMatchObject({ lookedAt: 0 }));
+    hooks.afterList = async () => {};
+    start();
+    await look();
+    expect(stored()).toEqual(['b']);
+    expect(noteIn(kept).lookedAt).toBeGreaterThanOrEqual(START);
+  });
+
+  it('looks when the next device connects if it no longer knew its id, also if it goes on', async () => {
+    const { device, sync, path, look, stored } = await setupWith('a', 'b');
+    await look();
+    path.id = '';
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
+    expect(stored()).toEqual(['a', 'b']);
+    await look();
+    expect(stored()).toEqual(['b']);
+  });
+
+  it('forgets or keeps only what it marked itself, and not a later mark', async () => {
+    const { db, states, upload } = await setup();
+    await upload('a');
+    const first = { spaceId: 'mine', photoIds: ['a'], markedAt: START };
+    const second = { ...first, markedAt: START + 1 };
+    expect(await markLeaving(db, first)).toEqual(['a']);
+    await confirmUpload(db, MINE_A); // The cleanup puts it back.
+    expect(await markLeaving(db, second)).toEqual(['a']);
+    await forgetLeaving(db, first);
+    await keepLeaving(db, first);
+    expect(states()).toEqual([['a', 'leaving']]);
+    await keepLeaving(db, second);
+    expect(states()).toEqual([['a', 'stored']]);
+  });
+
   it('looks again when the next device connects, although it had looked today', async () => {
     const { device, sync, hooks, look, stored, start, kept } = await setupWith('a', 'b');
     await look();
@@ -505,6 +612,46 @@ describe('a photo without a row', () => {
     await look();
     expect(stored()).toEqual(['a', 'b']);
     expect(states()).toHaveLength(2);
+  });
+
+  it('has its 30 days again if it is uploaded again after it went', async () => {
+    const { upload, look, stored } = await setupLost(31);
+    expect(stored()).toEqual(['a', 'b']);
+    wait(DAY);
+    expect(await upload('lost')).toBe('stored');
+    for (let day = 0; day <= 30; day++) {
+      await look(); // Its row isn't here yet.
+      expect(stored()).toEqual(['a', 'b', 'lost']);
+      wait(DAY);
+    }
+    await look();
+    expect(stored()).toEqual(['a', 'b']);
+  });
+
+  it('has its 30 days again if it is uploaded again while it was there', async () => {
+    const { db, upload, uploadOf, look, stored } = await setupLost(25);
+    await forgetStored(db, { spaceId: 'mine', photoId: 'lost' }, uploadOf('lost'));
+    expect(await upload('lost')).toBe('stored'); // The room saw nothing of this.
+    for (let day = 0; day < 30; day++) {
+      wait(DAY);
+      await look();
+    }
+    expect(stored()).toEqual(['a', 'b', 'lost']);
+    for (let day = 0; day < 32; day++) {
+      wait(DAY);
+      await look();
+    }
+    expect(stored()).toEqual(['a', 'b']);
+  });
+
+  it('stays if there are as many as with a row', async () => {
+    const { upload, look, stored } = await setupWith('a');
+    await upload('lost');
+    for (let day = 0; day < 40; day++) {
+      await look();
+      wait(DAY);
+    }
+    expect(stored()).toEqual(['a', 'lost']);
   });
 
   it('waits for the device that comes back after a long time', async () => {
@@ -576,6 +723,25 @@ describe('what it costs', () => {
     wait(1);
     await look();
     expect(kept.get(PHOTOS_KEY)).not.toBe(note);
+  });
+
+  it('asks D1 for the photos at most so many times a day, also after waking up', async () => {
+    const { device, sync, start, look, asked, stored } = await setupWith('a', 'b');
+    for (let time = 0; time < DAILY_LOOKS + 20; time++) {
+      device.setRow('recipes', 'x', { title: 'Mole' });
+      device.delRow('recipes', 'x');
+      await sync(device);
+      if (time % 30 === 0) start();
+      if (time % 7 === 0) await look();
+    }
+    expect(asked.lists).toBe(DAILY_LOOKS);
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
+    await look();
+    expect([asked.lists, stored()]).toEqual([DAILY_LOOKS, ['a', 'b']]);
+    wait(DAY);
+    await look();
+    expect(stored()).toEqual(['b']);
   });
 
   it('reads no rows and writes nothing in a space without photos', async () => {

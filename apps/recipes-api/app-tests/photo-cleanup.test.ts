@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { AppStore } from '@/store/create-store';
 import { deleteMarkedRecipes } from '@/store/deletion-rule';
 import { mergeChanges } from '@/store/mergeable-content';
@@ -18,7 +18,7 @@ import { useSpaces } from './spaces';
 
 /** The app's own deletions, on the real room, with the real D1 and R2 of Cloudflare's local runtime. */
 
-const { worker, addDevice, untilEqual, inspect } = useSpaces();
+const { worker, readLogs, addDevice, untilEqual, inspect } = useSpaces();
 
 type Device = Awaited<ReturnType<typeof addDevice>>;
 
@@ -107,7 +107,48 @@ it('keeps the photo that someone recovers, also after the room slept', async () 
   expect(recoverPhoto(two.store, photoId, SPACE, Date.now())).toBe(true);
   deleteRecipe(two.store, other.id);
   await untilOnly(two, photoId);
-  await inspect(`ring/${two.room.name}`);
+  await inspect(`ring/${two.room.name}`, { method: 'POST' });
   await untilEqual(two);
   await untilOnly(two, photoId);
+});
+
+describe('a deletion that fails', () => {
+  /** D1 refuses to mark any photo until it is told to stop. */
+  async function failToMark() {
+    const { DB } = await worker.getEnv();
+    await DB.prepare(
+      `CREATE TRIGGER refuse BEFORE UPDATE ON photos WHEN NEW.state = 'leaving'
+       BEGIN SELECT RAISE(ABORT, 'Not now'); END`,
+    ).run();
+    return () => DB.prepare('DROP TRIGGER refuse').run();
+  }
+
+  async function withPhotoLeft() {
+    const one = await addDevice();
+    const soup = await addWithPhoto(one, 'Sopa');
+    const mole = await addWithPhoto(one, 'Mole');
+    await untilEqual(one);
+    const stopFailing = await failToMark();
+    try {
+      deleteRecipe(one.store, soup.id);
+      await until(() => expect(readLogs()).toContain('Could not delete all the photos'));
+    } finally {
+      await stopFailing();
+    }
+    await untilEqual(one);
+    await untilOnly(one, soup.photoId, mole.photoId); // Nobody tries again by itself.
+    return { one, mole };
+  }
+
+  it('is done when the next device connects', async () => {
+    const { one, mole } = await withPhotoLeft();
+    await addDevice({ code: one.code });
+    await untilOnly(one, mole.photoId);
+  });
+
+  it('is done when the alarm rings, if a device stays connected', async () => {
+    const { one, mole } = await withPhotoLeft();
+    await inspect(`ring/${one.room.name}`, { method: 'POST' });
+    await untilOnly(one, mole.photoId);
+  });
 });

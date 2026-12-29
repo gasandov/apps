@@ -202,8 +202,12 @@ export function useSpaces(vars?: Readonly<Record<string, number | string>>) {
     });
   }
 
+  /** What the server logged in this test. */
+  const readLogs = () => JSON.stringify(server.getLogs());
+
   return {
     worker,
+    readLogs,
     addDevice,
     addApp,
     signIn,

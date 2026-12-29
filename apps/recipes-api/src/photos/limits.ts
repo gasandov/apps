@@ -33,6 +33,12 @@ export const LOST_AFTER_MS = 60 * 60_000;
 export const LOOK_EVERY_MS = 20 * 60 * 60_000;
 /** How long a photo that no device has told of is kept (decision 0034). */
 export const KEPT_WITHOUT_ROW_MS = 30 * 24 * 60 * 60_000;
+/**
+ * How often a room may look in a day (UTC), whatever starts it. Each time reads all its photos in D1, up to
+ * 3,000 rows, and all rooms share 5 million a day. Without this, a space that deletes and deletes could use
+ * them up. What is left waits for the next day.
+ */
+export const DAILY_LOOKS = 100;
 
 /** Lost uploads that a cleanup looks for in R2, before it deletes them. Each is up to two reads. */
 export const LOST_PER_CLEANUP = 200;

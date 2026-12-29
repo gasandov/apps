@@ -386,15 +386,23 @@ const isLeaving = ({ spaceId, photoIds, markedAt }: Leaving): Sql => sql`space_i
   AND photo_id IN (SELECT value FROM json_each(${JSON.stringify(photoIds)}))
   AND state = 'leaving' AND changed_at = ${markedAt}`;
 
-/** Marks these photos as `leaving`, if they are stored. Returns those that it marked. */
+/**
+ * Marks these photos as `leaving`, if they are stored, and if nothing changed in them after `unchangedSince`.
+ * Returns those that it marked.
+ *
+ * `changed_at` is when the last upload started, or when something went wrong later: `forgetStored`, or this
+ * mark if the photo stayed after all. So it never makes a photo look older than its last upload. Each
+ * deletion that fails makes it look newer, which only keeps it for longer.
+ */
 export async function markLeaving(
   db: Database,
   { spaceId, photoIds, markedAt }: Leaving,
+  unchangedSince = Number.MAX_SAFE_INTEGER,
 ): Promise<string[]> {
   const { results } = await prepare(
     db,
     sql`UPDATE photos SET state = 'leaving', changed_at = ${markedAt}
-      WHERE space_id = ${spaceId} AND state = 'stored'
+      WHERE space_id = ${spaceId} AND state = 'stored' AND changed_at <= ${unchangedSince}
         AND photo_id IN (SELECT value FROM json_each(${JSON.stringify(photoIds)}))
       RETURNING photo_id`,
   ).all();
