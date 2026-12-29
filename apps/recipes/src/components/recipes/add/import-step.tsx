@@ -56,6 +56,8 @@ export function ImportStep({
   const [pickFailed, setPickFailed] = useState(false);
   const [picker] = useState(createLock);
   const picking = useSyncExternalStore(picker.watch, picker.isTaken, picker.isTaken);
+  // Held by the last pick: only its file counts, and only for the source it was picked for.
+  const [lastPick] = useState(createLock);
   const busy = pending || picking;
   const { source, url, text, file } = content;
   const request = importRequest(content);
@@ -66,6 +68,7 @@ export function ImportStep({
   useLayoutEffect(() => onStateChange(state), [state, onStateChange]);
 
   function choose(next: ImportSource) {
+    lastPick.free();
     onContentChange((current) => withSource(current, next));
     setPickFailed(false);
     reset();
@@ -78,20 +81,26 @@ export function ImportStep({
     // iPhones can't close the dialog under the picker, so nothing starts while it is open. Browsers
     // open theirs outside the page, and don't always say when it is cancelled.
     if (Platform.OS !== 'web') picker.take();
+    lastPick.free();
+    const endPick = lastPick.take();
+    const setFile = (next: ImportContent['file']) =>
+      onContentChange((current) => ({ ...current, file: next }));
+    // A browser may take long to read the new file, and the one before must not be sent meanwhile.
+    setFile(null);
     try {
       const result = await launchImageLibraryAsync({
         mediaTypes: kind === 'image' ? 'images' : 'videos',
       });
+      if (!endPick?.()) return;
       const asset = result.canceled ? undefined : result.assets[0];
-      if (asset) {
-        const picked = {
-          uri: asset.uri,
-          name: asset.fileName ?? kind,
-          mimeType: asset.mimeType ?? '',
-        };
-        onContentChange((current) => ({ ...current, file: picked }));
-      }
+      setFile(
+        asset
+          ? { uri: asset.uri, name: asset.fileName ?? kind, mimeType: asset.mimeType ?? '' }
+          : file,
+      );
     } catch {
+      if (!endPick?.()) return;
+      setFile(file);
       setPickFailed(true);
     } finally {
       picker.free();

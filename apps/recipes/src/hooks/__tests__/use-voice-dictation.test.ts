@@ -190,6 +190,14 @@ describe('a recording', () => {
     }
   });
 
+  it('ends in nothing if it is deleted while it is made', async () => {
+    const { current, record, release } = await setup();
+    await record();
+    await act(async () => current().discard());
+    expect(current()).toMatchObject({ phase: 'idle', recordingUri: null, error: null });
+    expect(release).toHaveBeenCalled();
+  });
+
   it('can be made again from zero after it is deleted', async () => {
     const { current, review, engine, release, leave } = await setup();
     await review();
