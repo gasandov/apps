@@ -85,8 +85,10 @@ jest.mock('@/lib/photo-storage', () => ({
 // Not a normal import, which would run before what the mocks above use.
 const { RecipeForm } = jest.requireActual<typeof Form>('@/components/recipes/recipe-form');
 
-const { save, cancel, saving, photoSaveFailed, saveFailed, deleted } = es.recipeForm;
+const { save, cancel, saving, photoSaveFailed, photoFailed, photoLate, saveFailed, deleted } =
+  es.recipeForm;
 const press = (label: string) => act(async () => mockButtons.get(label)?.());
+const pick = (uri?: string) => act(async () => mockShown.photo?.onPick(Promise.resolve(uri)));
 let root: ReturnType<typeof createTestRoot>;
 let isDeleted: boolean;
 const onLeave = jest.fn();
@@ -204,14 +206,11 @@ describe('a photo that is kept after the form closed', () => {
   it.each([
     ['by leaving the screen', async () => act(async () => root.unmount())],
     // The button is disabled one render later, so it can still be pressed.
-    ['with Cancelar', undefined],
+    ['with Cancelar', () => press(cancel)],
   ])('saves nothing and is removed: closed %s', async (_, close) => {
     const photo = slowPhoto();
-    await act(async () => {
-      mockButtons.get(save)?.();
-      if (close === undefined) mockButtons.get(cancel)?.();
-    });
-    await close?.();
+    await press(save);
+    await close();
     await photo.keep();
     expect(onSave).not.toHaveBeenCalled();
     expect(onSaveAsNew).not.toHaveBeenCalled();
@@ -227,7 +226,6 @@ describe('a photo that is kept after the form closed', () => {
 });
 
 it('frees each picked photo once it is not shown, and the last one on closing', async () => {
-  const pick = (uri: string) => act(async () => mockShown.photo?.onChange(uri));
   await pick('blob:a');
   await pick('blob:b');
   expect(mockPhoto.release).toHaveBeenCalledWith('blob:a');
@@ -252,7 +250,7 @@ describe('a recipe that can not be saved', () => {
     ['the original', save, onSave],
     ['a new one', deleted.saveAsNew, onSaveAsNew],
   ])('says so, goes on asking before leaving, and can try again: %s', async (_, label, saver) => {
-    await act(async () => mockShown.photo?.onChange('blob:a'));
+    await pick('blob:a');
     expect(mockGuard.isOn).toBe(true);
     if (label !== save) {
       isDeleted = true;
@@ -277,7 +275,7 @@ describe('a recipe that can not be saved', () => {
   });
 
   it('never deletes the photo that the recipe already had', async () => {
-    await act(async () => mockShown.photo?.onChange('photo:old'));
+    await pick('photo:old');
     onSave.mockImplementationOnce(fail);
     await press(save);
     expect(mockShown.message).toBe(saveFailed);
@@ -299,4 +297,122 @@ it('is saved once also as React runs it in development', async () => {
   await pressTwice();
   expect(onSave).toHaveBeenCalledTimes(1);
   expect(onLeave).toHaveBeenCalledTimes(1);
+});
+
+/** A photo picked now, that comes when the test says so. */
+async function slowPick() {
+  const { promise, resolve, reject } = Promise.withResolvers<string | undefined>();
+  await act(async () => mockShown.photo?.onPick(promise));
+  return {
+    come: (uri?: string) => act(async () => resolve(uri)),
+    fail: () => act(async () => reject(new Error('No network'))),
+  };
+}
+const saved = (photoUri: string) => [[expect.objectContaining({ photoUri })]];
+
+describe('a photo that has not come yet', () => {
+  it('is waited for on saving, and is in the recipe', async () => {
+    const photo = await slowPick();
+    await press(save);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(mockButtons.has(saving)).toBe(true);
+    await photo.come('photo:new');
+    expect(onSave.mock.calls).toEqual(saved('photo:new'));
+  });
+
+  it('is in the recipe if it comes in the same moment as the press', async () => {
+    const { promise, resolve } = Promise.withResolvers<string>();
+    await act(async () => mockShown.photo?.onPick(promise));
+    await act(async () => {
+      const onPress = mockButtons.get(save); // As drawn before it came.
+      resolve('photo:new');
+      for (let turn = 0; turn < 10; turn++) await Promise.resolve();
+      onPress?.();
+    });
+    expect(onSave.mock.calls).toEqual(saved('photo:new'));
+  });
+
+  it('is not needed if nothing was picked', async () => {
+    const photo = await slowPick();
+    await press(save);
+    await photo.come();
+    expect(onSave.mock.calls).toEqual(saved(''));
+  });
+
+  it('saves nothing if it fails, says so, and then saves without it if asked again', async () => {
+    const photo = await slowPick();
+    await press(save);
+    await photo.fail();
+    expect(mockShown.message).toBe(photoFailed);
+    expect(onSave).not.toHaveBeenCalled();
+    await press(save);
+    expect(onSave.mock.calls).toEqual(saved(''));
+  });
+
+  it('is not saved, but freed, if the form closed meanwhile', async () => {
+    const photo = await slowPick();
+    await press(save);
+    await act(async () => root.unmount());
+    await photo.come('blob:late');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(mockPhoto.release).toHaveBeenCalledWith('blob:late');
+  });
+
+  describe('for too long', () => {
+    beforeEach(() => void jest.useFakeTimers());
+    afterEach(() => void jest.useRealTimers());
+    const waitTooLong = () => act(() => jest.advanceTimersByTimeAsync(10_000));
+
+    it('is said, and it is still shown and saved if it comes', async () => {
+      const photo = await slowPick();
+      await press(save);
+      await waitTooLong();
+      expect(mockShown.message).toBe(photoLate);
+      expect(onSave).not.toHaveBeenCalled();
+      await photo.come('photo:new');
+      expect(mockShown.photo?.uri).toBe('photo:new');
+      expect(mockShown.message).toBeUndefined();
+      await press(save);
+      expect(onSave.mock.calls).toEqual(saved('photo:new'));
+    });
+
+    it('is left out if asked again, also if it comes during that save', async () => {
+      const photo = await slowPick();
+      await press(save);
+      await waitTooLong();
+      const kept = slowPhoto();
+      await press(save);
+      await photo.come('blob:late');
+      expect(mockShown.photo?.uri).toBe('');
+      expect(mockPhoto.release).toHaveBeenCalledWith('blob:late');
+      await kept.keep();
+      expect(onSave.mock.calls).toEqual(saved(''));
+    });
+  });
+});
+
+it('says that it was deleted, and no longer that it could not be saved', async () => {
+  const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  onSave.mockImplementationOnce(() => {
+    throw new Error('No');
+  });
+  await press(save);
+  expect(mockShown.message).toBe(saveFailed);
+  isDeleted = true;
+  await press(save);
+  expect(mockShown.message).toBe(deleted.message);
+  error.mockRestore();
+});
+
+it('does not stay on saving if the form can not be left', async () => {
+  const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  const failure = new Error('No');
+  onLeave.mockImplementationOnce(() => {
+    throw failure;
+  });
+  await press(save);
+  expect(error).toHaveBeenCalledWith(expect.any(String), failure);
+  await press(save); // It can be pressed again, and leaves.
+  expect(onLeave).toHaveBeenCalledTimes(2);
+  error.mockRestore();
 });

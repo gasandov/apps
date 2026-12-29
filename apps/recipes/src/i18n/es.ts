@@ -423,6 +423,8 @@ export const es = {
       'Para tomar fotos, permite el acceso a la cámara en la configuración de tu dispositivo.',
     photoFailed: 'No se pudo cargar la foto. Intenta de nuevo.',
     saving: 'Guardando…',
+    photoLate:
+      'La foto que elegiste todavía no llega. Espera a que aparezca, o guarda otra vez para hacerlo sin ella.',
     photoSaveFailed: 'No se pudo guardar la foto. Intenta de nuevo o quítala.',
     saveFailed: 'No se pudo guardar la receta. Lo que escribiste sigue aquí; intenta de nuevo.',
     fixErrors: 'Revisa los campos marcados.',

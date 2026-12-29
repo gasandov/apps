@@ -20,6 +20,7 @@ import { useRemovePhoto } from '@/hooks/use-remove-photo';
 import { es } from '@/i18n/es';
 import { createFormSaving } from '@/lib/form-saving';
 import { removeAt, replaceAt } from '@/lib/list-edit';
+import { createPhotoPicks } from '@/lib/photo-picks';
 import { parseServingsParam } from '@/lib/servings';
 import { keepPhoto, releasePickedPhoto, removePhoto } from '@/lib/photo-storage';
 import {
@@ -54,6 +55,12 @@ type RecipeFormProps = Readonly<{
     onSaveAsNew: SaveRecipe;
   }>;
 }>;
+
+/**
+ * How long a save waits for a photo just picked. A phone may have to download it first; a browser
+ * only reads the file.
+ */
+const PHOTO_WAIT_MS = Platform.OS === 'web' ? 10_000 : 30_000;
 
 const NO_ERRORS: DraftErrors = { fields: {}, ingredients: {} };
 
@@ -95,6 +102,9 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
   const [formSaving] = useState(createFormSaving);
   const saving = useSyncExternalStore(formSaving.watch, formSaving.isSaving, formSaving.isSaving);
   useEffect(() => formSaving.open(), [formSaving]);
+  const [photoPicks] = useState(createPhotoPicks);
+  useEffect(() => () => photoPicks.drop(), [photoPicks]);
+  useEffect(() => photoPicks.shown(draft.photoUri), [photoPicks, draft.photoUri]);
   // Once the form shows another photo, or closes.
   useEffect(() => () => releasePickedPhoto(draft.photoUri), [draft.photoUri]);
 
@@ -107,6 +117,14 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
     setLeave(() => repeat),
   );
 
+  async function pickPhoto(photo: Promise<string | undefined>) {
+    const photoUri = await photoPicks.add(photo);
+    if (photoUri !== undefined) {
+      setSaveError(undefined);
+      update({ photoUri });
+    }
+  }
+
   function stopGuarding() {
     setLeaving(true);
     allowLeaving();
@@ -117,6 +135,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
       return;
     }
     setTriedToSave(true);
+    setSaveError(undefined);
     if (!result.ok) {
       ingredientRows.open(Object.keys(result.errors.ingredients).map(Number));
       if (Object.keys(result.errors.fields).length > 0) {
@@ -130,8 +149,18 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
       return;
     }
     formSaving.start();
-    setSaveError(undefined);
-    const pickedUri = result.input.photoUri ?? '';
+    const awaited = await photoPicks.wait(PHOTO_WAIT_MS);
+    if (formSaving.isClosed()) {
+      return;
+    }
+    if (awaited.status !== 'ready') {
+      // Said once: pressing it again saves without that photo.
+      formSaving.stop();
+      setSaveError(awaited.status === 'late' ? form.photoLate : form.photoFailed);
+      return;
+    }
+    photoPicks.drop(); // A late one must not change what is being saved.
+    const pickedUri = awaited.uri ?? result.input.photoUri ?? '';
     let photoUri: string;
     try {
       // A photo just picked is only in a temporary place until it is kept.
@@ -160,7 +189,12 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
         return;
       }
       stopGuarding();
-      leaveForm();
+      try {
+        leaveForm();
+      } catch (error) {
+        console.error('The recipe was saved, but its form could not be left', error);
+        formSaving.stop();
+      }
       return;
     }
     if (photoUri !== pickedUri) {
@@ -203,9 +237,10 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
         <FormLockContext value={saving}>
           <PhotoPicker
             uri={draft.photoUri}
-            onChange={(photoUri) => {
+            onPick={(photo) => void pickPhoto(photo)}
+            onRemove={() => {
               setSaveError(undefined);
-              update({ photoUri });
+              update({ photoUri: '' });
             }}
           />
 
