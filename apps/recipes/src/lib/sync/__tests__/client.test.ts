@@ -71,6 +71,14 @@ it('replaces the code, disconnects and deletes the space with the token', async 
   }
 });
 
+it('says that Google was taken away with the code, only if it was', async () => {
+  const ask = (googleRemoved: unknown) =>
+    setUp(reply(200, { code: SHOWN, googleRemoved })).client.replaceCode(TOKEN);
+  expect(await ask(true)).toEqual({ code: CODE, googleRemoved: true });
+  expect(await ask(false)).toEqual({ code: CODE });
+  expect(await ask('yes')).toEqual({ code: CODE });
+});
+
 it.each([
   [400, 'invalid_code', 'invalid_code'],
   [400, 'invalid_device_id', 'unavailable'],
@@ -186,6 +194,20 @@ describe('getTicket', () => {
       expect(await ask(good)).toEqual({ ticket: TICKET, serverTime, spaceCreatedAt: good });
     }
     for (const strange of [undefined, null, '5', 0, -1, serverTime + 3_600_000]) {
+      expect(await ask(strange)).toEqual({ ticket: TICKET, serverTime });
+    }
+  });
+
+  it('says what it knows of Google, and when another device moved, if that can be true', async () => {
+    const serverTime = 1_800_000_000_000;
+    const ask = async (fields: object) =>
+      setUp(reply(201, { ticket: TICKET, serverTime, ...fields })).client.getTicket(TOKEN, signal);
+    for (const google of ['none', 'this_device', 'other_device']) {
+      expect(await ask({ google })).toEqual({ ticket: TICKET, serverTime, google });
+    }
+    const spaceMovedAt = serverTime - 1;
+    expect(await ask({ spaceMovedAt })).toEqual({ ticket: TICKET, serverTime, spaceMovedAt });
+    for (const strange of [{ google: 'maybe' }, { spaceMovedAt: '5' }, { spaceMovedAt: -1 }]) {
       expect(await ask(strange)).toEqual({ ticket: TICKET, serverTime });
     }
   });

@@ -1,10 +1,10 @@
-import { formatSyncCode, isRecord } from '@apps/shared';
+import { formatSyncCode, type GoogleAccess, isRecord } from '@apps/shared';
 
 import type { SyncAccess, TicketAnswer } from '@/sync/access';
 
 import type { KeyValueStorage } from '../chef/device-id';
 
-import { type Entry, SYNC_LIMIT_MS, type SyncClient, type SyncErrorKind } from './client';
+import { type NewCode, SYNC_LIMIT_MS, type SyncClient, type SyncErrorKind } from './client';
 import { createFirstSyncMark, createSyncAccess } from './sync-access';
 
 /** Where the device keeps its secrets for sync, and its ID there. Any call may throw. */
@@ -44,16 +44,20 @@ const ASKING_LIMIT_MS = 2 * SYNC_LIMIT_MS;
 /** How long until the code is checked again if that failed. Then twice as long each time. */
 const CHECK_AGAIN_MS = 60_000;
 
-/** What is kept on the device. */
-type Membership = Entry &
-  Readonly<{
-    /** Random, and new each time the device joins. Not a secret: the first sync's mark has it. */
-    id: string;
-    /** See `MembershipState`. */
-    codeMayBeOld: boolean;
-    /** The requests for a new code of all the tabs. */
-    asking: readonly Asking[];
-  }>;
+/**
+ * What is kept on the device. An app from before `code` could be missing says that it can't read one
+ * without it: it neither connects nor writes over it, and only forgets it if the person asks.
+ */
+type Membership = Readonly<{
+  code?: string;
+  token: string;
+  /** Random, and new each time the device joins. Not a secret: the first sync's mark has it. */
+  id: string;
+  /** See `MembershipState`. */
+  codeMayBeOld: boolean;
+  /** The requests for a new code of all the tabs. */
+  asking: readonly Asking[];
+}>;
 
 export type MembershipState =
   | Readonly<{
@@ -67,8 +71,11 @@ export type MembershipState =
       status: 'member';
       /** Another one each time that the device joins. Not a secret. */
       id: string;
-      /** To show it, with its dashes. Never log it. */
-      code: string;
+      /**
+       * To show it, with its dashes. Never log it. A device that got in with Google doesn't know its
+       * space's code, unless it asks for a new one.
+       */
+      code?: string;
       /**
        * This one no longer works, or may not: a new code was asked for and its answer never
        * arrived. `settleDoubt` and each connection find out; if it is old, ask for another.
@@ -81,6 +88,11 @@ export type MembershipState =
        * See `msUntilSettled`.
        */
       askedAt?: number;
+      /**
+       * What the last ticket said. Known only while the app is open, and not before the first one, nor
+       * from an older server.
+       */
+      google?: GoogleAccess;
       /** The same object until the device leaves the space, also with a new code. */
       access: SyncAccess;
     }>;
@@ -98,14 +110,14 @@ export type MembershipErrorKind =
    */
   | 'code_in_doubt';
 
-/** `code` has its dashes. */
+/** `code` has its dashes. `googleRemoved` may also come with `code_in_doubt`. */
 export type MembershipAnswer =
-  | Readonly<{ code: string }>
+  | NewCode
   /** Done, but this device couldn't keep it. The code is nowhere else, so show it. */
-  | Readonly<{ error: 'not_saved'; code: string }>
+  | (Readonly<{ error: 'not_saved' }> & NewCode)
   /** Nobody waited for the answer any more, so the device isn't in the space. */
   | Readonly<{ error: 'cancelled' }>
-  | Readonly<{ error: MembershipErrorKind }>;
+  | Readonly<{ error: MembershipErrorKind; googleRemoved?: boolean }>;
 
 /** Why the data in the cloud wasn't deleted, or may not be. */
 export type CloudDeletionErrorKind =
@@ -197,7 +209,7 @@ function parseMembership(text: string): Membership | undefined {
   if (
     !isRecord(saved) ||
     typeof saved.id !== 'string' ||
-    typeof saved.code !== 'string' ||
+    (saved.code !== undefined && typeof saved.code !== 'string') ||
     typeof saved.token !== 'string'
   ) {
     return undefined;
@@ -207,7 +219,8 @@ function parseMembership(text: string): Membership | undefined {
     id,
     code,
     token,
-    codeMayBeOld: saved.codeMayBeOld === true,
+    // One that is asked for without having another leaves nothing to doubt.
+    codeMayBeOld: code !== undefined && saved.codeMayBeOld === true,
     asking: parseAsking(saved.asking),
   };
 }
@@ -234,20 +247,23 @@ export function createMembershipStore({
   let oldCode: string | undefined;
   /** An older server, which can't say it, was asked about this one. */
   let unknownCode: string | undefined;
+  /** What the last ticket of a membership said of Google. */
+  let lastSaid: Readonly<{ id: string; google?: GoogleAccess }> | undefined;
 
   function toState(next: Membership): MembershipState {
     const access =
       state?.status === 'member' && membership?.id === next.id
         ? state.access
         : createSyncAccess(next.id, (signal) => getTicket(next, signal), firstSync);
-    const codeIsOld = next.code === oldCode;
+    const codeIsOld = next.code !== undefined && next.code === oldCode;
     return {
       status: 'member',
       id: next.id,
-      code: formatSyncCode(next.code),
+      ...(next.code !== undefined && { code: formatSyncCode(next.code) }),
       codeMayBeOld: next.codeMayBeOld || codeIsOld, // Also if that couldn't be written.
       codeIsOld,
       askedAt: lastOf(next.asking),
+      google: lastSaid?.id === next.id ? lastSaid.google : undefined,
       access,
     };
   }
@@ -317,8 +333,20 @@ export function createMembershipStore({
     return true;
   }
 
+  /** Notes what the server said of Google for a membership. */
+  function learnGoogle(id: string, google?: GoogleAccess) {
+    lastSaid = { id, google };
+    if (membership?.id === id && state?.status === 'member' && state.google !== google) {
+      state = toState(membership);
+      tellWatchers();
+    }
+  }
+
   /** Notes what the server said of the code in `asked`, unless another one is kept by now. */
-  function learn(asked: Membership, wasSettled: boolean, codeIsCurrent?: boolean) {
+  function learnCode(asked: Membership, wasSettled: boolean, codeIsCurrent?: boolean) {
+    if (asked.code === undefined) {
+      return;
+    }
     if (codeIsCurrent === undefined) {
       unknownCode = asked.code;
       return;
@@ -361,7 +389,8 @@ export function createMembershipStore({
     const wasSettled = asked?.asking.some(isRunning) === false;
     const answer = await client.getTicket(token, signal, asked?.code);
     if (asked !== undefined && !('error' in answer)) {
-      learn(asked, wasSettled, answer.codeIsCurrent);
+      learnCode(asked, wasSettled, answer.codeIsCurrent);
+      learnGoogle(id, answer.google);
     }
     return answer;
   }
@@ -478,14 +507,18 @@ export function createMembershipStore({
           return answer;
         }
         const code = formatSyncCode(answer.code);
+        const { googleRemoved } = answer;
+        if (googleRemoved) {
+          learnGoogle(before.id, 'none');
+        }
         if (now === undefined) {
-          return { error: 'not_saved', code };
+          return { error: 'not_saved', code, googleRemoved };
         }
         const isSaved = save({ ...now, asking, code: answer.code, codeMayBeOld: !isSure });
         if (!isSure) {
-          return { error: 'code_in_doubt' };
+          return { error: 'code_in_doubt', googleRemoved };
         }
-        return isSaved ? { code } : { error: 'not_saved', code };
+        return isSaved ? { code, googleRemoved } : { error: 'not_saved', code, googleRemoved };
       }),
     settleDoubt() {
       let isStopped = false;

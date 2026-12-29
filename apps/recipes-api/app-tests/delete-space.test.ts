@@ -108,7 +108,11 @@ it('ends although every device keeps writing and connecting', async () => {
     createClient().joinSpace(one.code),
     addDevice({ code: one.code }).catch(() => undefined),
   ]);
-  expect(answers[0]).toEqual({ done: true });
+  // Any of them may arrive first. A new code takes the others out, and then only its device can ask.
+  if (!answers.slice(0, 2).some((answer) => answer !== undefined && 'done' in answer)) {
+    expect(answers.slice(0, 2)).toEqual([{ error: 'revoked' }, { error: 'revoked' }]);
+    expect(await two.deleteSpace()).toEqual({ done: true });
+  }
   await pause(500);
   clearInterval(writing);
   await until(async () => {
