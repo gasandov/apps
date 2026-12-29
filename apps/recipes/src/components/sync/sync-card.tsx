@@ -266,7 +266,10 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     unusedLink === undefined || !isMember || isRemoved
       ? undefined
       : strings.linkNotUsed[unusedLink];
-  const placeText = isOldPlaceGone && isMember ? strings.oldPlaceGone : linkText;
+  const placeText =
+    isOldPlaceGone && isMember
+      ? strings.oldPlaceGone[isRemoved ? 'removed' : 'inAccount']
+      : linkText;
 
   /** Why the last sign-in brought nothing. The dialog says the rest. */
   const googleProblem =

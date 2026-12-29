@@ -1005,8 +1005,13 @@ export const es = {
       pending: 'Volviendo…',
     },
     /** After trying to go back. */
-    oldPlaceGone:
-      'No pudimos volver: este dispositivo ya no puede abrir las recetas de antes, porque alguien generó un código nuevo o las eliminó de la nube. Sigue con las de tu cuenta, y sus recetas no se borraron. Si tienes el código nuevo de las de antes, desconecta este dispositivo y únelo con él.',
+    oldPlaceGone: {
+      inAccount:
+        'No pudimos volver: este dispositivo ya no puede abrir las recetas de antes, porque alguien generó un código nuevo o las eliminó de la nube. Sigue con las de tu cuenta, y sus recetas no se borraron. Si tienes el código nuevo de las de antes, desconecta este dispositivo y únelo con él.',
+      /** The account's space no longer has this device either. */
+      removed:
+        'No pudimos volver: este dispositivo ya no puede abrir las recetas de antes, porque alguien generó un código nuevo o las eliminó de la nube. Sus recetas siguen aquí. Para volver a sincronizarlas, desconecta este dispositivo y únelo otra vez.',
+    },
     /** Another device left this space for the one of a Google account. It may be back: nobody knows. */
     spaceMoved: {
       withGoogle:

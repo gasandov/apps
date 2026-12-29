@@ -415,6 +415,20 @@ describe('creating a code', () => {
     expect(mockScreen.texts).toContain(strings.status.synced.title);
   });
 
+  it('creates one space when pressed twice before the button changes', async () => {
+    await start();
+    await press(strings.create);
+    const answer = later<Entry>(mockClient.createSpace);
+    const button = mockScreen.buttons.get(createDialog.confirm);
+    await act(async () => {
+      button?.onPress?.();
+      button?.onPress?.();
+    });
+    await answer(ENTRY);
+    expect(mockClient.createSpace).toHaveBeenCalledTimes(1);
+    expect(mockScreen.texts).toContain(SHOWN);
+  });
+
   it('says why it failed, and forgets it the next time', async () => {
     await start();
     mockClient.createSpace.mockResolvedValueOnce({ error: 'bot_check' });
@@ -1931,14 +1945,27 @@ describe('Google on a device that is in a space', () => {
     await press(moving.goBack);
     mockClient.getTicket.mockResolvedValueOnce({ error: 'revoked' });
     await press(goBackDialog.confirm);
-    has(strings.oldPlaceGone);
+    has(strings.oldPlaceGone.inAccount);
     expect(mockScreen.texts).not.toContain(goBackDialog.message);
     expect(kept()).toMatchObject({ token: 'token-G' });
     // Nothing is left to go back to, so the card offers all the rest.
     expect(mockScreen.buttons.has(moving.goBack)).toBe(false);
     await press(strings.disconnect);
-    expect(mockScreen.texts).not.toContain(strings.oldPlaceGone);
+    expect(mockScreen.texts).not.toContain(strings.oldPlaceGone.inAccount);
   });
+
+  it.each(['revoked', 'spaceDeleted'] as const)(
+    'does not say that it goes on with the account when it can not: %s',
+    async (reason) => {
+      mockSync.state = { status: 'stopped', reason };
+      await startAs(MOVING);
+      await press(moving.goBack);
+      mockClient.getTicket.mockResolvedValueOnce({ error: 'revoked' });
+      await press(goBackDialog.confirm);
+      has(strings.oldPlaceGone.removed);
+      expect(mockScreen.texts).not.toContain(strings.oldPlaceGone.inAccount);
+    },
+  );
 
   it.each(['revoked', 'spaceDeleted', 'spaceFull'] as const)(
     'offers the way back when the move stops for good: %s',

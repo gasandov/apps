@@ -219,6 +219,21 @@ describe('moving', () => {
     expect(client.disconnect).not.toHaveBeenCalled();
   });
 
+  it('does not go back from another move that a tab began while the old place was asked about', async () => {
+    const { device, membership, client, place } = await startMove();
+    client.getTicket.mockImplementationOnce(async () => {
+      const other = device.open().membership;
+      await other.goBack(place.id);
+      await other.moveWithGoogle(PROOF, placeOf(other).id, signal);
+      return { ticket: 't', serverTime: 1 };
+    });
+    expect(await membership.goBack(place.id)).toEqual({ error: 'not_member' });
+    // Its new place and its own way back are as that tab left them.
+    expect(keptBy(device)).toMatchObject({ token: 'new-3', previous: { token: 'old' } });
+    expect(device.server.places.has('new-3')).toBe(true);
+    expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
   describe('telling the others', () => {
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
