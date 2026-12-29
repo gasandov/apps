@@ -1,5 +1,9 @@
 import { es } from '@/i18n/es';
-import type { CloudDeletionErrorKind, MembershipErrorKind } from '@/lib/sync/membership';
+import type {
+  CloudDeletionErrorKind,
+  MembershipErrorKind,
+  MembershipState,
+} from '@/lib/sync/membership';
 import { isOut, titleOfTooLarge } from '@/lib/sync/sync-problem';
 import type { TooLarge } from '@/lib/sync/too-large';
 import type { StorageStatus } from '@/store/device-storage';
@@ -171,6 +175,21 @@ export function textOfDeletionError(error: DeletionError, isWeb: boolean): strin
     default:
       return textOfSyncError(error, isWeb);
   }
+}
+
+/** Where the recipes are, and what would be lost with this device's data. */
+export function textOfStorage(
+  membership: MembershipState,
+  state: AppSyncState,
+  isWeb: boolean,
+): Readonly<{ where: string; loss: string }> {
+  const { deviceStorage } = es;
+  // Of a space that this device is out of, the cloud may have nothing any more.
+  if (membership.status !== 'member' || isOut(state)) {
+    return isWeb ? deviceStorage.browser : deviceStorage.phone;
+  }
+  const { where, loss, lossWithoutCode } = deviceStorage.synced[isWeb ? 'browser' : 'phone'];
+  return { where, loss: membership.code === undefined ? lossWithoutCode : loss };
 }
 
 /** Why this device can't start to sync, if it can't: what it joins would be lost on closing. */

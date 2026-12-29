@@ -47,11 +47,14 @@ export type CodeState = Pick<
 >;
 
 /**
- * Whether nothing that this device has opens its space again: it has no code, and the server said that
- * the space has no Google account, or one that this device didn't get in with.
+ * Why nothing that this device has opens its space again, if so: it has no code, and the server said
+ * that the space has no Google account, or one that this device didn't get in with.
  */
-export const hasNoWayBack = ({ code, google }: Pick<CodeState, 'code' | 'google'>): boolean =>
-  code === undefined && (google === 'none' || google === 'other_device');
+export const whyNoWayBack = ({
+  code,
+  google,
+}: Pick<CodeState, 'code' | 'google'>): 'none' | 'other_device' | undefined =>
+  code === undefined && google !== 'this_device' ? google : undefined;
 
 /** `askedAt` only matters to the code: until that request ends, the person can only wait. */
 export function delayOf({ kind }: SyncProblem, askedAt?: number): number {
@@ -79,7 +82,7 @@ export const CODE_OLD = problem('codeOld');
 export const NO_WAY_BACK = problem('noWayBack');
 
 export function problemOfCode(code?: CodeState): SyncProblem | undefined {
-  if (code !== undefined && hasNoWayBack(code)) {
+  if (code !== undefined && whyNoWayBack(code) !== undefined) {
     return NO_WAY_BACK;
   }
   if (code === undefined || !code.codeMayBeOld) {
@@ -167,15 +170,21 @@ export function stillDismissed(
   const isCodeSolved =
     (kindOfCode !== 'codeInDoubt' && kindOfCode !== 'codeOld') ||
     (kindOfCode === 'codeInDoubt' && msUntilSettled(code?.askedAt) > 0);
-  // Until the first ticket nobody knows, and the notice would come back each time the app opens.
-  const hasWayBack = code?.code !== undefined || code?.google === 'this_device';
   const isSolved = (key: string) => {
-    if (key === NO_WAY_BACK.key) return hasWayBack;
+    // Not by what this tab knows of Google, which may be older than what another one dismissed.
+    if (key === NO_WAY_BACK.key) return code?.code !== undefined;
     if (key === CODE_IN_DOUBT.key || key === CODE_OLD.key) return isCodeSolved;
     return isDone || (isLetIn && isConnection(key));
   };
   const left = before.filter((key) => !isSolved(key));
   return left.length === before.length ? before : left.length === 0 ? NONE_DISMISSED : left;
+}
+
+/** For when the server has just said that this device gets in with Google. */
+export function withGoogleAgain(before: Dismissed): Dismissed {
+  return before.includes(NO_WAY_BACK.key)
+    ? before.filter((key) => key !== NO_WAY_BACK.key)
+    : before;
 }
 
 /** What this tab knows of the problems, from one state of the connection to the next. */

@@ -744,7 +744,11 @@ describe('two tabs', () => {
           return { code: codeOf('C') };
         },
       });
-      expect(await membership.replaceCode()).toEqual({ error: 'code_in_doubt' });
+      expect(await membership.replaceCode()).toEqual({
+        error: 'not_saved',
+        code: shown('C'),
+        mayBeOld: true,
+      });
     });
   });
 
@@ -768,6 +772,20 @@ describe('two tabs', () => {
     expect(await membership.createSpace()).toEqual({ error: 'already_member' });
     expect(client.disconnect).toHaveBeenCalledWith(A.token);
     expect(membership.getState()).toEqual(member('B'));
+  });
+
+  it('keep the place of one that got in with Google meanwhile', async () => {
+    const device = createDevice();
+    const place = JSON.stringify({ id: 'google', token: 'token-G' });
+    const { membership, client } = device.open({
+      createSpace: async () => {
+        device.kept = place;
+        return A;
+      },
+    });
+    expect(await membership.createSpace()).toEqual({ error: 'already_member' });
+    expect(client.disconnect).toHaveBeenCalledWith(A.token);
+    expect(device.kept).toBe(place);
   });
 
   it('keep the newest token when both joined the same space', async () => {
@@ -1103,6 +1121,43 @@ describe('a place without a code', () => {
       googleRemoved: true,
     });
     expect(stateOf(membership)).toMatchObject({ codeMayBeOld: false, google: 'none' });
+  });
+
+  it('hands over a first code that it could not keep, also if another request may replace it', async () => {
+    const { device, membership } = createPlace({
+      replaceCode: async () => {
+        device.canWrite = false;
+        return { code: codeOf('C') };
+      },
+    });
+    const asking = [{ id: 'other tab', at: Date.now(), isMixed: false }];
+    device.kept = JSON.stringify({ ...PLACE, asking });
+    expect(await membership.replaceCode()).toMatchObject({
+      error: 'not_saved',
+      code: shown('C'),
+      mayBeOld: true,
+    });
+    expect(stateOf(membership).code).toBeUndefined();
+  });
+
+  it('is not told by the late answer of a place that it left', async () => {
+    let answerOld: (google: 'none') => void = () => undefined;
+    const getTicket: SyncClient['getTicket'] = (token) =>
+      token === PLACE.token
+        ? new Promise((resolve) => {
+            answerOld = (google) => resolve({ ticket: 'ticket', serverTime: 1, google });
+          })
+        : say('other_device')();
+    const { membership } = createPlace({ getTicket });
+    const late = accessOf(membership).getTicket(signal);
+    await membership.disconnect();
+    await membership.joinSpace('x');
+    await accessOf(membership).getTicket(signal);
+    answerOld('none');
+    await late;
+    // Drawn again, for another reason.
+    await membership.replaceCode();
+    expect(stateOf(membership).google).toBe('other_device');
   });
 
   it('knows what the last ticket said of Google, with and without a code', async () => {

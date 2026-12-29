@@ -809,7 +809,7 @@ describe('a new code', () => {
     mockDevice.isOnline = false;
     await ask();
     expect(mockClient.replaceCode).not.toHaveBeenCalled();
-    expect(mockScreen.texts).toContain(`${errors.offline} ${replaceDialog.unchanged}`);
+    expect(mockScreen.texts).toContain(`${errors.not_asked} ${replaceDialog.unchanged}`);
     await press(strings.close);
     await press(strings.showCode);
     expect(mockScreen.texts).toContain(SHOWN);
@@ -1373,7 +1373,11 @@ describe('a device that got in with Google', () => {
   it('has nothing to show, and nothing wrong', async () => {
     await startWithoutCode('this_device');
     expect(mockScreen.texts).toContain(strings.noCode);
-    for (const text of [strings.codeMayBeOld, strings.codeIsOld, strings.noWayBack]) {
+    for (const text of [
+      strings.codeMayBeOld,
+      strings.codeIsOld,
+      ...Object.values(strings.noWayBack),
+    ]) {
       expect(mockScreen.texts).not.toContain(text);
     }
     expect(mockScreen.buttons.has(strings.showCode)).toBe(false);
@@ -1383,7 +1387,7 @@ describe('a device that got in with Google', () => {
     'is told that it has no way back when the ticket says %s',
     async (google) => {
       await startWithoutCode(google);
-      expect(mockScreen.texts).toContain(strings.noWayBack);
+      expect(mockScreen.texts).toContain(strings.noWayBack[google]);
       expect(mockScreen.texts).not.toContain(strings.noCode);
     },
   );
@@ -1402,6 +1406,29 @@ describe('a device that got in with Google', () => {
     await closeDialog();
     expect(mockScreen.buttons.has(strings.showCode)).toBe(true);
     expect(mockScreen.texts).not.toContain(strings.noCode);
+  });
+
+  it('is told that nothing was made when nothing was asked', async () => {
+    await startWithoutCode('this_device');
+    mockDevice.isOnline = false;
+    await press(strings.replaceCode);
+    await press(replaceDialog.confirm);
+    expect(mockClient.replaceCode).not.toHaveBeenCalled();
+    expect(mockScreen.texts).toContain(`${errors.not_asked} ${replaceDialog.noneMade}`);
+  });
+
+  it('is shown a first code that it could not keep, although another may replace it', async () => {
+    const asking = [{ id: 'other tab', at: Date.now(), isMixed: false }];
+    await startWithoutCode('this_device', { asking });
+    await press(strings.replaceCode);
+    const answer = later(mockClient.replaceCode);
+    await press(replaceDialog.confirm);
+    mockDevice.canWrite = false;
+    await answer({ code: NEW_CODE });
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([NEW_SHOWN, replaceDialog.notSavedInDoubt]),
+    );
+    expect(mockScreen.texts).not.toContain(replaceDialog.notSaved);
   });
 
   it('is not told of an old code when no answer comes', async () => {
@@ -1443,6 +1470,11 @@ describe('a device that got in with Google', () => {
     mockSync.state = { status: 'stopped', reason: 'spaceFull' };
     await startWithoutCode('this_device');
     expect(mockScreen.texts).toContain(strings.fullWithGoogle);
+    // One long text is the problem then, not the space.
+    mockSync.tooLarge = { kind: 'other' };
+    await startWithoutCode('this_device');
+    expect(mockScreen.texts).not.toContain(strings.fullWithGoogle);
+    mockSync.tooLarge = undefined;
     await startWithoutCode('none');
     expect(mockScreen.texts).not.toContain(strings.fullWithGoogle);
   });

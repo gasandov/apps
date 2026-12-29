@@ -27,7 +27,7 @@ import { es } from '@/i18n/es';
 import { appBackup } from '@/lib/backup/app-backup';
 import { focusOn } from '@/lib/focus-on';
 import { appMembership } from '@/lib/sync/app-membership';
-import { hasNoWayBack, isOut } from '@/lib/sync/sync-problem';
+import { isOut, whyNoWayBack } from '@/lib/sync/sync-problem';
 import { type SyncView, viewOfSync, whyCannotStart } from '@/lib/sync/sync-view';
 import { useAppStore, useStorageStatus } from '@/store/store-provider';
 import { isOnline, watchIsOnline } from '@/sync/online';
@@ -70,8 +70,8 @@ type CodeSectionProps = Readonly<{
   isOld: boolean;
   /** This device got in with Google, so it never had one. */
   isMissing: boolean;
-  /** Without a code there is no way back in, as far as the server said. */
-  hasNoWayBack: boolean;
+  /** Without a code there is no way back in, as far as the server said, and why. */
+  noWayBack?: 'none' | 'other_device';
   isReplacing: boolean;
   onReplace: () => void;
 }>;
@@ -84,16 +84,16 @@ function CodeSection({
   code,
   isOld,
   isMissing,
-  hasNoWayBack,
+  noWayBack,
   isReplacing,
   onReplace,
 }: CodeSectionProps) {
   const [isShown, setIsShown] = useState(false);
   const strings = es.sync;
   // One that has Google needs no code: nothing is wrong.
-  const isNeeded = code === undefined && (!isMissing || hasNoWayBack);
+  const isNeeded = code === undefined && (!isMissing || noWayBack !== undefined);
   function whyNoCode(): string {
-    if (isMissing) return hasNoWayBack ? strings.noWayBack : strings.noCode;
+    if (isMissing) return noWayBack === undefined ? strings.noCode : strings.noWayBack[noWayBack];
     return isOld ? strings.codeIsOld : strings.codeMayBeOld;
   }
   useFocusEffect(
@@ -300,7 +300,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         // Without a network nothing is asked, or a code that works would be in doubt.
         const answer = isOnline()
           ? await appMembership.replaceCode()
-          : ({ error: 'offline' } as const);
+          : ({ error: 'not_asked' } as const);
         setKeptAtAnswer(appMembership.getState());
         if ('error' in answer && answer.error === 'revoked') {
           retry(); // The connection may not know it yet, and then the card says it.
@@ -443,7 +443,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
               code={goodCode}
               isOld={codeIsOld}
               isMissing={hasNoCode}
-              hasNoWayBack={hasNoWayBack(membership)}
+              noWayBack={whyNoWayBack(membership)}
               isReplacing={isReplacing}
               onReplace={() => open('replace')}
             />

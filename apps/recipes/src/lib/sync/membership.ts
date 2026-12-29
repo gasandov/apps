@@ -99,6 +99,8 @@ export type MembershipState =
 
 export type MembershipErrorKind =
   | SyncErrorKind
+  /** Nothing was asked, as there is surely no network. The screens say it, not the store. */
+  | 'not_asked'
   /** Another of these requests hasn't ended. */
   | 'busy'
   /** It is in a space already: disconnect first. */
@@ -113,8 +115,11 @@ export type MembershipErrorKind =
 /** `code` has its dashes. `googleRemoved` may also come with `code_in_doubt`. */
 export type MembershipAnswer =
   | NewCode
-  /** Done, but this device couldn't keep it. The code is nowhere else, so show it. */
-  | (Readonly<{ error: 'not_saved' }> & NewCode)
+  /**
+   * Done, but this device couldn't keep it. The code is nowhere else, so show it. `mayBeOld`: another
+   * request may replace it, or did.
+   */
+  | (Readonly<{ error: 'not_saved'; mayBeOld?: boolean }> & NewCode)
   /** Nobody waited for the answer any more, so the device isn't in the space. */
   | Readonly<{ error: 'cancelled' }>
   | Readonly<{ error: MembershipErrorKind; googleRemoved?: boolean }>;
@@ -335,8 +340,11 @@ export function createMembershipStore({
 
   /** Notes what the server said of Google for a membership. */
   function learnGoogle(id: string, google?: GoogleAccess) {
+    if (membership?.id !== id) {
+      return; // Late: it is about a place that this device has left.
+    }
     lastSaid = { id, google };
-    if (membership?.id === id && state?.status === 'member' && state.google !== google) {
+    if (state?.status === 'member' && state.google !== google) {
       state = toState(membership);
       tellWatchers();
     }
@@ -515,10 +523,10 @@ export function createMembershipStore({
           return { error: 'not_saved', code, googleRemoved };
         }
         const isSaved = save({ ...now, asking, code: answer.code, codeMayBeOld: !isSure });
-        if (!isSure) {
-          return { error: 'code_in_doubt', googleRemoved };
+        if (!isSaved) {
+          return { error: 'not_saved', code, googleRemoved, ...(!isSure && { mayBeOld: true }) };
         }
-        return isSaved ? { code, googleRemoved } : { error: 'not_saved', code, googleRemoved };
+        return isSure ? { code, googleRemoved } : { error: 'code_in_doubt', googleRemoved };
       }),
     settleDoubt() {
       let isStopped = false;

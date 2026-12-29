@@ -6,12 +6,21 @@ export type SpaceRequest =
   | Readonly<{ status: 'idle' | 'pending' }>
   | Readonly<{ status: 'failed'; error: MembershipErrorKind; googleRemoved?: boolean }>
   /** Without `isSaved` this device isn't in the space, and the code is nowhere else. */
-  | Readonly<{ status: 'done'; code: string; isSaved: boolean; googleRemoved?: boolean }>;
+  | Readonly<{
+      status: 'done';
+      code: string;
+      isSaved: boolean;
+      googleRemoved?: boolean;
+      /** Another request may replace it, or did. Only without `isSaved`. */
+      mayBeOld?: boolean;
+    }>;
 
 export function requestAfter(answer: MembershipAnswer): SpaceRequest {
   if ('code' in answer) {
     const { code, googleRemoved } = answer;
-    return { status: 'done', code, isSaved: !('error' in answer), googleRemoved };
+    return 'error' in answer
+      ? { status: 'done', code, isSaved: false, googleRemoved, mayBeOld: answer.mayBeOld }
+      : { status: 'done', code, isSaved: true, googleRemoved };
   }
   return answer.error === 'cancelled' ? { status: 'idle' } : { status: 'failed', ...answer };
 }
