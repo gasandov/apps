@@ -1,6 +1,7 @@
 import { Image } from 'react-native';
 
 import { usePhotoSource } from '@/hooks/use-photo-source';
+import type { PhotoSize } from '@/lib/photo-files';
 
 type RecipePhotoProps = Readonly<{
   /** A saved or just-picked photo URI; nothing is drawn for ''. */
@@ -8,11 +9,13 @@ type RecipePhotoProps = Readonly<{
   label: string;
   /** Sets the frame's height (or aspect ratio); the photo fits inside it. */
   className: string;
+  /** 'thumbnail' while this device has nothing better. */
+  size?: PhotoSize;
 }>;
 
 /** A whole recipe photo, never cropped, as wide as its container. */
-export function RecipePhoto({ uri, label, className }: RecipePhotoProps) {
-  const source = usePhotoSource(uri);
+export function RecipePhoto({ uri, label, className, size }: RecipePhotoProps) {
+  const source = usePhotoSource(uri, size);
   // No photo, or a saved one that is missing: draw nothing.
   if (uri === '' || source === undefined) {
     return null;

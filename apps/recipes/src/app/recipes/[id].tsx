@@ -8,7 +8,7 @@ import { Icon } from '@/components/icon';
 import { HeaderIconButton } from '@/components/navigation/header-icon-button';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
-import { RecipePhoto } from '@/components/recipes/recipe-photo';
+import { OpenRecipePhoto } from '@/components/recipes/open-recipe-photo';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
 import { useLostRecipes } from '@/components/sync/app-sync';
 import { Heading } from '@/components/ui/heading';
@@ -103,15 +103,12 @@ function RecipeDetail({
           ),
         }}
       />
-      {recipe.photoUri === '' ? null : (
-        <View className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}>
-          <RecipePhoto
-            uri={recipe.photoUri}
-            label={es.recipeDetail.photo(recipe.title)}
-            className="h-80 rounded-xl md:h-[420px]"
-          />
-        </View>
-      )}
+      <OpenRecipePhoto
+        recipeId={recipe.id}
+        title={recipe.title}
+        photoUri={recipe.photoUri}
+        className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
+      />
       <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}>
         <VStack space="sm">
           <Heading size="2xl">{recipe.title}</Heading>

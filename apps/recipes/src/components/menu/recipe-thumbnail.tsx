@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 
+import { useShownPhoto } from '@/components/recipes/cloud-photos-provider';
 import { PhotoPlaceholder } from '@/components/recipes/recipe-card';
 import { usePhotoSource } from '@/hooks/use-photo-source';
 
 type RecipeThumbnailProps = Readonly<{
   recipeId: string;
-  /** The recipe's photo URI, or '' for none. */
+  /** This device's own photo, or '' for none. A later one from another device shows instead. */
   photoUri: string;
 }>;
 
 /** A small square recipe photo for list rows, or the recipe's placeholder tile. Decorative. */
 export function RecipeThumbnail({ recipeId, photoUri }: RecipeThumbnailProps) {
-  const source = usePhotoSource(photoUri, 'thumbnail');
+  const shownUri = useShownPhoto(recipeId, photoUri);
+  const source = usePhotoSource(shownUri, 'thumbnail');
   const [failedUri, setFailedUri] = useState<string>();
-  const showPhoto = photoUri !== '' && source !== undefined && failedUri !== photoUri;
+  const showPhoto = shownUri !== '' && source !== undefined && failedUri !== shownUri;
   return (
     <View
       className="h-14 w-14 overflow-hidden rounded-md bg-muted"
@@ -26,7 +28,7 @@ export function RecipeThumbnail({ recipeId, photoUri }: RecipeThumbnailProps) {
           source={source === '' ? undefined : { uri: source }}
           className="h-full w-full"
           resizeMode="cover"
-          onError={() => setFailedUri(photoUri)}
+          onError={() => setFailedUri(shownUri)}
         />
       ) : (
         <PhotoPlaceholder id={recipeId} iconSize={22} />

@@ -364,6 +364,10 @@ export const es = {
   recipeDetail: {
     notFound: 'No encontramos esta receta. Es posible que se haya eliminado.',
     photo: (title: string) => `Foto de «${title}»`,
+    /** In the place of a photo that another device picked, until it is on this one. */
+    photoLoading: 'Descargando la foto…',
+    /** Offline, not in the cloud yet, or after the limit of the day. It comes by itself. */
+    photoLater: 'La foto aún no está en este dispositivo. Se descargará sola más tarde.',
     servings: 'Porciones',
     fewerServings: 'Menos porciones',
     moreServings: 'Más porciones',

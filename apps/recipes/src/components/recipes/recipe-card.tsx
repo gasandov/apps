@@ -2,6 +2,7 @@ import { Link } from 'expo-router';
 import { useState } from 'react';
 import { Image, View } from 'react-native';
 
+import { useShownPhoto } from '@/components/recipes/cloud-photos-provider';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { Icon } from '@/components/icon';
 import { HStack } from '@/components/ui/hstack';
@@ -18,7 +19,7 @@ type RecipeCardProps = Readonly<{
   subtitle: string;
   /** e.g. "35 min"; empty when the recipe has no time. */
   time: string;
-  /** The recipe's photo URI, or '' for none. */
+  /** This device's own photo, or '' for none. A later one from another device shows instead. */
   photoUri: string;
   favorite: boolean;
 }>;
@@ -43,10 +44,11 @@ export function PhotoPlaceholder({
  */
 export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: RecipeCardProps) {
   const details = [subtitle, time].filter((part) => part !== '').join(es.recipes.detailsSeparator);
-  const source = usePhotoSource(photoUri, 'thumbnail');
+  const shownUri = useShownPhoto(id, photoUri);
+  const source = usePhotoSource(shownUri, 'thumbnail');
   // The photo that failed to load, if any; a new photo gets a new try.
   const [failedUri, setFailedUri] = useState<string>();
-  const showPhoto = photoUri !== '' && source !== undefined && failedUri !== photoUri;
+  const showPhoto = shownUri !== '' && source !== undefined && failedUri !== shownUri;
   return (
     <View className="grow">
       <Link href={{ pathname: '/recipes/[id]', params: { id } }} asChild>
@@ -66,7 +68,7 @@ export function RecipeCard({ id, title, subtitle, time, photoUri, favorite }: Re
                 source={source === '' || source === undefined ? undefined : { uri: source }}
                 className="h-full w-full"
                 resizeMode="cover"
-                onError={() => setFailedUri(photoUri)}
+                onError={() => setFailedUri(shownUri)}
                 accessibilityElementsHidden
                 importantForAccessibility="no"
               />

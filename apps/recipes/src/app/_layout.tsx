@@ -19,6 +19,7 @@ import { NoticeBar } from '@/components/notice-bar';
 import { TabBar } from '@/components/navigation/tab-bar';
 import { TEXT_FONTS } from '@/components/text-font';
 import { AddRecipeProvider } from '@/components/recipes/add/add-recipe-provider';
+import { CloudPhotosProvider } from '@/components/recipes/cloud-photos-provider';
 import { AppSync } from '@/components/sync/app-sync';
 import { GluestackUIProvider } from '@/components/ui/gluestack-ui-provider';
 import { useExpiredRecipes } from '@/hooks/use-expired-recipes';
@@ -126,9 +127,11 @@ function ThemedApp() {
   return (
     <GluestackUIProvider mode={scheme}>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
-      <AddRecipeProvider>
-        <AppNavigator />
-      </AddRecipeProvider>
+      <CloudPhotosProvider>
+        <AddRecipeProvider>
+          <AppNavigator />
+        </AddRecipeProvider>
+      </CloudPhotosProvider>
       {/* Runs the CHEF bot check on phones; draws nothing unless Cloudflare needs a tap. */}
       <TurnstileHost />
     </GluestackUIProvider>
