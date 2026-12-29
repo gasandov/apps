@@ -3,6 +3,7 @@ import {
   keptPhotoKey,
   needsKeeping,
   photoIdOf,
+  photoOfKey,
   photoToDelete,
   thumbnailKey,
   photoToKeep,
@@ -112,4 +113,21 @@ it('knows the id of a kept photo on phones and on web, and of nothing else', () 
   for (const uri of ['', 'photo:3f2b', `photo:${id}.thumb`, `https://a.b/${id}`, `photo:x${id}`]) {
     expect(photoIdOf(uri)).toBeUndefined();
   }
+});
+
+describe('photoOfKey', () => {
+  const ID = '3f2b8a10-1111-4111-8111-111111111111';
+
+  it('tells the two files of a photo, as phones and browsers call them', () => {
+    for (const key of [ID, `${ID}.jpg`]) {
+      expect(photoOfKey(key)).toEqual({ photoId: ID, size: 'full' });
+      expect(photoOfKey(thumbnailKey(key))).toEqual({ photoId: ID, size: 'thumbnail' });
+    }
+  });
+
+  it('knows nothing of other files', () => {
+    for (const key of ['', '.DS_Store', 'photo', `${ID}.png`, `${ID}.thumb.png`, `x${ID}`]) {
+      expect(photoOfKey(key)).toBeUndefined();
+    }
+  });
 });
