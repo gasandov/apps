@@ -14,9 +14,17 @@ import { textOfSyncError } from '@/lib/sync/sync-view';
 export type Leaving = Readonly<{
   /**
    * `member` shows the code, as it may be the only copy. `codeInDoubt` is a member that may have no
-   * code that works, so it offers a new one first.
+   * code that works, so it offers a new one first. So do the two that have none: `noCodeButGoogle`
+   * got in with the account that the space has, and `noCode` may have no way back.
    */
-  reason: 'member' | 'codeInDoubt' | 'revoked' | 'spaceDeleted' | 'unreadable';
+  reason:
+    | 'member'
+    | 'codeInDoubt'
+    | 'noCode'
+    | 'noCodeButGoogle'
+    | 'revoked'
+    | 'spaceDeleted'
+    | 'unreadable';
   /** The code to save first, if it is known to be good. */
   code?: string;
 }>;
@@ -49,7 +57,13 @@ export function DisconnectDialog({
     setShown(leaving);
   }
   const { reason, code } = shown;
-  const isConnected = reason === 'member' || reason === 'codeInDoubt';
+  const hasNoCode = reason === 'noCode' || reason === 'noCodeButGoogle';
+  const needsCode = reason === 'codeInDoubt' || hasNoCode;
+
+  function message(): string {
+    if (hasNoCode) return texts.messageWithoutCode;
+    return reason === 'member' || reason === 'codeInDoubt' ? texts.message : texts[reason];
+  }
   const [error, setError] = useState<'storage' | 'busy'>();
 
   async function disconnect() {
@@ -95,9 +109,9 @@ export function DisconnectDialog({
       }
     >
       {/* First, so that it is in view on any screen. */}
-      {reason === 'codeInDoubt' ? (
+      {needsCode ? (
         <>
-          <Text bold>{texts.codeInDoubt}</Text>
+          <Text bold>{texts[reason]}</Text>
           <DialogButton
             label={strings.replaceCode}
             onPress={() => {
@@ -107,7 +121,7 @@ export function DisconnectDialog({
           />
         </>
       ) : null}
-      <Text>{isConnected ? texts.message : texts[reason]}</Text>
+      <Text>{message()}</Text>
       {reason === 'member' ? <Text bold>{texts.saveCode}</Text> : null}
       {code === undefined ? null : <SyncCode code={code} />}
       <FieldError

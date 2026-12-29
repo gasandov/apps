@@ -132,7 +132,7 @@ function createWorld(random: () => number, isOrderly: boolean) {
       },
     };
   }
-  return { codes, device, openTab, under };
+  return { codes, device, newCode, openTab, under };
 }
 
 const signal = new AbortController().signal;
@@ -147,20 +147,28 @@ function memberOf(membership: MembershipStore) {
   if (state.status !== 'member') {
     throw new Error(`The membership was lost: ${state.status}`);
   }
-  return { code: state.code.replaceAll('-', ''), codeMayBeOld: state.codeMayBeOld };
+  return { code: state.code?.replaceAll('-', ''), codeMayBeOld: state.codeMayBeOld };
 }
 
 const wait = (ms: number) => jest.advanceTimersByTimeAsync(ms);
 
 /**
  * In half of the orders nobody sets the clock and each tab sees at once what another one writes.
- * There, a code that is kept as good works at every moment, not only after the last check.
+ * There, a code that is kept as good works at every moment, not only after the last check, and a device
+ * that has one never goes back to having none.
  */
-async function runOrder(seed: number) {
+async function runOrder(seed: number, startsWithCode: boolean) {
   const isOrderly = seed % 2 === 0;
-  const { codes, device, openTab, under } = createWorld(createRandom(seed), isOrderly);
+  const { codes, device, newCode, openTab, under } = createWorld(createRandom(seed), isOrderly);
+  if (!startsWithCode) {
+    newCode(); // The space has one, which this device doesn't know.
+    device.kept = device.before = JSON.stringify({ id: 'google', token: 'token' });
+  }
   const first = openTab();
-  await first.membership.createSpace();
+  if (startsWithCode) {
+    await first.membership.createSpace();
+  }
+  let hadCode = startsWithCode;
   const tabs = [first, ...Array.from({ length: 1 + under(2) }, openTab)];
 
   for (let step = 0; step < STEPS; step++) {
@@ -188,9 +196,13 @@ async function runOrder(seed: number) {
     }
     for (let seconds = under(20); seconds >= 0; seconds--) {
       const { code, codeMayBeOld } = memberOf(tabs[under(tabs.length)].membership);
-      if (isOrderly && !codeMayBeOld) {
+      if (code === undefined) {
+        expect({ seed, step, codeMayBeOld }).toEqual({ seed, step, codeMayBeOld: false });
+        expect({ seed, step, lostCode: isOrderly && hadCode }).toMatchObject({ lostCode: false });
+      } else if (isOrderly && !codeMayBeOld) {
         expect({ seed, step, code }).toEqual({ seed, step, code: codes.current });
       }
+      hadCode ||= code !== undefined;
       await wait(SECOND);
     }
   }
@@ -204,14 +216,23 @@ async function runOrder(seed: number) {
 
   for (const { membership } of tabs) {
     const { code, codeMayBeOld } = memberOf(membership);
-    // In doubt only if it is old for sure, and good only if it works.
-    expect({ seed, codeMayBeOld }).toEqual({ seed, codeMayBeOld: code !== codes.current });
+    // In doubt only if it is old for sure, and good only if it works. With none there is no doubt.
+    const isOld = code !== undefined && code !== codes.current;
+    expect({ seed, codeMayBeOld }).toEqual({ seed, codeMayBeOld: isOld });
   }
   const [{ membership }] = tabs;
-  if (memberOf(membership).codeMayBeOld) {
+  const last = memberOf(membership);
+  if (last.code === undefined || last.codeMayBeOld) {
     const asking = membership.replaceCode();
     await wait(MINUTE);
-    expect(await asking).toHaveProperty('code');
+    const answer = await asking;
+    if (last.code === undefined && 'error' in answer) {
+      // Without a code nothing clears a lost request, and with a clock that was set it may look recent.
+      expect(answer.error).toBe('code_in_doubt');
+      await wait(3 * MINUTE); // The tab finds out that it works.
+    } else {
+      expect(answer).toHaveProperty('code');
+    }
   }
   expect({ seed, ...memberOf(membership) }).toEqual({
     seed,
@@ -224,9 +245,12 @@ async function runOrder(seed: number) {
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
-it('ends with a code that works, or known to be old, after any order of things', async () => {
+it.each([
+  ['a code', true],
+  ['none, after getting in with Google', false],
+])('ends with a code that works, or known to be old, starting with %s', async (_, hasCode) => {
   for (const seed of SEEDS) {
-    await runOrder(seed);
+    await runOrder(seed, hasCode);
     jest.clearAllTimers();
   }
 });

@@ -55,6 +55,17 @@ it('says after a failed new code whether the one before is still good', () => {
   expect(say('offline', true, true)).toBe(`${es.sync.errors.offline} ${isOld}`);
   expect(say('code_in_doubt', true, true)).toBe(isOld);
   expect(say('revoked', true, true)).toBe(es.sync.status.stopped.revoked.detail);
+  // A device that had none has no old one to talk about.
+  const { notReceived, noneMade } = es.sync.replaceDialog;
+  const sayWithout = (error: Parameters<typeof textOfReplaceError>[0]) =>
+    textOfReplaceError(error, {
+      codeMayBeOld: false,
+      codeIsOld: false,
+      hasNoCode: true,
+      isWeb: false,
+    });
+  expect(sayWithout('unavailable')).toBe(`${es.sync.errors.unavailable} ${notReceived}`);
+  expect(sayWithout('daily_limit')).toBe(`${es.sync.errors.daily_limit} ${noneMade}`);
   // These two know no more of the code.
   expect(say('code_in_doubt', true)).toBe(es.sync.errors.code_in_doubt);
   expect(say('revoked', true)).toBe(es.sync.status.stopped.revoked.detail);

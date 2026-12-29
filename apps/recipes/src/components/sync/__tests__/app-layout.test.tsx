@@ -148,6 +148,11 @@ async function openMember(first: SyncState = { status: 'connecting' }) {
         state = next;
         tell();
       }),
+    /** What each connection does first. */
+    askTicket: () =>
+      act(async () => {
+        await connect.mock.calls.at(-1)?.[0].access.getTicket(new AbortController().signal);
+      }),
     lose: (title: string) =>
       act(async () => connect.mock.calls[0]?.[0].onRecipesLost([{ id: title, title }])),
   };
@@ -428,6 +433,28 @@ describe('a problem that needs the person', () => {
       await wait(6_000);
       expect(problem()).toBeUndefined();
     });
+  });
+
+  it('is having no way back, on a device without a code, once the server says so', async () => {
+    const reply = Response.json({}, { status: 201 });
+    const say = (google: string) => {
+      reply.json = async () => ({ ticket: 't', serverTime: 1, google });
+      mockFetch.mockResolvedValue(reply);
+    };
+    say('this_device');
+    const { askTicket } = await openMember(SYNCED);
+    const place = JSON.stringify({ id: 'one', token: 'secret' });
+    mockKept.set(MEMBERSHIP_KEY, place);
+    await act(async () => mockOnChange.get(MEMBERSHIP_KEY)?.());
+    await askTicket();
+    await wait(6_000);
+    expect(problem()).toBeUndefined();
+    say('none');
+    await askTicket();
+    await wait(6_000);
+    expect(problem()).toBe('noWayBack');
+    await act(async () => seen.at(-1)?.dismissProblem());
+    expect(problem()).toBeUndefined();
   });
 
   it('ends with the space', async () => {

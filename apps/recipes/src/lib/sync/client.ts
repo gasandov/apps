@@ -1,4 +1,4 @@
-import { isRecord, parseSyncCode } from '@apps/shared';
+import { type GoogleAccess, isRecord, parseSyncCode, readGoogleAccess } from '@apps/shared';
 
 import type { TicketAnswer } from '@/sync/access';
 import { MAX_CLOCK_ERROR_MS } from '@/sync/server-clock';
@@ -28,16 +28,26 @@ type Failure<Kind extends SyncErrorKind = SyncErrorKind> = Readonly<{ error: Kin
 /** The device's place in a space. Both are secrets: never log them nor put them in an error. */
 export type Entry = Readonly<{ code: string; token: string }>;
 
-/** `codeIsCurrent`: whether the code that was sent still works. Not there if the server can't tell. */
-export type CodeTicketAnswer = TicketAnswer & Readonly<{ codeIsCurrent?: boolean }>;
+/** What only the device's place in the space needs. Not there if the server can't tell. */
+export type PlaceTicketAnswer = TicketAnswer &
+  Readonly<{
+    /** Whether the code that was sent still works. */
+    codeIsCurrent?: boolean;
+    google?: GoogleAccess;
+    /** When another device last left this space for the one of a Google account (server's clock, ms). */
+    spaceMovedAt?: number;
+  }>;
+
+/** `googleRemoved`: the space's Google account doesn't open it any more. */
+export type NewCode = Readonly<{ code: string; googleRemoved?: boolean }>;
 
 /** Its answers never reject, except `getTicket`. Codes come without dashes (`formatSyncCode`). */
 export type SyncClient = Readonly<{
   createSpace: () => Promise<Entry | Failure>;
   /** Joins with a code as a person types it. */
   joinSpace: (typedCode: string) => Promise<Entry | Failure>;
-  /** Cancels the space's code and removes its other devices. */
-  replaceCode: (token: string) => Promise<Readonly<{ code: string }> | Failure>;
+  /** Cancels the space's code, if it has one, and removes its other devices. */
+  replaceCode: (token: string) => Promise<NewCode | Failure>;
   /** Removes this device from the space. `revoked` if it was no longer there. */
   disconnect: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
   /**
@@ -49,7 +59,7 @@ export type SyncClient = Readonly<{
    * See `SyncAccess`. `code` is the one that this device keeps, to learn whether it is still its
    * space's.
    */
-  getTicket: (token: string, signal: AbortSignal, code?: string) => Promise<CodeTicketAnswer>;
+  getTicket: (token: string, signal: AbortSignal, code?: string) => Promise<PlaceTicketAnswer>;
 }>;
 
 /** The server's own steps are short, and it waits 2 s at most for connections to close. */
@@ -149,7 +159,9 @@ export function createSyncClient({
         return reply;
       }
       const code = readCode(reply.fields.code);
-      return code === undefined ? { error: 'unavailable' } : { code };
+      return code === undefined
+        ? { error: 'unavailable' }
+        : { code, ...(reply.fields.googleRemoved === true && { googleRemoved: true }) };
     },
     async disconnect(token) {
       const reply = await send('device', { ...asDevice(token), method: 'DELETE' });
@@ -174,18 +186,21 @@ export function createSyncClient({
         throw new Error(`No ticket: ${error}`);
       }
       const ticket = readText(reply.fields.ticket);
-      const { serverTime, codeIsCurrent, spaceCreatedAt } = reply.fields;
+      const { serverTime, codeIsCurrent, spaceCreatedAt, spaceMovedAt } = reply.fields;
+      const google = readGoogleAccess(reply.fields.google);
       if (ticket === undefined || typeof serverTime !== 'number') {
         throw new Error('No ticket: the answer has another shape');
       }
+      const isPossible = (time: unknown): time is number =>
+        typeof time === 'number' && time > 0 && time <= serverTime + MAX_CLOCK_ERROR_MS;
       return {
         ticket,
         serverTime,
+        ...(google !== undefined && { google }),
+        ...(isPossible(spaceMovedAt) && { spaceMovedAt }),
         ...(typeof codeIsCurrent === 'boolean' && { codeIsCurrent }),
         // With a date that can't be, everything is uploaded, as with an older server.
-        ...(typeof spaceCreatedAt === 'number' &&
-          spaceCreatedAt > 0 &&
-          spaceCreatedAt <= serverTime + MAX_CLOCK_ERROR_MS && { spaceCreatedAt }),
+        ...(isPossible(spaceCreatedAt) && { spaceCreatedAt }),
       };
     },
   };

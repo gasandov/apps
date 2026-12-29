@@ -19,6 +19,10 @@ type ReplaceCodeDialogProps = Readonly<{
   codeMayBeOld: boolean;
   /** The server said that the kept code doesn't work. */
   codeIsOld: boolean;
+  /** This device got in with Google and has never known a code of the space. */
+  hasNoCode: boolean;
+  /** The space has a Google account that this device didn't get in with, so a new code takes it away. */
+  removesGoogle: boolean;
   /** Another tab has asked for a code after the answer of `request` came. */
   hasNewerRequest: boolean;
   /** This device was removed, so it can't ask for a code. */
@@ -57,6 +61,8 @@ export function ReplaceCodeDialog({
   goodCode,
   codeMayBeOld,
   codeIsOld,
+  hasNoCode,
+  removesGoogle,
   hasNewerRequest,
   isRevoked,
   onReplace,
@@ -79,7 +85,7 @@ export function ReplaceCodeDialog({
     }
     if (request.status === 'failed') {
       const isWeb = Platform.OS === 'web';
-      return textOfReplaceError(request.error, { codeMayBeOld, codeIsOld, isWeb });
+      return textOfReplaceError(request.error, { codeMayBeOld, codeIsOld, hasNoCode, isWeb });
     }
     if (request.status !== 'done' || isDone) {
       return '';
@@ -87,6 +93,8 @@ export function ReplaceCodeDialog({
     return codeIsOld ? texts.isOld : texts.inDoubt;
   }
   const failureText = failure();
+  const wasGoogleRemoved =
+    (request.status === 'done' || request.status === 'failed') && request.googleRemoved === true;
 
   function footer() {
     if (isDone || isRemoved) {
@@ -127,6 +135,7 @@ export function ReplaceCodeDialog({
           {/* Another code starts without «Código copiado». */}
           <SyncCode key={code} code={code} />
           <Text>{strings.keepCode}</Text>
+          {wasGoogleRemoved ? <Text bold>{texts.googleRemoved}</Text> : null}
           <Text className="text-muted-foreground">{texts.howToUse}</Text>
           <SyncQr code={code} />
         </>
@@ -134,10 +143,12 @@ export function ReplaceCodeDialog({
         <>
           {/* First, so that it is in view on any screen. Read aloud by the announcer. */}
           {failureText === '' ? null : <Text className="text-destructive">{failureText}</Text>}
+          {wasGoogleRemoved ? <Text bold>{texts.googleRemoved}</Text> : null}
           {isRemoved ? null : (
             <>
+              {removesGoogle ? <Text bold>{texts.removesGoogle}</Text> : null}
               <Text>{texts.others}</Text>
-              <Text>{texts.oldCode}</Text>
+              <Text>{hasNoCode ? texts.anyOldCode : texts.oldCode}</Text>
             </>
           )}
         </>
