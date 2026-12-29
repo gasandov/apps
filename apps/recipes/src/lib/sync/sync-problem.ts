@@ -25,6 +25,7 @@ const KINDS = {
   notLoaded: 'tab',
   codeInDoubt: 'code',
   codeOld: 'code',
+  noWayBack: 'code',
 } as const;
 
 export type SyncProblem = Readonly<{
@@ -42,8 +43,15 @@ const NOT_LOADED_DELAY_MS = 40_000;
 /** What is known of the code, from `MembershipState`. */
 export type CodeState = Pick<
   Extract<MembershipState, { status: 'member' }>,
-  'codeMayBeOld' | 'codeIsOld' | 'askedAt'
+  'code' | 'codeMayBeOld' | 'codeIsOld' | 'askedAt' | 'google'
 >;
+
+/**
+ * Whether nothing that this device has opens its space again: it has no code, and the server said that
+ * the space has no Google account, or one that this device didn't get in with.
+ */
+export const hasNoWayBack = ({ code, google }: Pick<CodeState, 'code' | 'google'>): boolean =>
+  code === undefined && (google === 'none' || google === 'other_device');
 
 /** `askedAt` only matters to the code: until that request ends, the person can only wait. */
 export function delayOf({ kind }: SyncProblem, askedAt?: number): number {
@@ -68,8 +76,12 @@ const problem = (kind: SyncProblem['kind']): SyncProblem => ({ kind, key: kind }
 /** Without a code that works, losing this device could mean losing the recipes in the cloud. */
 export const CODE_IN_DOUBT = problem('codeInDoubt');
 export const CODE_OLD = problem('codeOld');
+export const NO_WAY_BACK = problem('noWayBack');
 
 export function problemOfCode(code?: CodeState): SyncProblem | undefined {
+  if (code !== undefined && hasNoWayBack(code)) {
+    return NO_WAY_BACK;
+  }
   if (code === undefined || !code.codeMayBeOld) {
     return undefined;
   }
@@ -153,11 +165,15 @@ export function stillDismissed(
     Object.entries(KINDS).some(([kind, about]) => kind === key && about !== 'content');
   const kindOfCode = problemOfCode(code)?.kind;
   const isCodeSolved =
-    kindOfCode === undefined || (kindOfCode === 'codeInDoubt' && msUntilSettled(code?.askedAt) > 0);
-  const isSolved = (key: string) =>
-    key === CODE_IN_DOUBT.key || key === CODE_OLD.key
-      ? isCodeSolved
-      : isDone || (isLetIn && isConnection(key));
+    (kindOfCode !== 'codeInDoubt' && kindOfCode !== 'codeOld') ||
+    (kindOfCode === 'codeInDoubt' && msUntilSettled(code?.askedAt) > 0);
+  // Until the first ticket nobody knows, and the notice would come back each time the app opens.
+  const hasWayBack = code?.code !== undefined || code?.google === 'this_device';
+  const isSolved = (key: string) => {
+    if (key === NO_WAY_BACK.key) return hasWayBack;
+    if (key === CODE_IN_DOUBT.key || key === CODE_OLD.key) return isCodeSolved;
+    return isDone || (isLetIn && isConnection(key));
+  };
   const left = before.filter((key) => !isSolved(key));
   return left.length === before.length ? before : left.length === 0 ? NONE_DISMISSED : left;
 }
@@ -220,6 +236,7 @@ export function textOfProblem(
     }
     case 'codeInDoubt':
     case 'codeOld':
+    case 'noWayBack':
       return notices[kind];
     case 'revoked':
     case 'spaceDeleted':

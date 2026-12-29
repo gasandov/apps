@@ -122,19 +122,29 @@ export function textOfReplaceError(
   {
     codeMayBeOld,
     codeIsOld,
+    hasNoCode = false,
     isWeb,
-  }: Readonly<{ codeMayBeOld: boolean; codeIsOld: boolean; isWeb: boolean }>,
+  }: Readonly<{
+    codeMayBeOld: boolean;
+    codeIsOld: boolean;
+    /** This device had none before. */
+    hasNoCode?: boolean;
+    isWeb: boolean;
+  }>,
 ): string {
   if (error === 'revoked') {
     return texts.stopped.revoked.detail;
   }
-  const { inDoubt, isOld, unchanged } = es.sync.replaceDialog;
+  const { inDoubt, isOld, unchanged, notReceived, noneMade } = es.sync.replaceDialog;
   if (error === 'code_in_doubt' && codeIsOld) {
     return isOld; // The server has answered: there is nothing to wait for.
   }
   const text = textOfSyncError(error, isWeb);
   if (error === 'code_in_doubt' || error === 'not_member') {
     return text; // It already says it all.
+  }
+  if (hasNoCode) {
+    return `${text} ${error === 'offline' || error === 'unavailable' ? notReceived : noneMade}`;
   }
   if (codeIsOld) {
     return `${text} ${isOld}`;

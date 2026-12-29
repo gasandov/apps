@@ -4,17 +4,16 @@ import type { MembershipAnswer, MembershipErrorKind } from '@/lib/sync/membershi
 
 export type SpaceRequest =
   | Readonly<{ status: 'idle' | 'pending' }>
-  | Readonly<{ status: 'failed'; error: MembershipErrorKind }>
+  | Readonly<{ status: 'failed'; error: MembershipErrorKind; googleRemoved?: boolean }>
   /** Without `isSaved` this device isn't in the space, and the code is nowhere else. */
-  | Readonly<{ status: 'done'; code: string; isSaved: boolean }>;
+  | Readonly<{ status: 'done'; code: string; isSaved: boolean; googleRemoved?: boolean }>;
 
 export function requestAfter(answer: MembershipAnswer): SpaceRequest {
   if ('code' in answer) {
-    return { status: 'done', code: answer.code, isSaved: !('error' in answer) };
+    const { code, googleRemoved } = answer;
+    return { status: 'done', code, isSaved: !('error' in answer), googleRemoved };
   }
-  return answer.error === 'cancelled'
-    ? { status: 'idle' }
-    : { status: 'failed', error: answer.error };
+  return answer.error === 'cancelled' ? { status: 'idle' } : { status: 'failed', ...answer };
 }
 
 /**
