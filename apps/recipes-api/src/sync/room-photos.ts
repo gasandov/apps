@@ -222,6 +222,7 @@ export function createRoomPhotos({
     const left = { ...note, lookedAt: 0 };
     if (note.looks > DAILY_LOOKS) {
       lookedAt = -Infinity;
+      await writeNote({ ...before, lookedAt: 0 }); // For the first look of tomorrow.
       return;
     }
     if (!isForLost && before.lookedAt !== 0) await writeNote(left);
@@ -242,7 +243,6 @@ export function createRoomPhotos({
       ...inBatches(stored.filter((id) => rows.get(id) === 'deleted')).map((ids) => ({ ids })),
       ...inBatches(lost).map((ids) => ({ ids, isLost: true })),
     ];
-    if (leftovers.length > 0) await writeNote({ ...left, withoutRow });
     for (const leftover of leftovers.slice(0, MOST_BATCHES)) await deletePhotos(spaceId, leftover);
     if (leftovers.length > MOST_BATCHES) throw new Error('Too many for one time');
     await writeNote({ ...note, lookedAt: isForLost ? now : before.lookedAt, withoutRow });

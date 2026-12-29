@@ -26,7 +26,8 @@ import { createTestStorage } from './test-storage';
 
 /** What the room deletes from R2, with its real records and the real tables of D1. */
 
-const DAY = 24 * 60 * 60_000;
+const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
 const START = Date.UTC(2027, 0, 1);
 const MB = 1_000_000;
 
@@ -463,9 +464,9 @@ describe('keeps a photo', () => {
   });
 
   it('that is uploaded again just before the mark, as R2 had lost it', async () => {
-    const { device, sync, hooks, db, uploadOf, stored, states } = await setupWith('a', 'b');
+    const { device, sync, hooks, db, uploadOf, stored, states } = await setupWith('a', 'b', 'c');
     hooks.beforeMark = () => forgetStored(db, MINE_A, uploadOf('a'));
-    device.delRow('recipePhotos', 'a');
+    device.delRow('recipePhotos', 'a').delRow('recipePhotos', 'c');
     await sync(device);
     expect(stored()).toEqual(['a', 'b']);
     expect(states()).toEqual([
@@ -545,6 +546,25 @@ describe('when it stops halfway', () => {
     await look();
     expect(stored()).toEqual(['b']);
     expect(noteIn(kept).lookedAt).toBeGreaterThanOrEqual(START);
+  });
+
+  it('looks again if the room stopped in the look of every day', async () => {
+    const { device, sync, path, hooks, look, stored, start } = await setupWith('a', 'b');
+    path.id = '';
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
+    const stopped = new Promise<void>((resolve) => {
+      hooks.beforeMark = () => {
+        resolve();
+        return new Promise(() => {}); // The room stops here.
+      };
+    });
+    void look();
+    await stopped;
+    hooks.beforeMark = async () => {};
+    start();
+    await look();
+    expect(stored()).toEqual(['b']);
   });
 
   it('looks when the next device connects if it no longer knew its id, also if it goes on', async () => {
@@ -727,6 +747,7 @@ describe('what it costs', () => {
 
   it('asks D1 for the photos at most so many times a day, also after waking up', async () => {
     const { device, sync, start, look, asked, stored } = await setupWith('a', 'b');
+    wait(23 * HOUR);
     for (let time = 0; time < DAILY_LOOKS + 20; time++) {
       device.setRow('recipes', 'x', { title: 'Mole' });
       device.delRow('recipes', 'x');
@@ -739,9 +760,19 @@ describe('what it costs', () => {
     await sync(device);
     await look();
     expect([asked.lists, stored()]).toEqual([DAILY_LOOKS, ['a', 'b']]);
-    wait(DAY);
+    wait(2 * HOUR); // It is another day.
     await look();
     expect(stored()).toEqual(['b']);
+  });
+
+  it('counts also the looks that fail each time that a device connects', async () => {
+    const { start, look, asked, disk } = await setupWith('a');
+    disk.run("INSERT INTO buckets VALUES (-1, '{}', '', 0)");
+    for (let time = 0; time < DAILY_LOOKS + 20; time++) {
+      start();
+      await look();
+    }
+    expect(asked.lists).toBeLessThanOrEqual(DAILY_LOOKS);
   });
 
   it('reads no rows and writes nothing in a space without photos', async () => {
