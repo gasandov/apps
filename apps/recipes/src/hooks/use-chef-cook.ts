@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError } from '@/lib/chef/client';
 import type { ChefErrorKind, CookReply, CookRequest } from '@/lib/chef/types';
+import { createLock } from '@/lib/lock';
 
 export type ChefCook = Readonly<{
   pending: boolean;
@@ -16,12 +17,15 @@ export type ChefCook = Readonly<{
 /** Asks CHEF for tips on the best local matches. One CHEF use per call. */
 export function useChefCook(): ChefCook {
   const [pending, setPending] = useState(false);
+  // Each request uses one of the day, so a second press must not send another.
+  const [lock] = useState(createLock);
   const [error, setError] = useState<ChefErrorKind | null>(null);
   const [reply, setReply] = useState<CookReply | null>(null);
 
   const ask = useCallback(
     (request: CookRequest) => {
-      if (pending) return;
+      const endWait = lock.take();
+      if (!endWait) return;
       setPending(true);
       setError(null);
       chefClient
@@ -35,9 +39,12 @@ export function useChefCook(): ChefCook {
             setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
           },
         )
-        .finally(() => setPending(false));
+        .finally(() => {
+          endWait();
+          setPending(false);
+        });
     },
-    [pending],
+    [lock],
   );
 
   const reset = useCallback(() => {
