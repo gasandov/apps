@@ -72,17 +72,24 @@ describe('useChefMenu', () => {
     expect(current().error).toBe('bot_check');
   });
 
-  it('waits only for the last plan if it is asked for twice in the same moment', async () => {
-    const first = nextRequest();
-    const second = nextRequest();
+  it('asks once if it is pressed twice in the same moment, as each uses one of the day', async () => {
+    const menu = jest.mocked(chefClient.menu).mockClear();
+    const only = nextRequest();
     const { current } = await renderHook(useChefMenu);
     await act(async () => {
       current().generate(REQUEST);
       current().generate(REQUEST);
     });
-    await first.answer('primero');
-    expect(current()).toMatchObject({ pending: true, reply: null });
-    await second.answer('segundo');
-    expect(current()).toMatchObject({ pending: false, reply: { note: 'segundo' } });
+    expect(menu).toHaveBeenCalledTimes(1);
+    await only.answer('listo');
+    expect(current()).toMatchObject({ pending: false, reply: { note: 'listo' } });
+
+    const again = nextRequest();
+    await act(async () => current().generate(REQUEST));
+    await again.fail(new ChefApiError('offline'));
+    expect(current()).toMatchObject({ pending: false, error: 'offline' });
+    nextRequest();
+    await act(async () => current().generate(REQUEST));
+    expect(menu).toHaveBeenCalledTimes(3);
   });
 });

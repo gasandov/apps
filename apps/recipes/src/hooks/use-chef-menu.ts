@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError } from '@/lib/chef/client';
 import type { ChefErrorKind, MenuReply, MenuRequest } from '@/lib/chef/types';
+import { createLock } from '@/lib/lock';
 
 export type ChefMenu = Readonly<{
   pending: boolean;
@@ -22,16 +23,17 @@ const IDLE: Status = { pending: false, error: null, reply: null };
 /** Asks CHEF for a week's menu. The plan is only a proposal: nothing is saved here. */
 export function useChefMenu(): ChefMenu {
   const [status, setStatus] = useState(IDLE);
+  // Each request uses one of the day, so a second press must not send another.
+  const [lock] = useState(createLock);
 
   function generate(request: MenuRequest) {
-    if (status.pending) return;
-    const asking: Status = { ...status, pending: true, error: null };
-    setStatus(asking);
-    // Any other status means a `reset` or a newer request, so this plan or error is ignored.
-    const finish = (result: Partial<Status>) =>
-      setStatus((current) =>
-        current === asking ? { ...asking, ...result, pending: false } : current,
-      );
+    const endWait = lock.take();
+    if (!endWait) return;
+    setStatus((current) => ({ ...current, pending: true, error: null }));
+    // After a `reset` nobody waits for it, so its plan or error is ignored.
+    const finish = (result: Partial<Status>) => {
+      if (endWait()) setStatus((current) => ({ ...current, ...result, pending: false }));
+    };
     chefClient.menu(request).then(
       (plan) => finish(plan.items.length === 0 ? { error: 'unavailable' } : { reply: plan }),
       (failure: unknown) =>
@@ -39,5 +41,10 @@ export function useChefMenu(): ChefMenu {
     );
   }
 
-  return { ...status, generate, reset: () => setStatus(IDLE) };
+  function reset() {
+    lock.free();
+    setStatus(IDLE);
+  }
+
+  return { ...status, generate, reset };
 }
