@@ -50,7 +50,7 @@ The first plan was that the server moved every device to the Google space and th
 - **Each device moves by itself**, with the recipes and photos that it has. The other devices of the old space are told, and move when their person agrees.
 - **The old space is never deleted automatically.** It stays as a copy until someone deletes it with «Eliminar mis datos de la nube».
 - **A new code can take Google away** (owner, 2026-12-28): from a device that didn't get in with the space's Google account, «Generar código nuevo» also unlinks that account, and the app warns before. Otherwise somebody just disconnected could come back with it. The other option was to keep it linked.
-- **Phones open Google with `expo-web-browser`**, Expo's free library for it. The other option was the phone's own browser, with a clumsier way back. It needs a new phone build. How the answer gets back safely is still open (S7.3).
+- **Phones open Google with `expo-web-browser`**, Expo's free library for it. The other option was the phone's own browser, with a clumsier way back. It needs a new phone build. How the answer gets back safely was decided on 2026-12-29, below.
 - **Better Auth stays** ([0005](0005-sign-in.md)), behind one file of ours. If its first request after a pause goes over the free plan's 10 ms of CPU on Cloudflare, we replace that file with our own code.
 
 ## Amendment: Google's logo on its button (2026-12-28)
@@ -59,6 +59,17 @@ The owner approved Google's official logo on «Continuar con Google», as an exc
 - **What Google asks** ([branding guidelines](https://developers.google.com/identity/branding-guidelines), read on 2026-12-28): its own «G» with its size and colors unchanged, never without the text, in a button of the light, dark or neutral style, with the same weight as the other ways in.
 - **What the app does** (`google-button.tsx`): Google's light style in the light theme and its dark one in the dark theme. The two logos are files of [Google's download](https://developers.google.com/static/identity/images/signin-assets.zip), copied as they are (icon only, square, Android and web, @4x). The button's colors are the `google` tokens of `global.css`.
 - **A difference to know before Google verifies the app:** Google asks for the font Google Sans Medium, 14/20. The button uses the app's DM Sans Medium at 14/20, as another font would be one more download for everybody. If the verification doesn't accept it, add that font only for this button.
+
+## Amendment: Google in the phone app, later (2026-12-29)
+The owner chose to leave Google out of the phone app until there is a first Android build, and then to add it only there (S7.3). Until then phones use the website, or the app with the sync code. Options:
+
+| Option | Cost | Risk |
+| --- | --- | --- |
+| **Wait, then Android only (chosen)**, with an address that only our app can open ([App Links](https://developer.android.com/training/app-links/about)) | US$0 | Low. Needs the first Android build, its signing key kept safe, and a test on a phone |
+| The same on iPhone too (Universal Links) | US$99 a year: Apple gives the capability [only to paid members](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) | Low, on iOS 17.4 or later |
+| `recipes://` on both | US$0 | Another app on the phone may register the same address, and get into the account of whoever accepts its sign-in |
+
+An iPhone app installed with a free Apple account stops working after 7 days ([Apple](https://developer.apple.com/support/compare-memberships)), so on iPhone the website is the practical way for now.
 
 ## Consequences
 - Sync no longer requires an account, and the sync code can ship before any Google setup.
