@@ -11,6 +11,11 @@ export type TicketAnswer =
 /** How a device gets into its space: with the sync code (S5) or with Google (S7). */
 export type SyncAccess = Readonly<{
   /**
+   * What this device calls the space: another one each time that it joins, also if it is the same
+   * space, and the same one in all its tabs. Not a secret.
+   */
+  spaceId: string;
+  /**
    * Asks for a ticket. Rejects if there is no answer, or one that isn't a
    * `TicketAnswer`: it is asked again later. The signal says that nobody waits
    * any more. The ticket must not be logged or saved, nor be in an error.

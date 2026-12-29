@@ -9,7 +9,7 @@ import { hashSecret, newToken } from '../src/sync/secrets';
 import { createTestServer } from '../src/sync/test-server';
 import { Device, type DeviceOptions, SYNCED, until } from './device';
 
-type NewDevice = Pick<DeviceOptions, 'fill' | 'isKnown'> &
+type NewDevice = Pick<DeviceOptions, 'fill' | 'isKnown' | 'spaceId'> &
   Readonly<{
     /** The code of the space to join. Without one, it creates a space. */
     code?: string;
@@ -84,8 +84,10 @@ export function useSpaces(vars?: Readonly<Record<string, number | string>>) {
       createSpace: async () => note(await client.createSpace()),
       joinSpace: async (code) => note(await client.joinSpace(code)),
       hasGoogle: client.hasGoogle,
-      enterWithGoogle: async (proof) => note(await client.enterWithGoogle(proof)),
+      enterWithGoogle: async (proof, leaving) => note(await client.enterWithGoogle(proof, leaving)),
       createWithGoogle: async (proof) => note(await client.createWithGoogle(proof)),
+      linkGoogle: client.linkGoogle,
+      unlinkGoogle: client.unlinkGoogle,
       replaceCode: async (token) => note(await client.replaceCode(token)),
       disconnect: client.disconnect,
       deleteSpace: client.deleteSpace,

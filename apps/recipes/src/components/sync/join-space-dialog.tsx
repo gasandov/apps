@@ -6,9 +6,10 @@ import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { FormField } from '@/components/recipes/form-field';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { Text } from '@/components/ui/text';
-import { type SpaceRequest, useSpaceRequest } from '@/hooks/use-space-request';
+import { useSpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
 import { appMembership } from '@/lib/sync/app-membership';
+import type { SpaceRequest } from '@/lib/sync/space-request';
 import { textOfSyncError } from '@/lib/sync/sync-view';
 
 type JoinSpaceDialogProps = Readonly<{

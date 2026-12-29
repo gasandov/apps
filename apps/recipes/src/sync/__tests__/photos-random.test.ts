@@ -15,9 +15,10 @@ import {
   removePhotos,
   replacedPhotos,
 } from '@/store/recipe-photos';
+import { isPhotoIn } from '@/store/photo-places';
 import { addRecipe, type Deps, updateRecipe } from '@/store/recipes';
 
-import { createFakeApp, createFakeRoom, type FakeApp } from './fake-room';
+import { createFakeApp, createFakeRoom, type FakeApp, SPACE } from './fake-room';
 
 /**
  * A household with photos in the cloud, over the app's own connection: three devices, one more
@@ -84,15 +85,21 @@ function loadOldApp(): typeof createFakeApp {
 const createOldApp = loadOldApp();
 
 /** The id of the photo that a device shows for each recipe. */
-const shownOn = (store: AppStore) =>
+const shownOn = (store: AppStore, spaceId: string) =>
   Object.fromEntries(
     store
       .getRowIds('recipes')
       .sort()
       .map((id) => {
-        const shown = photoToShow(store, id);
+        const shown = photoToShow(store, id, spaceId);
         return [id, shown?.kind === 'local' ? photoIdOf(shown.photoUri) : shown?.photoId];
       }),
+  );
+
+/** The rows of a space's photos. A device also keeps those of the space before, for itself. */
+const rowsOf = (store: AppStore, spaceId: string) =>
+  Object.fromEntries(
+    Object.entries(store.getTable('recipePhotos')).filter(([id]) => isPhotoIn(store, id, spaceId)),
   );
 
 /** Whether this device knows of a photo, deleted or not. */
@@ -112,7 +119,8 @@ async function live(seed: number, isOnlyPicks: boolean) {
     `photo:${String(seed).padStart(8, '0')}-0000-4000-8000-${String(++last).padStart(12, '0')}`;
   const pick = <Item>(items: readonly [Item, ...Item[]]): Item =>
     items[random(items.length)] ?? items[0];
-  /** All that the cloud got, with its recipe, and when it was picked. */
+  let spaceId = SPACE;
+  /** All that the cloud of the space got, with its recipe, and when it was picked. */
   const cloud = new Map<string, Readonly<{ recipeId: string; order: number }>>();
   const picks = new Map<string, number>();
   const pickPhoto = () => {
@@ -145,12 +153,12 @@ async function live(seed: number, isOnlyPicks: boolean) {
   }
 
   function send(store: AppStore) {
-    for (const photo of photosToSend(store, Date.now())) {
+    for (const photo of photosToSend(store, spaceId, Date.now())) {
       cloud.set(photo.photoId, {
         recipeId: photo.recipeId,
         order: picks.get(photo.photoId) ?? -1,
       });
-      photoSent(store, photo, Date.now());
+      photoSent(store, photo, spaceId, Date.now());
       TOTAL.sent++;
     }
   }
@@ -158,9 +166,11 @@ async function live(seed: number, isOnlyPicks: boolean) {
   /** What S8.4 will do once a photo is downloaded. */
   function download(store: AppStore) {
     for (const id of store.getRowIds('recipes')) {
-      const shown = photoToShow(store, id);
+      const shown = photoToShow(store, id, spaceId);
       const uri = store.getCell('recipes', id, 'photoUri') ?? '';
-      const isWaiting = photosToSend(store, Date.now()).some(({ recipeId }) => recipeId === id);
+      const isWaiting = photosToSend(store, spaceId, Date.now()).some(
+        ({ recipeId }) => recipeId === id,
+      );
       if (shown?.kind === 'remote' && !isWaiting && uri !== `photo:${shown.photoId}`) {
         store.setCell('recipes', id, 'photoUri', `photo:${shown.photoId}`);
         TOTAL.adopted++;
@@ -192,8 +202,9 @@ async function live(seed: number, isOnlyPicks: boolean) {
       removePhotos(store, id, Date.now());
       TOTAL.removed++;
     } else if (what < 81) {
-      const [one, ...more] = replacedPhotos(store);
-      if (one && recoverPhoto(store, pick([one, ...more]).id, Date.now())) TOTAL.recovered++;
+      const [one, ...more] = replacedPhotos(store, spaceId);
+      if (one && recoverPhoto(store, pick([one, ...more]).id, spaceId, Date.now()))
+        TOTAL.recovered++;
     } else if (what < 87) {
       moveToRecentlyDeleted(store, id);
     } else if (what < 92) {
@@ -235,6 +246,7 @@ async function live(seed: number, isOnlyPicks: boolean) {
     const content = from?.getMergeableContent();
     const app = create(room, {
       joined: false,
+      spaceId,
       ...(spaceCreatedAt !== undefined && { spaceCreatedAt }),
       fill: (store) => void (content && store.setMergeableContent(content)),
     });
@@ -243,7 +255,11 @@ async function live(seed: number, isOnlyPicks: boolean) {
   };
 
   /** All go online, upload what they have and rest. Then all of them must agree. */
-  async function finish(members: readonly FakeApp[], old: FakeApp) {
+  async function finish(
+    room: ReturnType<typeof createFakeRoom>,
+    members: readonly FakeApp[],
+    old: FakeApp,
+  ) {
     for (let round = 0; round < 3; round++) {
       for (const member of [...members, old]) member.reopen();
       await pass(2 * MINUTE);
@@ -252,22 +268,25 @@ async function live(seed: number, isOnlyPicks: boolean) {
       if (round === 1) members.forEach(({ store }) => download(store));
     }
     const [{ store: one }] = members as readonly [FakeApp, ...FakeApp[]];
-    const shown = shownOn(one);
+    const shown = shownOn(one, spaceId);
     for (const { store, connection } of [...members, old]) {
       expect(connection.getState()).toMatchObject({ status: 'synced', isWorking: false });
       expect(orphansIn(store)).toEqual([]);
       expect(store.getRowIds('recipes').sort()).toEqual(one.getRowIds('recipes').sort());
     }
     for (const { store } of members) {
-      expect(shownOn(store)).toEqual(shown);
-      expect(store.getTable('recipePhotos')).toEqual(one.getTable('recipePhotos'));
+      expect(shownOn(store, spaceId)).toEqual(shown);
+      expect(rowsOf(store, spaceId)).toEqual(rowsOf(one, spaceId));
       expect(checkDeletions(store).changes).toEqual({});
     }
-    const rows = Object.values(one.getTable('recipePhotos'));
+    const rows = Object.values(rowsOf(one, spaceId));
     const current = rows.filter(({ replacedAt }) => replacedAt === null);
     expect(new Set(current.map(({ recipeId }) => recipeId)).size).toBe(current.length);
     TOTAL.conflicts += rows.length - current.length;
 
+    // Nobody was told of a photo that isn't there, not even that it was deleted.
+    const told = Object.keys(room.store.getMergeableContent()[0][0].recipePhotos?.[0] ?? {});
+    expect(told.filter((id) => !cloud.has(id))).toEqual([]);
     for (const [photoId, { recipeId }] of cloud) {
       // It has its row, unless the recipe is really gone. Then somebody still has its id.
       expect([photoId, members.some(({ store }) => knows(store, photoId))]).toEqual([
@@ -304,13 +323,15 @@ async function live(seed: number, isOnlyPicks: boolean) {
     away.reopen();
     await pass(MINUTE);
   }
-  await finish(members, old);
+  await finish(room, members, old);
 
   // All leave for a new space, which doesn't get what was deleted before.
   apps.forEach(({ connection }) => connection.stop());
   for (let step = 0; step < 5; step++) await act(pick(members).store);
   await pass(60 * MINUTE);
   const newRoom = createFakeRoom();
+  spaceId = 'space-2';
+  cloud.clear();
   const created = Date.now();
   const moved: FakeApp[] = [];
   for (const { store } of members) {
@@ -319,12 +340,12 @@ async function live(seed: number, isOnlyPicks: boolean) {
     await act(pick([...moved] as [FakeApp, ...FakeApp[]]).store);
   }
   const movedOld = connect(newRoom, old.store, created, createOldApp);
-  await finish(moved, movedOld);
+  await finish(newRoom, moved, movedOld);
   const newest = connect(newRoom, undefined, created);
   await pass(MINUTE);
   const [{ store }] = moved as [FakeApp, ...FakeApp[]];
-  expect(shownOn(newest.store)).toEqual(shownOn(store));
-  expect(newest.store.getTable('recipePhotos')).toEqual(store.getTable('recipePhotos'));
+  expect(shownOn(newest.store, spaceId)).toEqual(shownOn(store, spaceId));
+  expect(newest.store.getTable('recipePhotos')).toEqual(rowsOf(store, spaceId));
 }
 
 it('shows the same photo on all, and no uploaded one is without its row', async () => {

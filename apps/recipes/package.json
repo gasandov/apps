@@ -78,6 +78,9 @@
     "setupFiles": [
       "<rootDir>/jest.setup.ts"
     ],
+    "moduleNameMapper": {
+      "^@/assets/(.*)$": "<rootDir>/assets/$1"
+    },
     "testMatch": [
       "**/*.test.[jt]s?(x)"
     ],

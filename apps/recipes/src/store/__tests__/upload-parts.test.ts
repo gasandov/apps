@@ -3,6 +3,7 @@ import { countNested } from '@apps/shared';
 import { checkDeletions } from '../deletion-rule';
 import { addExtraItem } from '../grocery';
 import { addDish } from '../menus';
+import { photoSent } from '../recipe-photos';
 import {
   addRecipe,
   deleteRecipe,
@@ -33,6 +34,7 @@ import {
   seenOn,
   setTime,
   WEEK,
+  SPACE,
 } from './sync-helpers';
 
 beforeEach(resetClock);
@@ -64,7 +66,7 @@ function addMany(device: Device, count: number, input = longRecipe(4)): string[]
 
 /** What a whole copy of the device has. */
 function wholeCopy({ store }: Device): Relay {
-  const relay = createRelay();
+  const relay = createRelay(undefined, SPACE);
   copyToRelay(store, relay);
   return relay;
 }
@@ -161,7 +163,7 @@ describe('an upload in parts', () => {
     device.relay.merge(server);
     // The room refuses this one, which never leaves the relay.
     copyPartToRelay(device.store, device.relay, { size: 20_000 });
-    device.relay = createRelay();
+    device.relay = createRelay(undefined, SPACE);
     device.relay.merge(server);
     const arrived = device.relay.getRowCount('recipes');
     expect(arrived).toBeGreaterThan(0);
@@ -236,7 +238,7 @@ describe('random uploads in parts from two devices', () => {
         const size = 700 + random(random(2) === 0 ? 3_000 : 40_000);
         ({ done } = copyPartToRelay(device.store, device.relay, { size }));
         if (random(12) === 0) {
-          device.relay = createRelay();
+          device.relay = createRelay(undefined, SPACE);
           failures.refused++;
           done = false;
           continue;
@@ -288,8 +290,8 @@ describe('random uploads in parts from two devices', () => {
 });
 
 describe('the photos', () => {
-  const photo = (device: Device, id: string, recipeId: string) =>
-    device.store.setRow('recipePhotos', id, { recipeId, pickedAt: now(), replacedAt: null });
+  const photo = ({ store }: Device, photoId: string, recipeId: string) =>
+    photoSent(store, { photoId, recipeId, pickedAt: now() }, SPACE, now());
   const tablesIn = (message: string) =>
     ['recipes', 'recipeSteps', 'recipePhotos', 'pantryStaples'].filter((id) =>
       message.includes(`"${id}"`),
@@ -330,6 +332,21 @@ describe('the photos', () => {
       messages.filter((message) => tablesIn(message).length > 1).flatMap(tablesIn),
     ).not.toContain('recipePhotos');
     expect(parts.map(({ size }) => size > 2_000)).not.toContain(true);
+    expectEqualContent(device.relay, wholeCopy(device));
+  });
+  it('wait for the list of what is always at home, if it does not fit with the recipes', () => {
+    const device = newDevice();
+    const [id = ''] = addMany(device, 1);
+    photo(device, 'one', id);
+    device.store.setValue('pantryStaples', 'sal '.repeat(2_000));
+    const messages = recordMessages(device.relay);
+    const parts = copyAllParts(device, 9_000);
+    expect(messages.map(tablesIn)).toEqual([
+      ['recipes', 'recipeSteps'],
+      ['pantryStaples'],
+      ['recipePhotos'],
+    ]);
+    expect(parts.map(({ done }) => done)).toEqual([false, false, true]);
     expectEqualContent(device.relay, wholeCopy(device));
   });
 });

@@ -69,6 +69,7 @@ function createFakeConnection(options: AppConnectionOptions) {
 }
 
 const createAccess = () => ({
+  spaceId: 'space',
   getTicket: jest.fn<ReturnType<SyncAccess['getTicket']>, []>(() => new Promise(() => undefined)),
   firstSyncDone: jest.fn(() => true),
   markFirstSyncDone: jest.fn(),

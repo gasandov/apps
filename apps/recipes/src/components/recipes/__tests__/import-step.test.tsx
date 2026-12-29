@@ -105,3 +105,47 @@ it('waits for nothing on web, where a browser may not say that it was cancelled'
   await act(async () => mockButtons.get(pickLabel)?.onPress());
   expect(launch).toHaveBeenCalledTimes(2);
 });
+
+describe('another file, on web', () => {
+  const { pickChange, submit, sources } = es.importRecipe;
+  const press = (label: string) => act(async () => mockButtons.get(label)?.onPress());
+  const image = (uri: string) => ({
+    canceled: false as const,
+    assets: [{ uri, width: 1, height: 1, fileName: uri, mimeType: 'image/jpeg' }],
+  });
+  const canSubmit = () => mockButtons.get(submit)?.isDisabled === false;
+
+  beforeEach(async () => {
+    mockPlatform.OS = 'web';
+    await press(pickLabel);
+    await act(async () => close(image('blob:first')));
+    expect(canSubmit()).toBe(true);
+    await press(pickChange);
+  });
+
+  it('is waited for: the one before is not imported meanwhile', async () => {
+    expect(canSubmit()).toBe(false);
+    await act(async () => close(image('blob:second')));
+    expect(shown.file?.uri).toBe('blob:second');
+    expect(canSubmit()).toBe(true);
+  });
+
+  it('leaves the one before if it is cancelled', async () => {
+    await act(async () => close(NOTHING));
+    expect(shown.file?.uri).toBe('blob:first');
+  });
+
+  it('does not replace one picked after it', async () => {
+    const closeSecond = close;
+    await press(pickLabel);
+    await act(async () => close(image('blob:third')));
+    await act(async () => closeSecond(image('blob:second')));
+    expect(shown.file?.uri).toBe('blob:third');
+  });
+
+  it('is ignored if the source changed meanwhile', async () => {
+    await press(sources.video);
+    await act(async () => close(image('blob:second')));
+    expect(shown).toMatchObject({ source: 'video', file: null });
+  });
+});

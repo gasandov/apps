@@ -13,11 +13,13 @@ import {
   type CodeState,
   delayOf,
   isDismissed,
+  isUpToDate,
   nextProblem,
   NO_WAY_BACK,
   NONE_DISMISSED,
   parseDismissed,
   problemOfCode,
+  problemOfMove,
   stillDismissed,
   type SyncProblem,
   textOfProblem,
@@ -219,7 +221,7 @@ describe('what is too large', () => {
     const { store, ids } = storeWith({});
     const [id = ''] = ids;
     store.setCell('recipes', id, 'notes', '');
-    const { photoUri: _stays, ...row } = store.getRow('recipes', id);
+    const { photoUri: _stays, photoPickedAt: _staysToo, ...row } = store.getRow('recipes', id);
     const cells = Object.fromEntries(
       Object.entries(row).map(([cellId, value]) => [cellId, ['', value] as const]),
     );
@@ -294,4 +296,44 @@ describe('a device without a code', () => {
     expect(withGoogleAgain(dismissed)).toEqual(NONE_DISMISSED);
     expect(withGoogleAgain(NONE_DISMISSED)).toBe(NONE_DISMISSED);
   });
+});
+
+describe('another device that moved to the space of a Google account', () => {
+  const moved = (spaceMovedAt?: number): CodeState => ({
+    codeMayBeOld: false,
+    codeIsOld: false,
+    spaceMovedAt,
+  });
+
+  it('is told once for each time', () => {
+    expect(problemOfMove()).toBeUndefined();
+    expect(problemOfMove(moved())).toBeUndefined();
+    const [first, second] = [problemOfMove(moved(5)), problemOfMove(moved(9))];
+    if (first === undefined || second === undefined) throw new Error('No problem');
+    const dismissed = addDismissed(NONE_DISMISSED, first);
+    expect(stillDismissed(dismissed, synced(), moved(5))).toBe(dismissed);
+    expect(isDismissed(dismissed, first)).toBe(true);
+    expect(isDismissed(dismissed, second)).toBe(false);
+  });
+
+  it('says where to follow it', () => {
+    const problem = { kind: 'spaceMoved', key: 'spaceMoved:5' } as const;
+    expect(textOfProblem(problem, true)).not.toEqual(textOfProblem(problem, false));
+    expect(textOfProblem(problem, false).message).toContain('Ajustes');
+  });
+});
+
+it('is up to date only with nothing left to send, to get or to solve', () => {
+  expect(isUpToDate(synced())).toBe(true);
+  expect(isUpToDate(synced({ heldUntil: 5 }))).toBe(true);
+  for (const state of [
+    synced({ isWorking: true }),
+    synced({ recipesLeft: 1 }),
+    synced({ hasProblem: true }),
+    CONNECTING,
+    HIDDEN,
+    stopped('revoked'),
+  ]) {
+    expect(isUpToDate(state)).toBe(false);
+  }
 });

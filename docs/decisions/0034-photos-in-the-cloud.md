@@ -33,7 +33,7 @@ The owner chose:
 - **600 MB per space.**
 - **Delete the photo right away** when its recipe is really deleted, with «Eliminar para siempre» or by itself after 60 days ([0031](0031-recently-deleted.md)).
 
-A replaced photo keeps its own 30 days and then goes. Only a photo that nobody can explain, uploaded without its row, waits 30 days without being used. No two recipes share a photo, so deleting one never affects another.
+A replaced photo keeps its own days and then goes (see the amendment). Only a photo that nobody can explain, uploaded without its row, waits 30 days without being used. No two recipes share a photo, so deleting one never affects another.
 
 - **Only the rows**, knowing that 888 full recipes with a photo fit and not 900, and that the photo shown is the one picked last, not the one uploaded last. This replaces the `remotePhoto` cell that [0013](0013-recipe-photos.md) and the spec had planned. The table is `recipePhotos`: the photo's id, its recipe, when it was picked, and since when it is replaced.
 - **A photo that a person takes away** can be recovered for 30 days, like a replaced one.
@@ -53,5 +53,14 @@ The limits follow from what is free (how they work: [hosting.md](../hosting.md#p
 - A device that recovers a recipe offline, after another one really deleted it, loses the recipe as before ([0031](0031-recently-deleted.md)), and the cloud no longer has its photo.
 - With 100 photos each, 100 people need at least two days to upload them all the first time.
 - The recipes always go before their photos. In a space with no room for one more row, the photo stays on its device.
+- A device that changes spaces uploads its photos again, as the new space doesn't have them. Until then, no row says there that it does.
 - A replaced photo leaves its deleted row in the space, some 1,400 of its 49.5 million, until people change it for a new one.
 - When the cloud is full, a new photo is only on the device that took it, and in its backups.
+
+## Amendment: a replaced photo is really deleted after 37 days (2026-12-29)
+On day 31, one device could delete a replaced photo for good while another, offline or a moment before, recovered it. The deletion wins, and the photo shown until then was already marked as replaced, so the recipe had none on any device. The options were:
+
+1. **30 days exactly:** the photo takes up room for as long as the app promises, and that case stays.
+2. **37 days:** the app still promises 30, and a hidden week lets a recovery arrive, as the 60 days of a recipe do ([0031](0031-recently-deleted.md)). Each replaced photo takes up its room for a week more.
+
+The owner chose **37 days**, also for a photo that a person takes away. The app offers the recovery only within the 30, but one that arrives in that week counts. After day 37 the case is still possible, and then the photo shown until then can be recovered. The 30 days of a photo that nobody can explain stay as they are.

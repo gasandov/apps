@@ -12,7 +12,7 @@ import {
 } from '@/store/recipe-photos';
 import { addRecipe, deleteRecipe } from '@/store/recipes';
 import { filesOf } from '../src/photos/bucket';
-import { SYNCED, until } from './device';
+import { SPACE, SYNCED, until } from './device';
 import { recipe } from './recipes';
 import { useSpaces } from './spaces';
 
@@ -54,7 +54,9 @@ async function addWithPhoto(device: Device, title: string) {
   const id = addRecipe(device.store, recipe({ title, photoUri: `photo:${photoId}` }));
   await upload(device, photoId);
   const now = Date.now();
-  photosToSend(device.store, now).forEach((photo) => photoSent(device.store, photo, now));
+  photosToSend(device.store, SPACE, now).forEach((photo) =>
+    photoSent(device.store, photo, SPACE, now),
+  );
   return { id, photoId };
 }
 
@@ -84,7 +86,7 @@ it('deletes the photo of a recipe that is really deleted, and nothing before', a
 
   merge(one.store, deleteMarkedRecipes(one.store, [soup.id])); // «Eliminar para siempre».
   await untilOnly(one, mole.photoId, rice.photoId);
-  merge(two.store, deleteReplacedPhotos(two.store, [mole.photoId])); // Its 30 days are over.
+  merge(two.store, deleteReplacedPhotos(two.store, [mole.photoId])); // Its days are over.
   await untilOnly(one, rice.photoId);
   deleteRecipe(two.store, rice.id);
   await untilOnly(one);
@@ -102,7 +104,7 @@ it('keeps the photo that someone recovers, also after the room slept', async () 
   await worker.evictDurableObject('SYNC_SPACE', one.room);
   const two = await addDevice({ code: one.code });
   await until(() => expect(two.state).toEqual(SYNCED));
-  expect(recoverPhoto(two.store, photoId, Date.now())).toBe(true);
+  expect(recoverPhoto(two.store, photoId, SPACE, Date.now())).toBe(true);
   deleteRecipe(two.store, other.id);
   await untilOnly(two, photoId);
   await inspect(`ring/${two.room.name}`);

@@ -111,15 +111,27 @@ export async function spaceOf(db: Database, token: string): Promise<string | und
   return returnedSpace(found);
 }
 
-/** Revokes the device's token. The space stays, so its code still works. Undefined if unknown. */
+/**
+ * Revokes the device's token. The space stays, so its code still works. Undefined if unknown. With
+ * `hasMoved` the device is now in the space of a Google account, which the others hear with their next
+ * ticket, unless this space has an account of its own: then it is a place to stay.
+ */
 export async function disconnectDevice(
   db: Database,
   token: string,
+  hasMoved = false,
 ): Promise<{ spaceId: string } | undefined> {
-  const removed = await db
+  const tokenHash = await hashSecret(token);
+  const remove = db
     .prepare('DELETE FROM sync_devices WHERE token_hash = ? RETURNING space_id')
-    .bind(await hashSecret(token))
-    .all();
-  const spaceId = returnedSpace(removed);
+    .bind(tokenHash);
+  const mark = db
+    .prepare(
+      `UPDATE sync_spaces SET moved_at = ?
+       WHERE id = (SELECT space_id FROM sync_devices WHERE token_hash = ?)
+         AND NOT EXISTS (SELECT 1 FROM google_links WHERE space_id = sync_spaces.id)`,
+    )
+    .bind(Date.now(), tokenHash);
+  const spaceId = returnedSpace((await db.batch(hasMoved ? [mark, remove] : [remove])).at(-1));
   return spaceId ? { spaceId } : undefined;
 }

@@ -21,6 +21,9 @@ const LIMITS = [CONNECT_LIMIT_MS, ANSWER_LIMIT_MS];
 export const until = <Result>(check: () => Result | Promise<Result>) =>
   vi.waitFor(check, { timeout: PATIENCE_MS, interval: 20 });
 
+/** What a device calls its space, until it goes to another. */
+export const SPACE = 'space-1';
+
 /** Connected, with nothing left to do. */
 export const SYNCED: SyncState = {
   status: 'synced',
@@ -39,6 +42,8 @@ export type DeviceOptions = Readonly<{
   fill?: (store: AppStore) => void;
   /** Whether it had finished its first sync with the space before. */
   isKnown?: boolean;
+  /** What it calls its space. */
+  spaceId?: string;
 }>;
 
 /** A phone with the app's own store and sync code. Only its disk and its screen are not real. */
@@ -62,12 +67,21 @@ export class Device {
   /** Another one is used the next time that it opens. */
   access: SyncAccess | undefined;
 
+  private readonly spaceId: string;
   private readonly openSocket: DeviceOptions['openSocket'];
   private readonly watchers = new Set<() => void>();
   private isShown = true;
   private isKnown: boolean;
 
-  constructor({ getTicket, access, openSocket, fill, isKnown = false }: DeviceOptions) {
+  constructor({
+    getTicket,
+    access,
+    openSocket,
+    fill,
+    isKnown = false,
+    spaceId = SPACE,
+  }: DeviceOptions) {
+    this.spaceId = spaceId;
     this.getTicket = getTicket;
     this.access = access;
     this.openSocket = openSocket;
@@ -81,7 +95,7 @@ export class Device {
 
   /** What its relay has once it is up to date. */
   get hashes(): string {
-    const relay = createRelay();
+    const relay = createRelay(undefined, this.spaceId);
     copyToRelay(this.store, relay);
     return relay.getMergeableContentHashes().join(':');
   }
@@ -121,6 +135,7 @@ export class Device {
 
   private createAccess(): SyncAccess {
     return {
+      spaceId: this.spaceId,
       getTicket: (signal) => {
         this.tickets++;
         return this.getTicket(signal);

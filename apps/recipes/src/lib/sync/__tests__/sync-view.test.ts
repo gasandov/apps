@@ -38,9 +38,10 @@ const see = (
     isOnline = true,
     isWeb = true,
     tooLarge,
+    isMoving,
     now = AT,
   }: Partial<Parameters<typeof viewOfSync>[1]> = {},
-) => viewOfSync(state, { storageStatus, isOnline, isWeb, tooLarge, now });
+) => viewOfSync(state, { storageStatus, isOnline, isWeb, tooLarge, isMoving, now });
 
 it('says after a failed new code whether the one before is still good', () => {
   const { inDoubt, unchanged } = es.sync.replaceDialog;
@@ -223,6 +224,18 @@ it('says why it stopped, and lets the person try unless the device was removed',
     expect(canRetry).toBe(reason !== 'revoked' && reason !== 'spaceDeleted');
   }
   expect(new Set(views.map(({ title }) => title)).size).toBe(reasons.length);
+});
+
+it('says how to go back when a move stops for good', () => {
+  for (const reason of ['spaceDeleted', 'revoked', 'spaceFull'] as const) {
+    const [usual, moving] = [false, true].map((isMoving) =>
+      see({ status: 'stopped', reason }, { isMoving }),
+    );
+    expect(moving).toMatchObject({ title: usual.title, detail: es.sync.moving.stopped });
+    expect(usual.detail).not.toBe(es.sync.moving.stopped);
+  }
+  const other = { status: 'stopped', reason: 'tooManyConnections' } as const;
+  expect(see(other, { isMoving: true })).toEqual(see(other));
 });
 
 it('says that the recipes are still here when the cloud copy is gone', () => {

@@ -38,7 +38,8 @@ const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, nex
  * - POST /sync/devices `{ code }`: joins a space, replies `{ token }`.
  * - POST /sync/code: new code, disconnects the other devices, replies `{ code, googleRemoved }`. If this
  *   device didn't get in with the space's Google account, that way in goes too.
- * - DELETE /sync/device: disconnects this device.
+ * - DELETE /sync/device: disconnects this device. With `?moved=1` it is now in the space of a Google
+ *   account, and the others are told (`spaceMovedAt`).
  * - DELETE /sync/space: deletes the device's space with everything in it, for all its devices. After a
  *   503 `not_finished`, the room may still do it by itself; asking again does no harm.
  * - POST /sync/ticket `{ code? }`: replies `{ ticket, serverTime, spaceCreatedAt, google, spaceMovedAt?,
@@ -76,7 +77,9 @@ export function createSyncRoutes(fetcher: typeof fetch = fetch) {
 
   routes.delete('/device', async (c) => {
     const token = tokenFromHeader(c.req.header('Authorization'));
-    const removed = token && (await thenCloseRevoked(c, disconnectDevice(c.env.DB, token)));
+    const hasMoved = c.req.query('moved') === '1';
+    const removed =
+      token && (await thenCloseRevoked(c, disconnectDevice(c.env.DB, token, hasMoved)));
     return removed ? c.body(null, 204) : c.json({ error: 'invalid_token' }, 401);
   });
 

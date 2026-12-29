@@ -1,5 +1,6 @@
 import { normalizeForSearch } from '@/lib/recipe-search';
 import type { AppStore } from '@/store/create-store';
+import { photoDateOf } from '@/store/recipe-photos';
 import { MOCK_ID_PREFIX } from '@/store/synced-data';
 
 import { type BackupData, type BackupRecipe, type BackupWeek, PHOTO_FOLDER } from './backup-json';
@@ -50,7 +51,7 @@ export function collectBackup(
   // Those recently deleted too, so that they can still be recovered after a restore.
   const recipes = Object.entries(store.getTable('recipes'))
     .filter(([id]) => !id.startsWith(MOCK_ID_PREFIX))
-    .map(([id, { photoUri, deletedAt, ...recipe }]): BackupRecipe => {
+    .map(([id, { photoUri, photoPickedAt: _pickedAt, deletedAt, ...recipe }]): BackupRecipe => {
       const favorite = tables.favorites?.[id];
       const isLink = /^https?:/i.test(photoUri);
       const photo =
@@ -63,6 +64,7 @@ export function collectBackup(
         ...recipe,
         ...(photo !== undefined && { photo }),
         ...(isLink && { photoUrl: photoUri }),
+        ...(photoUri !== '' && { photoPickedAt: photoDateOf(store, id) }),
         ...(favorite !== undefined && { favoriteAt: favorite.createdAt }),
         ...(deletedAt && { deletedAt }),
         ingredients: linesOf(id)

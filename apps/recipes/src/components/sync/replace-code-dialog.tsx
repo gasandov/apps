@@ -7,8 +7,8 @@ import { DialogButton } from '@/components/sync/dialog-button';
 import { SyncCode } from '@/components/sync/sync-code';
 import { SyncQr } from '@/components/sync/sync-qr';
 import { Text } from '@/components/ui/text';
-import type { SpaceRequest } from '@/hooks/use-space-request';
 import { es } from '@/i18n/es';
+import type { SpaceRequest } from '@/lib/sync/space-request';
 import { textOfReplaceError } from '@/lib/sync/sync-view';
 
 type ReplaceCodeDialogProps = Readonly<{

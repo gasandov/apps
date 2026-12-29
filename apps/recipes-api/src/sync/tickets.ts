@@ -34,7 +34,7 @@ export type IssuedTicket =
       readonly spaceCreatedAt?: number;
       readonly google?: GoogleAccess;
       /**
-       * When a device last left this space for the one of a Google account (ms), so that the app can
+       * When a device last moved from this space to the one of a Google account (ms), so that the app can
        * suggest the same here. This space goes on working.
        */
       readonly spaceMovedAt?: number;

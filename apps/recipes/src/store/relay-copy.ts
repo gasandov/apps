@@ -15,6 +15,7 @@ import {
   type StampedStore,
   type Values,
 } from './mergeable-stamps';
+import { isPhotoHeld } from './photo-places';
 import { assertCanUpload, type Relay, spaceDateOf } from './relay';
 import { cellSyncs, MOCK_ID_PREFIX, tableSyncs, valueSyncs } from './synced-data';
 
@@ -134,7 +135,8 @@ export function differingRows(from: StampedStore, to: StampedStore): RowHashes {
  * The cells of those rows that sync and are newer than in `to`. Rows with none
  * are left out, and so is what the space of `to` can do without (`held-back.ts`).
  * That isn't pending: nothing waits for it, and it is looked at again only if the
- * row changes on either side.
+ * row changes on either side. The row of a photo also stays out until the photo is in that
+ * space (`photo-places.ts`).
  *
  * TinyBase would skip changes from too far ahead too, but still change the hash
  * of the store on every copy, and the exchange with the server would never end.
@@ -154,6 +156,7 @@ export function newerCells(
   const staysHere = (tableId: string, rowId: string, cells: Cells) =>
     spaceCreatedAt !== undefined &&
     others[tableId]?.[rowId] === undefined &&
+    tableId !== 'recipePhotos' && // The photo is there, so the room has to know that it was deleted.
     staysOut(tableId, cells, spaceCreatedAt, () => recipeDeletionTimes(from));
   /** Recipes with something held, and when the last of it can go. */
   const waitingRecipes = new Map<string, string>();
@@ -161,6 +164,9 @@ export function newerCells(
   const changes = mapIds(allCells(from, rows), (tableRows, tableId) =>
     mapIds(tableRows, (cells, rowId) => {
       const otherCells = others[tableId]?.[rowId];
+      if (tableId === 'recipePhotos' && otherCells === undefined && isPhotoHeld(from, to, rowId)) {
+        return undefined; // Not settled: it can go as soon as the photo is there, without changing.
+      }
       const heldTimes: string[] = [];
       const newer = mapIds(cells, (stamp, cellId) => {
         if (!cellSyncs(tableId, cellId) || !isNewer(stamp, otherCells?.[cellId]?.[1])) {
@@ -226,7 +232,11 @@ export function newerValues(from: StampedStore, to: StampedStore, clock: CopyClo
 }
 
 /** The cells of a recipe that the relay may not have, and their defaults. */
-const MAY_BE_MISSING = { photoUri: { value: '' }, deletedAt: { value: null } } as const;
+const MAY_BE_MISSING = {
+  photoUri: { value: '' },
+  photoPickedAt: { value: 0 },
+  deletedAt: { value: null },
+} as const;
 
 /**
  * Finishes bringing back deleted rows, which only happens to sample recipes (see
