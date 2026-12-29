@@ -1,7 +1,7 @@
-import { countNested, MAX_RECORD, SYNC_MESSAGE_LIMITS } from '@apps/shared';
+import { countNested, MAX_RECORD, MAX_ROOM, SYNC_MESSAGE_LIMITS } from '@apps/shared';
 import type { CellOrUndefined } from 'tinybase';
 
-export { bytesOf, MAX_RECORD, weighCell, weighKey, weighRecord } from '@apps/shared';
+export { bytesOf, MAX_RECORD, MAX_ROOM, weighCell, weighKey, weighRecord } from '@apps/shared';
 export { countNested };
 
 /** The cells of a record as `[time, value]`, or `[time]` for a deleted one. */
@@ -13,13 +13,6 @@ export type Cells = Readonly<Record<string, readonly [time: string, value?: Cell
  */
 export const DAILY_ROWS = 2_000;
 
-/**
- * How much a room weighs, as `weighRecord` measures it (`packages/shared`). A room at the limit
- * holds about 900 full recipes (12 ingredients and 8 steps) and works within 104 of its 128 MB, even
- * if a text has an emoji or the like, which makes the whole download take double. It also stays below
- * the 16 MB that TinyBase's client accepts.
- */
-export const MAX_ROOM = 49_500_000;
 /** Records spread evenly, so only a hostile client gets here. */
 export const MAX_BUCKET = 6_000_000;
 /**

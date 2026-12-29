@@ -210,6 +210,20 @@ describe('a large upload', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  it('sends a photo once the server has its recipe, however small both are', async () => {
+    const device = newDevice(fillWith(1));
+    const [recipeId = ''] = device.store.getRowIds('recipes');
+    device.store.setRow('recipePhotos', 'one', { recipeId, pickedAt: 1, replacedAt: null });
+    const seen: string[][] = [];
+    device.onStep = (step) => {
+      if (step === 'send') seen.push(space.server.getTableIds().sort());
+    };
+    device.connect();
+    await pass(MINUTE);
+    expect(seen).toEqual([[], ['recipeIngredients', 'recipeSteps', 'recipes']]);
+    expect(space.server.getRowIds('recipePhotos')).toEqual(['one']);
+  });
+
   it('takes a smaller size for the next parts', async () => {
     const device = newDevice(fillWith(30));
     let parts = 0;

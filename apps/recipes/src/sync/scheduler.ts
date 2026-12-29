@@ -145,7 +145,7 @@ export function createSyncScheduler({
     cancelTimer = delay === undefined ? undefined : setTimer(() => void run(), delay);
   }
 
-  /** Before sending more, and at the end: TinyBase would join it with what is still on its way. */
+  /** At the start and at the end. */
   async function confirmIfLarge() {
     if (delivery.unconfirmed() > partSize / 2) {
       await delivery.confirm();
@@ -165,7 +165,7 @@ export function createSyncScheduler({
   }
 
   async function exchangeAll() {
-    for (let isDone = false; !isDone;) {
+    for (let isDone = false, isFirst = true; !isDone; isFirst = false) {
       if (needsFirstDownload(relay)) {
         await runFirstSync(
           { store, relay, channel, delivery, waits },
@@ -175,7 +175,9 @@ export function createSyncScheduler({
         );
       } else {
         await receive();
-        await confirmIfLarge();
+        // Before each part, however small the last one was: TinyBase would join it with what is
+        // still on its way, and the room refuses a whole message.
+        await (isFirst ? confirmIfLarge() : delivery.confirm());
         await waits.until(channel.isIdle, channel.watch);
         isDone = sendPart();
       }

@@ -33,6 +33,13 @@ export const SYNC_PING = {
 const CELL_WEIGHT = 200;
 const RECORD_WEIGHT = 450;
 const TEXT_WEIGHT = 4;
+/**
+ * How much a room weighs, as `weighRecord` measures it. A room at the limit holds about 900 full
+ * recipes (12 ingredients and 8 steps), or 888 with a photo each, and works within 104 of its 128 MB,
+ * even if a text has an emoji or the like, which makes the whole download take double. It also stays
+ * below the 16 MB that TinyBase's client accepts.
+ */
+export const MAX_ROOM = 49_500_000;
 /** About 120 KB of text. */
 export const MAX_RECORD = 500_000;
 
