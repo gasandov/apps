@@ -32,7 +32,7 @@ function namesOf(names: readonly string[]): string {
   return `: ${rest > 0 ? es.backup.andMore(list, rest) : list}`;
 }
 
-const KINDS = ['recipe', 'photo', 'cloudPhoto', 'week', 'duplicate'] as const;
+const KINDS = ['recipe', 'photo', 'cloudPhoto', 'leftPhoto', 'week', 'duplicate'] as const;
 
 /** One line for each kind of problem, with some of the names. */
 export function problemLines(

@@ -1,6 +1,6 @@
 import { normalizeForSearch } from '@/lib/recipe-search';
 import type { AppStore } from '@/store/create-store';
-import { photoDateOf, photosToShow } from '@/store/recipe-photos';
+import { type CloudPhotoOfRecipe, photoDateOf, photosToShow } from '@/store/recipe-photos';
 import { MOCK_ID_PREFIX } from '@/store/synced-data';
 
 import { type BackupData, type BackupRecipe, type BackupWeek, PHOTO_FOLDER } from './backup-json';
@@ -48,6 +48,8 @@ export function collectBackup(
   photos: readonly PhotoToPack[];
   /** The titles of the recipes whose photo is another device's, and not on this one yet. */
   cloudOnly: readonly string[];
+  /** The same, but of a space that this device left, so it can't get it. */
+  leftBehind: readonly string[];
 }> {
   const tables = store.getTables();
   const linesOf = rowsBy(store.getTable('recipeIngredients'), (line) => line.recipeId);
@@ -114,8 +116,17 @@ export function collectBackup(
       })),
   }));
   const shown = photosToShow(store, spaceId, now);
-  const cloudOnly = recipes
-    .filter(({ id }) => shown.get(id)?.shown?.kind === 'remote')
-    .map(({ title }) => title);
-  return { data: { createdAt: now, recipes, weeks }, photos, cloudOnly };
+  const titlesOf = (isMissing: (photo: CloudPhotoOfRecipe) => boolean) =>
+    recipes
+      .filter(({ id }) => {
+        const photo = shown.get(id);
+        return photo !== undefined && isMissing(photo);
+      })
+      .map(({ title }) => title);
+  return {
+    data: { createdAt: now, recipes, weeks },
+    photos,
+    cloudOnly: titlesOf((photo) => photo.shown?.kind === 'remote'),
+    leftBehind: titlesOf((photo) => photo.shown === undefined && photo.current.length > 0),
+  };
 }

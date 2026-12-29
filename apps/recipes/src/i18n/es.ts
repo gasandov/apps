@@ -211,11 +211,16 @@ export const es = {
           : `No pudimos leer ${count} recetas de la copia`,
       photo: (count: number) =>
         count === 1 ? 'No pudimos recuperar 1 foto' : `No pudimos recuperar ${count} fotos`,
-      /** Only when making one. Opening the recipe with a connection brings its photo. */
+      /** Only when making one. With a connection, the next one offers to download them. */
       cloudPhoto: (count: number) =>
         count === 1
-          ? 'Falta 1 foto que está solo en la nube. Abre su receta para descargarla y haz otra copia'
-          : `Faltan ${count} fotos que están solo en la nube. Abre sus recetas para descargarlas y haz otra copia`,
+          ? 'Falta 1 foto que está solo en la nube. Para incluirla, conéctate a internet y haz otra copia'
+          : `Faltan ${count} fotos que están solo en la nube. Para incluirlas, conéctate a internet y haz otra copia`,
+      /** Of the devices that it synced with before. */
+      leftPhoto: (count: number) =>
+        count === 1
+          ? 'Falta 1 foto que se quedó en tus otros dispositivos, porque este ya no se sincroniza con ellos'
+          : `Faltan ${count} fotos que se quedaron en tus otros dispositivos, porque este ya no se sincroniza con ellos`,
       week: (count: number) =>
         count === 1
           ? 'No pudimos leer parte del menú de 1 semana'
@@ -255,6 +260,25 @@ export const es = {
       message:
         'Puedes usar la app, pero lo que hagas se perderá al cerrarla o recargarla. Revisa si tu navegador bloquea el almacenamiento o si estás en modo privado.',
     },
+  },
+  /** Before something after which this device can't get the full photos that it lacks. */
+  missingPhotos: {
+    title: (count: number) =>
+      count === 1
+        ? 'Falta descargar 1 foto en este dispositivo'
+        : `Falta descargar ${count} fotos en este dispositivo`,
+    coming: (count: number) =>
+      count === 1 ? 'Descargando la última foto…' : `Descargando… Faltan ${count} fotos.`,
+    loss: {
+      backup: 'Si sigues sin descargarlas, no irán en la copia.',
+      leave:
+        'Si sigues sin descargarlas, aquí ya no podrás verlas en tamaño completo ni guardarlas en una copia.',
+      delete:
+        'Si sigues sin descargarlas, puede que las pierdas: tal vez no están completas en ningún otro dispositivo.',
+    },
+    download: 'Descargar las fotos',
+    stuck: 'Ahora no podemos descargarlas. Revisa tu conexión o inténtalo más tarde.',
+    done: 'Las fotos ya están en este dispositivo.',
   },
   deviceStorage: {
     section: 'Almacenamiento',

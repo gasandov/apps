@@ -307,7 +307,7 @@ export function photosToSend(store: AppStore, spaceId: string, now: number): Pho
     ([photoId, { recipeId = '', photoUri = '', pickedAt = 0 }]) =>
       store.hasRow('recipes', recipeId) &&
       !isCurrentHere.has(photoId) &&
-      photoCells(store, photoId) === undefined
+      !isPhotoIn(store, photoId, spaceId)
         ? [{ photoId, recipeId, photoUri, pickedAt: Math.min(pickedAt, now) }]
         : [],
   );
@@ -319,14 +319,15 @@ export function photosToSend(store: AppStore, spaceId: string, now: number): Pho
 }
 
 /**
- * Changes the photo of a recipe with `change`, and if that leaves behind one that the space doesn't
- * have yet, remembers it: this device has the only copy, so it still goes up, as a replaced one.
+ * Changes the photo of a recipe with `change`, and remembers the one that it leaves behind if the space
+ * doesn't have it: this device may have the only copy, so its file stays and it still goes up, as a
+ * replaced one. Out of a space only if the person was seeing another one (`shownUri`), as then they
+ * didn't choose to lose it.
  */
 export function rememberUnsent(
   store: AppStore,
   recipeId: string,
-  spaceId: SpaceId,
-  now: number,
+  { spaceId, shownUri, now }: Readonly<{ spaceId: SpaceId; shownUri: string; now: number }>,
   change: () => void,
 ): void {
   const before = localPhoto(store, recipeId, spaceId, now);
@@ -334,12 +335,11 @@ export function rememberUnsent(
   const { photoUri, photoPickedAt } = store.getRow('recipes', recipeId);
   const photoId = photoIdOf(before?.photoUri ?? '');
   if (
-    spaceId === undefined ||
     before === undefined ||
     photoId === undefined ||
     before.photoUri === photoUri ||
-    recipeId.startsWith(MOCK_ID_PREFIX) ||
-    photoCells(store, photoId) !== undefined
+    (spaceId === undefined && before.photoUri === shownUri) ||
+    recipeId.startsWith(MOCK_ID_PREFIX)
   ) {
     return;
   }

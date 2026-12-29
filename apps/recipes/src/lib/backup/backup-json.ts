@@ -75,9 +75,10 @@ export type BackupProblem = Readonly<{
    * - `duplicate`: the file has it twice, and the most recent one counts.
    * - `photo`: missing or damaged. The recipe itself is fine.
    * - `cloudPhoto`: another device picked it, and this one hasn't downloaded it.
+   * - `leftPhoto`: the same, of a space that this device left.
    * - `week`: something in the menu of the week that starts on `name`.
    */
-  kind: 'recipe' | 'duplicate' | 'photo' | 'cloudPhoto' | 'week';
+  kind: 'recipe' | 'duplicate' | 'photo' | 'cloudPhoto' | 'leftPhoto' | 'week';
   /** The recipe's title, or '' if not even that can be read. */
   name: string;
 }>;

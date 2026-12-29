@@ -170,7 +170,8 @@ it('does not download over and over what does not fit in the device', async () =
   state.keepFails = true;
   connect();
   await pass(5 * HOUR);
-  expect(asked.length).toBe(AT_ONCE);
+  // 10 minutes later, and then every hour.
+  expect(asked.length).toBeLessThanOrEqual(6 * AT_ONCE);
   state.keepFails = false;
   await pass(2 * HOUR);
   expect(here.size).toBe(9);

@@ -53,10 +53,10 @@ it('names a few of the recipes with a problem', () => {
 it('says how to bring the photos that are only in the cloud', () => {
   const inCloud = (name: string) => ({ kind: 'cloudPhoto', name }) as const;
   expect(problemLines([inCloud('Mole')], 'making')).toEqual([
-    'Falta 1 foto que está solo en la nube. Abre su receta para descargarla y haz otra copia: «Mole».',
+    'Falta 1 foto que está solo en la nube. Para incluirla, conéctate a internet y haz otra copia: «Mole».',
   ]);
   expect(problemLines([inCloud('A'), inCloud('B')], 'making')).toEqual([
-    'Faltan 2 fotos que están solo en la nube. Abre sus recetas para descargarlas y haz otra copia: «A», «B».',
+    'Faltan 2 fotos que están solo en la nube. Para incluirlas, conéctate a internet y haz otra copia: «A», «B».',
   ]);
 });
 

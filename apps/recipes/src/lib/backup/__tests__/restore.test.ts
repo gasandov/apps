@@ -1220,7 +1220,8 @@ describe('a photo that is only in the cloud', () => {
     const make = (spaceId?: string) =>
       writeBackup({ ...device, spaceId, write: async () => undefined, now });
     expect((await make(SPACE)).problems).toEqual([{ kind: 'cloudPhoto', name: 'Mole' }]);
-    expect((await make()).problems).toEqual([]);
+    // Nor after leaving the space, and then nothing can bring it.
+    expect((await make()).problems).toEqual([{ kind: 'leftPhoto', name: 'Mole' }]);
   });
 
   it('counts as one that the recipe has when a backup is restored', async () => {

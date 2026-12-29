@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import { AppDialog } from '@/components/app-dialog';
 import { CardButton } from '@/components/card-button';
 import { ConfirmActions } from '@/components/confirm-dialog';
+import { MissingPhotos } from '@/components/recipes/missing-photos';
 import { Announcer } from '@/components/sync/announcer';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { HStack } from '@/components/ui/hstack';
@@ -126,6 +127,7 @@ export function DeleteDataDialog({
       {canAsk ? (
         <>
           {isBehind ? <Text bold>{texts.behind}</Text> : null}
+          <MissingPhotos before="delete" />
           <Text>{mayHaveGoogle ? texts.cloudWithGoogle : texts.cloud}</Text>
           <Text>{texts.devices}</Text>
           <Text>{texts.pending}</Text>

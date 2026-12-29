@@ -57,7 +57,7 @@ export function updateRecipeAndPhoto(
   const picked = input.photoUri ?? '';
   const isOfCloud = isCloudPhoto(store, shownPhoto) || isCloudPhoto(store, previous);
   const photoUri = isOfCloud && picked === shownPhoto ? previous : picked;
-  rememberUnsent(store, recipeId, spaceId, now(), () => {
+  rememberUnsent(store, recipeId, { spaceId, shownUri: shownPhoto, now: now() }, () => {
     updateRecipe(store, recipeId, { ...input, photoUri });
   });
   if (picked === '' && shownPhoto !== '') {

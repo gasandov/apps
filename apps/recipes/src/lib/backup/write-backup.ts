@@ -56,7 +56,7 @@ export async function writeBackup({
   limits = BACKUP_LIMITS,
 }: WriteBackupOptions): Promise<WrittenBackup> {
   const time = now();
-  const { data, photos, cloudOnly } = collectBackup(store, time, spaceId);
+  const { data, photos, cloudOnly, leftBehind } = collectBackup(store, time, spaceId);
   const text = backupToJson(data);
   const json = strToU8(text);
   if (
@@ -71,7 +71,10 @@ export async function writeBackup({
     kind: 'recipe',
     name: title,
   }));
-  problems.push(...cloudOnly.map((name) => ({ kind: 'cloudPhoto', name }) as const));
+  problems.push(
+    ...cloudOnly.map((name) => ({ kind: 'cloudPhoto', name }) as const),
+    ...leftBehind.map((name) => ({ kind: 'leftPhoto', name }) as const),
+  );
   const restorable = data.recipes.filter((recipe) => !damaged.has(recipe));
   const recentlyDeleted = restorable.filter(({ deletedAt }) => deletedAt !== undefined).length;
 
