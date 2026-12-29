@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { hasRecipe, moveToRecentlyDeleted, recoverRecipe } from '@/store/recently-deleted';
+import { deleteRecipe } from '@/store/recipes';
 import { SYNCED, until } from './device';
 import { fillWith, recipe } from './recipes';
 import { GOOGLE_ON, useSpaces } from './spaces';
@@ -140,6 +142,57 @@ it.each(['before', 'after'])('goes back to the old space %s the first sync', asy
   await untilHas(titlesOf(mover).map(String), other);
   expect(placeOf(other).google).toBe('none');
   for (const app of [mover, other]) expect(placeOf(app).spaceMovedAt).toBeUndefined();
+});
+
+it.each(['for 30 days', 'for good'])(
+  'takes along what was deleted %s in the account, as the person was told',
+  async (how) => {
+    const account = `deleted ${how}`;
+    const { owner, mover, other } = await addAll(account);
+    // Two devices of the old space: the first one stays in the account, and deletes there.
+    expect(await move(other, account)).toEqual({ entered: true });
+    await other.connect();
+    await untilHas([...HOME, ...CLOUD], owner, other);
+    const { store } = other.device;
+    const victim = store
+      .getRowIds('recipes')
+      .find((id) => store.getCell('recipes', id, 'title') === HOME[0]);
+    if (victim === undefined) throw new Error('No recipe');
+    if (how === 'for good') deleteRecipe(store, victim);
+    else moveToRecentlyDeleted(store, victim);
+    const isDeleted = (app: App) => () => {
+      expect(app.device.state).toEqual(SYNCED);
+      expect(hasRecipe(app.device.store, victim)).toBe(false);
+      // Whether it can still be recovered.
+      expect(app.device.store.hasRow('recipes', victim)).toBe(how !== 'for good');
+    };
+    await until(isDeleted(owner));
+
+    const stays = addApp();
+    await stays.membership.joinSpace(placeOf(mover).code ?? '');
+    await stays.connect();
+    await untilHas(HOME, stays);
+    expect(await move(mover, account)).toEqual({ entered: true });
+    await mover.connect();
+    await until(isDeleted(mover));
+    expect(hasRecipe(stays.device.store, victim)).toBe(true);
+    expect(await mover.membership.goBack(placeOf(mover).id)).toEqual({});
+    await mover.connect();
+    await until(isDeleted(stays));
+    if (how === 'for good') return;
+    recoverRecipe(stays.device.store, victim);
+    await until(() => expect(hasRecipe(mover.device.store, victim)).toBe(true));
+  },
+);
+
+it('stays in the account when the old space no longer has this device', async () => {
+  const { owner, mover, other } = await addAll('replaced');
+  expect(await move(mover, 'replaced')).toEqual({ entered: true });
+  expect(await other.membership.replaceCode()).toHaveProperty('code');
+  expect(await mover.membership.goBack(placeOf(mover).id)).toEqual({ error: 'old_place_gone' });
+  expect(placeOf(mover).isMoving).toBeUndefined();
+  await mover.connect();
+  await untilHas([...HOME, ...CLOUD], owner, mover);
 });
 
 it('goes back also from a space that was deleted meanwhile', async () => {

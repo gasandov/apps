@@ -935,11 +935,13 @@ export const es = {
           'Este dispositivo todavía no está al día. Mejor espera a que diga «Sincronizado»: lo que tus otros dispositivos subieron y aquí no ha llegado no se juntará, y lo que falta por subir no les llegará a ellos.',
         others:
           'Tus otros dispositivos seguirán con las recetas de antes, sin sincronizarse con este, hasta que también los cambies. Las recetas de antes no se borran de la nube.',
-        code: 'Si ningún dispositivo se queda con ellas, solo podrás volver a abrirlas o eliminarlas de la nube con este código. Guárdalo:',
+        /** Before all the rest, with the code below it. */
+        saveCode: 'Antes de cambiar, guarda el código de tus recetas de ahora:',
+        code: 'Si ningún dispositivo se queda con las recetas de antes, solo podrás volver a abrirlas o eliminarlas de la nube con ese código.',
         codeOrAccount:
-          'Si ningún dispositivo se queda con ellas, solo podrás volver a abrirlas o eliminarlas de la nube con este código o con la cuenta de Google que hoy las abre. Guárdalo:',
+          'Si ningún dispositivo se queda con las recetas de antes, solo podrás volver a abrirlas o eliminarlas de la nube con ese código o con la cuenta de Google que hoy las abre.',
         noCode:
-          'Este dispositivo no tiene el código de las recetas de antes. Si ningún dispositivo se queda con ellas, tal vez no puedas volver a abrirlas ni eliminarlas de la nube. Si te importa, cancela y antes genera un código nuevo.',
+          'Este dispositivo no tiene el código de tus recetas de ahora. Si ningún dispositivo se queda con ellas, tal vez no puedas volver a abrirlas ni eliminarlas de la nube. Si te importa, cancela y antes genera un código nuevo.',
         confirm: 'Cambiar a mi cuenta',
       },
       doneTitle: 'Tu cuenta ya abre tus recetas',
@@ -993,14 +995,21 @@ export const es = {
         'Este dispositivo volverá a sincronizarse con las recetas de antes y dejará las de tu cuenta, que no se borran de la nube.',
       merged:
         'Lo que ya se juntó se queda en este dispositivo y también se subirá con las de antes.',
+      /** A deletion wins in both spaces (decision 0024). */
+      deleted:
+        'Si alguna de tus recetas se eliminó en las de tu cuenta, también se eliminará en las de antes, en todos tus dispositivos. Podrás recuperarla en «Eliminadas recientemente» durante 30 días desde que se eliminó, salvo que ya se haya eliminado para siempre.',
       confirm: 'Volver',
+      pending: 'Volviendo…',
     },
-    /** Another device left this space for the one of a Google account. */
+    /** After trying to go back. */
+    oldPlaceGone:
+      'No pudimos volver: este dispositivo ya no puede abrir las recetas de antes, porque alguien generó un código nuevo o las eliminó de la nube. Sigue con las de tu cuenta, y sus recetas no se borraron. Si tienes el código nuevo de las de antes, desconecta este dispositivo y únelo con él.',
+    /** Another device left this space for the one of a Google account. It may be back: nobody knows. */
     spaceMoved: {
       withGoogle:
-        'Uno de tus dispositivos cambió a las recetas de una cuenta de Google, y ya no se sincroniza con este. Si quieres cambiar este también, toca «Continuar con Google» y entra con la misma cuenta.',
+        'Uno de tus dispositivos cambió a las recetas de una cuenta de Google. Mientras siga con ellas, no se sincroniza con este. Si quieres cambiar este también, toca «Continuar con Google» y entra con la misma cuenta.',
       withCode:
-        'Uno de tus dispositivos cambió a las recetas de una cuenta de Google, y ya no se sincroniza con este. Si quieres cambiar este también, genera un código en aquel dispositivo, desconecta este y únelo con ese código. Sus recetas y fotos se conservan.',
+        'Uno de tus dispositivos cambió a las recetas de una cuenta de Google. Mientras siga con ellas, no se sincroniza con este. Si quieres cambiar este también, genera un código en aquel dispositivo, desconecta este y únelo con ese código. Sus recetas y fotos se conservan.',
     },
     disconnectDialog: {
       title: '¿Dejar de sincronizar?',
@@ -1288,8 +1297,9 @@ export const es = {
       spaceMoved: {
         title: 'Un dispositivo cambió a una cuenta de Google',
         browser:
-          'Ya no se sincroniza con este. En Ajustes puedes cambiar este también a la misma cuenta.',
-        phone: 'Ya no se sincroniza con este. En Ajustes te decimos cómo cambiar este también.',
+          'Mientras siga ahí, no se sincroniza con este. En Ajustes puedes cambiar este también a la misma cuenta.',
+        phone:
+          'Mientras siga ahí, no se sincroniza con este. En Ajustes te decimos cómo cambiar este también.',
       },
       open: 'Ver en Ajustes',
     },
