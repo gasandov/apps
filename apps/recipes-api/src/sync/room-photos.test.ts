@@ -139,7 +139,10 @@ async function setup() {
   }
   async function sync(device: MergeableStore) {
     send(device);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // Until it is saved, which a slow computer takes longer to do. Some tests never let it.
+    for (let turn = 0; turn === 0 || (turn < 200 && !records.isSaved()); turn++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     await looking;
   }
 

@@ -270,11 +270,10 @@ export const es = {
     coming: (count: number) =>
       count === 1 ? 'Descargando la última foto…' : `Descargando… Faltan ${count} fotos.`,
     loss: {
-      backup: 'Si sigues sin descargarlas, no irán en la copia.',
-      leave:
-        'Si sigues sin descargarlas, aquí ya no podrás verlas en tamaño completo ni guardarlas en una copia.',
+      backup: 'Lo que no descargues no irá en la copia.',
+      leave: 'Lo que no descargues ya no se verá aquí en tamaño completo ni irá en tus copias.',
       delete:
-        'Si sigues sin descargarlas, puede que las pierdas: tal vez no están completas en ningún otro dispositivo.',
+        'Lo que no descargues se puede perder: tal vez no está completo en ningún otro dispositivo.',
     },
     download: 'Descargar las fotos',
     stuck: 'Ahora no podemos descargarlas. Revisa tu conexión o inténtalo más tarde.',
