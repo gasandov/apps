@@ -93,7 +93,7 @@ async function expire(
   { storage, memory, readClock }: ExpiryOptions,
   { key, afterMs, marks, deleteThem, isThere }: Expiring,
 ): Promise<readonly string[]> {
-  if (!isTimeToLook(marks(), memory.getItem(key), readClock())) {
+  if (!isTimeToLook(marks(), () => parseClock(memory.getItem(key)), readClock())) {
     return [];
   }
   // Saving also brings what other tabs did, such as recovering one. And if nothing can
@@ -165,7 +165,7 @@ export async function deleteExpiredPhotos(options: ExpiryOptions): Promise<reado
 
 function isTimeToLook(
   marks: ReturnType<Expiring['marks']>,
-  clockText: string | null,
+  readLast: () => ReturnType<typeof parseClock>,
   reading: ClockReading | undefined,
 ): boolean {
   if (reading === undefined) {
@@ -175,7 +175,7 @@ function isTimeToLook(
   if (marks.length === 0 && !isServer) {
     return false;
   }
-  const { last, hasSynced, seen } = parseClock(clockText);
+  const { last, hasSynced, seen } = readLast();
   if (isServer && !hasSynced) {
     return true;
   }
