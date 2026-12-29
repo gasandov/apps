@@ -13,6 +13,6 @@ description: Implement one planned task as a branch and pull request with code, 
 
 ## Keep output small
 Never read full logs. Run checks quietly and look only at failures:
-- Tests: run the whole suite once with a quiet reporter and `2>&1 | tail -n 40`. If something fails, re-run only the failing tests (`pnpm test -- <path or -t name>`), not the full suite.
+- Tests: run only those that the change touches, once (`pnpm test:related` after committing; CI runs them all), with `2>&1 | tail -n 40`. If something fails, re-run only the failing tests (`pnpm test -- <path or -t name>`), not the full suite.
 - Lint, type check, install and builds: pipe through `tail -n 30` (or `grep -E "error|warning" | head -n 30`). Don't print passing results.
 - Read only the lines or files you need (`Read` with offset/limit, `grep -n`); don't `cat` large files or whole diffs. Use `git diff --stat` first.
