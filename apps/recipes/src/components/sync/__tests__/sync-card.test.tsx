@@ -145,6 +145,7 @@ const mockInside = ({ children }: PropsWithChildren) => children;
 jest.mock('react-native', () => ({
   Platform: { OS: 'web' },
   View: mockInside,
+  Image: () => null,
   AppState: {
     addEventListener(_event: string, listener: (state: string) => void) {
       mockAway.appState = listener;

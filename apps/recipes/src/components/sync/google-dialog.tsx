@@ -7,6 +7,7 @@ import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { ConfirmActions } from '@/components/confirm-dialog';
 import { Announcer } from '@/components/sync/announcer';
 import { DialogButton } from '@/components/sync/dialog-button';
+import { GoogleButton } from '@/components/sync/google-button';
 import { NewSpaceCode } from '@/components/sync/new-space-code';
 import { SyncCode } from '@/components/sync/sync-code';
 import { HStack } from '@/components/ui/hstack';
@@ -149,15 +150,24 @@ export function GoogleDialog({
     if (status === 'failed' && entry.error === 'already_member') {
       return <DialogButton label={strings.close} onPress={onClose} />; // Another tab did it.
     }
-    const canRetry = status === 'failed' && entry.retry !== undefined;
+    if (status === 'failed' && entry.retry !== undefined) {
+      return (
+        <ConfirmActions
+          confirmLabel={strings.retry}
+          cancelLabel={strings.cancel}
+          onConfirm={onRetry}
+          onCancel={onClose}
+        />
+      );
+    }
     return (
-      <ConfirmActions
-        confirmLabel={canRetry ? strings.retry : strings.continueWithGoogle}
-        cancelLabel={strings.cancel}
-        busyLabel={status === 'leaving' ? texts.leaving : undefined}
-        onConfirm={canRetry ? onRetry : onLeave}
-        onCancel={onClose}
-      />
+      <HStack space="md" className="flex-wrap justify-end">
+        <CardButton label={strings.cancel} onPress={onClose} />
+        <GoogleButton
+          busyLabel={status === 'leaving' ? texts.leaving : undefined}
+          onPress={onLeave}
+        />
+      </HStack>
     );
   }
 

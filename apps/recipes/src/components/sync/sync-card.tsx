@@ -14,6 +14,7 @@ import {
 } from '@/components/sync/delete-data-dialog';
 import { DisconnectDialog, type Leaving } from '@/components/sync/disconnect-dialog';
 import { DialogButton } from '@/components/sync/dialog-button';
+import { GoogleButton } from '@/components/sync/google-button';
 import { GoogleDialog } from '@/components/sync/google-dialog';
 import { GoogleSection } from '@/components/sync/google-section';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
@@ -445,9 +446,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
           {cannotStart === undefined ? (
             <HStack space="md" className="flex-wrap">
               {/* Both are as good a way to start. */}
-              {google.isOffered ? (
-                <CardButton isMain label={strings.continueWithGoogle} onPress={openGoogle} />
-              ) : null}
+              {google.isOffered ? <GoogleButton onPress={openGoogle} /> : null}
               <CardButton
                 isMain
                 label={strings.create}

@@ -53,6 +53,13 @@ The first plan was that the server moved every device to the Google space and th
 - **Phones open Google with `expo-web-browser`**, Expo's free library for it. The other option was the phone's own browser, with a clumsier way back. It needs a new phone build. How the answer gets back safely is still open (S7.3).
 - **Better Auth stays** ([0005](0005-sign-in.md)), behind one file of ours. If its first request after a pause goes over the free plan's 10 ms of CPU on Cloudflare, we replace that file with our own code.
 
+## Amendment: Google's logo on its button (2026-12-28)
+The owner approved Google's official logo on «Continuar con Google», as an exception to the rule of theme colors only, and only there. The other option was the text alone.
+
+- **What Google asks** ([branding guidelines](https://developers.google.com/identity/branding-guidelines), read on 2026-12-28): its own «G» with its size and colors unchanged, never without the text, in a button of the light, dark or neutral style, with the same weight as the other ways in.
+- **What the app does** (`google-button.tsx`): Google's light style in the light theme and its dark one in the dark theme. The two logos are files of [Google's download](https://developers.google.com/static/identity/images/signin-assets.zip), copied as they are (icon only, square, Android and web, @4x). The button's colors are the `google` tokens of `global.css`.
+- **A difference to know before Google verifies the app:** Google asks for the font Google Sans Medium, 14/20. The button uses the app's DM Sans Medium at 14/20, as another font would be one more download for everybody. If the verification doesn't accept it, add that font only for this button.
+
 ## Consequences
 - Sync no longer requires an account, and the sync code can ship before any Google setup.
 - Anyone with the code can see and change the recipes until it is replaced. The app must say so.

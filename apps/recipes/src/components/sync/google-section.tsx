@@ -1,4 +1,5 @@
 import { CardButton } from '@/components/card-button';
+import { GoogleButton } from '@/components/sync/google-button';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
 import { es } from '@/i18n/es';
@@ -21,7 +22,7 @@ export function GoogleSection({
   onSignIn,
   onUnlink,
 }: GoogleSectionProps) {
-  const { google: texts, spaceMoved, continueWithGoogle } = es.sync;
+  const { google: texts, spaceMoved } = es.sync;
   const hasMoved = spaceMovedAt !== undefined;
   return (
     <>
@@ -30,9 +31,7 @@ export function GoogleSection({
         <>
           {hasMoved ? null : <Text>{texts[google]}</Text>}
           <HStack space="md" className="flex-wrap">
-            {google === 'this_device' ? null : (
-              <CardButton isMain={hasMoved} label={continueWithGoogle} onPress={onSignIn} />
-            )}
+            {google === 'this_device' ? null : <GoogleButton onPress={onSignIn} />}
             {google === 'none' ? null : <CardButton label={texts.unlink} onPress={onUnlink} />}
           </HStack>
         </>
