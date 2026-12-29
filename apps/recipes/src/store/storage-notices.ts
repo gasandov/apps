@@ -46,6 +46,8 @@ type NoticeFacts = Readonly<{
   /** Sync needs the person, who hasn't been told where they are now. */
   hasSyncProblem: boolean;
   hasLostRecipes: boolean;
+  /** Photos of this device stay only here, and the person hasn't been told. */
+  hasPhotosFull?: boolean;
 }>;
 
 /**
@@ -59,7 +61,8 @@ export function firstNotice({
   storage,
   hasSyncProblem,
   hasLostRecipes,
-}: NoticeFacts): 'storage' | 'syncProblem' | 'lostRecipes' | undefined {
+  hasPhotosFull = false,
+}: NoticeFacts): 'storage' | 'syncProblem' | 'lostRecipes' | 'photosFull' | undefined {
   if (storage !== undefined && storage !== 'lowSpace' && storage !== 'firstRecipes') {
     return 'storage';
   }
@@ -69,5 +72,8 @@ export function firstNotice({
   if (hasSyncProblem) {
     return 'syncProblem';
   }
-  return storage === undefined ? undefined : 'storage';
+  if (storage !== undefined) {
+    return 'storage';
+  }
+  return hasPhotosFull ? 'photosFull' : undefined;
 }

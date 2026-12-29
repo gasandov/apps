@@ -60,6 +60,7 @@ const SYNCED_VALUES = {
   sampleRecipesAdded: false,
   // The notice is about this device, so each one shows its own.
   storageNoticeDismissed: false,
+  photosFullDismissed: false,
 } satisfies Record<keyof AppSchemas[1], boolean>;
 
 /** Development mock recipes and their rows have ids that start with this, and never sync. */

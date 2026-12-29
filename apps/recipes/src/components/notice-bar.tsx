@@ -13,15 +13,20 @@ import { useSyncNotices } from '@/components/sync/app-sync';
 import { LostRecipesNotice } from '@/components/sync/lost-recipes-notice';
 import { Button, ButtonText } from '@/components/ui/button';
 import { HStack } from '@/components/ui/hstack';
+import { useMembership } from '@/hooks/use-membership';
+import { useIsPhotoSpaceFull } from '@/hooks/use-shown-photo';
 import { es } from '@/i18n/es';
 import { SYNC_SECTION } from '@/lib/sync/sync-link';
 import { type SyncProblem, textOfProblem } from '@/lib/sync/sync-problem';
+import { useValue } from '@/store/hooks';
 import { firstNotice } from '@/store/storage-notices';
+import { useAppStore } from '@/store/store-provider';
 
 /** The one notice of the app, above the tab bar, or nothing (see `firstNotice`). */
 export function NoticeBar() {
   const storage = useStorageNotice();
   const { problem, lost } = useSyncNotices();
+  const fullSpaceId = useFullSpaceId();
   // The sync card in Ajustes already says it.
   const inSettings = usePathname() === '/settings';
   /** The last problem that was read aloud. It is the same object while it goes on. */
@@ -30,6 +35,7 @@ export function NoticeBar() {
     storage: storage?.notice,
     hasSyncProblem: problem !== undefined && !inSettings,
     hasLostRecipes: lost.recipes.length > 0,
+    hasPhotosFull: fullSpaceId !== undefined,
   });
   switch (first) {
     case 'storage':
@@ -45,9 +51,35 @@ export function NoticeBar() {
       );
     case 'lostRecipes':
       return <LostRecipesNotice />;
+    case 'photosFull':
+      return fullSpaceId === undefined ? null : <PhotosFullNotice spaceId={fullSpaceId} />;
     case undefined:
       return null;
   }
+}
+
+/** The space of this device, if no more photos fit in the cloud and the person hasn't read it. */
+function useFullSpaceId(): string | undefined {
+  const membership = useMembership();
+  const isFull = useIsPhotoSpaceFull();
+  const dismissed = useValue('photosFullDismissed');
+  return isFull && membership.status === 'member' && membership.id !== dismissed
+    ? membership.id
+    : undefined;
+}
+
+/** Says once for each space that the new photos stay on this device. */
+function PhotosFullNotice({ spaceId }: Readonly<{ spaceId: string }>) {
+  const store = useAppStore();
+  return (
+    <BannerFrame
+      actions={
+        <DismissButton onPress={() => void store.setValue('photosFullDismissed', spaceId)} />
+      }
+    >
+      <Notice {...es.sync.photosFull} icon="circle-info" role="status" />
+    </BannerFrame>
+  );
 }
 
 type SyncProblemNoticeProps = Readonly<{

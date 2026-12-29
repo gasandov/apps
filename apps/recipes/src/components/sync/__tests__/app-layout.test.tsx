@@ -60,6 +60,7 @@ jest.mock('@/lib/cloud-photos/device-photos', () => ({
     list: async () => [...mockFiles].map((photoId) => ({ photoId, size: 'thumbnail' })),
     isKept: async ({ photoId }: PhotoFile) => mockFiles.has(photoId),
     keep: async ({ photoId }: PhotoFile) => void mockFiles.add(photoId),
+    read: async () => new Uint8Array([1]),
     remove: () => undefined,
     inTurn: (_file: PhotoFile, _signal: AbortSignal, action: () => Promise<unknown>) => action(),
   },
@@ -161,6 +162,14 @@ async function openMember(first: SyncState = { status: 'connecting' }, place: ob
         state = next;
         tell();
       }),
+    /** The server says that this device has everything. */
+    beUpToDate: (hasRoom = true) =>
+      act(async () =>
+        connect.mock.calls.at(-1)?.[0].onUpToDate?.(
+          () => true,
+          () => hasRoom,
+        ),
+      ),
     /** What each connection does first. */
     askTicket: () =>
       act(async () => {
@@ -257,6 +266,29 @@ describe('the photos of other devices', () => {
     await leave();
     await arrive(PHOTOS[2]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('go up from this one only once its recipes are up to date, and are told after that', async () => {
+    const [photoId = ''] = PHOTOS;
+    mockFiles.add(photoId);
+    const { become, beUpToDate } = await openMember();
+    await act(async () => {
+      mockStore.now?.setRow('recipes', 'mole', { title: 'Mole', photoUri: `photo:${photoId}` });
+    });
+    mockFetch.mockImplementation(async () => new Response(null, { status: 204 }));
+    await become({ ...SYNCED, recipesLeft: 3 });
+    await beUpToDate();
+    await become({ ...SYNCED, isWorking: true });
+    await settle();
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockStore.now?.getRowIds('recipePhotos')).toEqual([]);
+    await become({ ...SYNCED, isWorking: false });
+    await settle();
+    expect(mockFetch.mock.calls.map(([address, init]) => [init?.method, address])).toEqual([
+      ['PUT', `https://api.test/photos/${photoId}?thumbnail=1`],
+    ]);
+    expect(mockStore.now?.getRow('recipePhotos', photoId)).toMatchObject({ recipeId: 'mole' });
+    expect(mockStore.now?.getCell('recipes', 'mole', 'photoUri')).toBe(`photo:${photoId}`);
   });
 
   it('of another space are not asked for', async () => {

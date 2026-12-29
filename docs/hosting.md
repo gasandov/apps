@@ -128,7 +128,7 @@ If it stops after the first step, the alarm goes on by itself, then every 30 min
 
 ### Photos (R2)
 
-The photos of the sync spaces ([ADR 0034](decisions/0034-photos-in-the-cloud.md), task S8 of the [spec](specs/recipes-v1.md)) are in the private R2 bucket `recipes-photos`, under `<space>/<photo id>` and `<space>/<photo id>.thumb`. Only the Worker reaches it, through the binding `PHOTOS`. No app uses it yet.
+The photos of the sync spaces ([ADR 0034](decisions/0034-photos-in-the-cloud.md), task S8 of the [spec](specs/recipes-v1.md)) are in the private R2 bucket `recipes-photos`, under `<space>/<photo id>` and `<space>/<photo id>.thumb`. Only the Worker reaches it, through the binding `PHOTOS`. The app uses it since S8.5.
 
 One-time setup (owner): turn R2 on, which asks for a card, and `npx wrangler r2 bucket create recipes-photos`. Keep its public address (`r2.dev`) off. The build's API token needs **Workers R2 Storage → Edit**, which [Cloudflare puts in those that it creates](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/). Also set a budget alert of US$1 in Cloudflare → Manage account → Billing: it only sends an email and stops nothing.
 
@@ -178,11 +178,13 @@ There is no limit per device, as one that joins again is a new one. A photo coun
 
 **R2 has no way back**, so the cleanup doesn't trust a table of spaces that looks wrong. If over 20 spaces with stored photos are gone, or as many as there are left or more, it keeps their photos and logs an error («Kept…»). A space deletes its own photos, so that never happens by itself. If it does, find out why the spaces are gone. With very few spaces, the photos of one that is really gone also wait, with that error each time, until there are more spaces than gone ones; they count in the sums meanwhile. Otherwise, twenty or fewer spaces that someone deletes by mistake in D1 do lose their photos within 6 hours, so never delete a row of `sync_spaces` by hand. Nobody can use this to stop the cleanup: only stored photos count, and an upload can't be confirmed once its space is gone.
 
-**To stop photos at once**, without a deploy, from `apps/recipes-api`. Nobody can upload or download any (429 `shared_daily_limit`); recipes go on syncing, and spaces can still be deleted:
+**To stop photos at once**, without a deploy, from `apps/recipes-api`. Nobody can upload or download any (429 `shared_daily_limit`); recipes go on syncing, and spaces can still be deleted. Each app keeps its photos and tries again the next day (UTC), or when it is opened again:
 
 ```sh
 npx wrangler d1 execute recipes --remote --command "INSERT INTO photo_usage VALUES ('all', 0, '9999-12-31', 5000, 25000) ON CONFLICT (owner) DO UPDATE SET day = excluded.day, uploads = excluded.uploads, downloads = excluded.downloads"
 ```
+
+To stop only uploads, put 0 instead of 25000 there: up to 25,000 downloads are still allowed, in all, until uploads are allowed again.
 
 To allow them again:
 

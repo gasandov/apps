@@ -42,6 +42,7 @@ function setup({ store = createAppStore() }: Readonly<{ store?: AppStore }> = {}
     },
     isKept: async (file) => files.has(nameOf(file)),
     keep: async (file) => void files.add(nameOf(file)),
+    read: async (file) => (files.has(nameOf(file)) ? BYTES : undefined),
     remove(photoId) {
       files.delete(nameOf({ photoId, size: 'full' }));
       files.delete(nameOf({ photoId, size: 'thumbnail' }));
