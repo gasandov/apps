@@ -1,5 +1,6 @@
-import { act, type PropsWithChildren, type ReactNode } from 'react';
+import { act, type ComponentProps, type PropsWithChildren, type ReactNode } from 'react';
 
+import type { PhotoPicker } from '@/components/recipes/photo-picker';
 import type * as Form from '@/components/recipes/recipe-form';
 import { createTestRoot } from '@/components/sync/__tests__/react-root';
 import { es } from '@/i18n/es';
@@ -9,8 +10,13 @@ import { addRecipe, getRecipe } from '@/store/recipes';
 import { pastaInput, testDeps } from '@/store/__tests__/helpers';
 
 const mockButtons = new Map<string, () => void>();
-const mockShown: { message?: string } = {};
-const mockPhoto = { whileKeeping: () => undefined as void };
+const mockShown: { message?: string; photo?: ComponentProps<typeof PhotoPicker> } = {};
+const mockPhoto = {
+  whileKeeping: (): void | Promise<void> => undefined,
+  keptAs: (uri: string) => uri,
+  release: jest.fn(),
+  remove: jest.fn(),
+};
 const mockInside = ({ children }: PropsWithChildren) => children;
 const mockNothing = () => null;
 
@@ -42,33 +48,40 @@ jest.mock('@/components/ui/text', () => ({ Text: mockNothing }));
 jest.mock('@/components/confirm-dialog', () => ({ ConfirmDialog: mockNothing }));
 jest.mock('@/components/recipes/collapsible-row', () => ({ CollapsibleRow: mockNothing }));
 jest.mock('@/components/recipes/ingredient-row', () => ({ IngredientRow: mockNothing }));
-jest.mock('@/components/recipes/photo-picker', () => ({ PhotoPicker: mockNothing }));
+jest.mock('@/components/recipes/photo-picker', () => ({
+  PhotoPicker(props: ComponentProps<typeof PhotoPicker>) {
+    mockShown.photo = props;
+    return null;
+  },
+}));
 jest.mock('@/components/recipes/servings-stepper', () => ({ ServingsStepper: mockNothing }));
 jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
 jest.mock('@/lib/photo-storage', () => ({
   keepPhoto: async (uri: string) => {
-    mockPhoto.whileKeeping();
-    return uri;
+    await mockPhoto.whileKeeping();
+    return mockPhoto.keptAs(uri);
   },
-  releasePickedPhoto: () => undefined,
-  removePhoto: () => undefined,
+  releasePickedPhoto: (uri: string) => mockPhoto.release(uri),
+  removePhoto: (uri: string) => mockPhoto.remove(uri),
 }));
 
 // Not a normal import, which would run before what the mocks above use.
 const { RecipeForm } = jest.requireActual<typeof Form>('@/components/recipes/recipe-form');
 
-const { save, deleted } = es.recipeForm;
+const { save, cancel, saving, photoSaveFailed, deleted } = es.recipeForm;
 const press = (label: string) => act(async () => mockButtons.get(label)?.());
 let root: ReturnType<typeof createTestRoot>;
 let isDeleted: boolean;
 const onSave = jest.fn();
 const onSaveAsNew = jest.fn();
+const onCancel = jest.fn();
 
 beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   mockButtons.clear();
   jest.clearAllMocks();
   mockPhoto.whileKeeping = () => undefined;
+  mockPhoto.keptAs = (uri) => uri;
   isDeleted = false;
   const store = createAppStore();
   const recipe = getRecipe(store, addRecipe(store, pastaInput(), testDeps()));
@@ -81,7 +94,7 @@ beforeEach(async () => {
     root.render(
       <RecipeForm
         initialDraft={draftFromRecipe(recipe)}
-        onCancel={() => undefined}
+        onCancel={onCancel}
         onSave={onSave}
         editing={editing}
       />,
@@ -124,4 +137,81 @@ it('saves nothing yet if it is deleted while the photo is saved', async () => {
   expect(mockShown.message).toBe(deleted.message);
   expect(onSave).not.toHaveBeenCalled();
   expect(onSaveAsNew).not.toHaveBeenCalled();
+});
+
+/** A photo that takes until the test says so. */
+function slowPhoto() {
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  mockPhoto.whileKeeping = () => promise;
+  return {
+    keep: () => act(async () => resolve()),
+    fail: () => act(async () => reject(new Error('No space'))),
+  };
+}
+const pressTwice = () =>
+  act(async () => {
+    const onPress = mockButtons.get(save);
+    onPress?.();
+    onPress?.();
+  });
+
+it('saves once if Guardar is pressed twice in the same moment, or again while it saves', async () => {
+  const photo = slowPhoto();
+  await pressTwice();
+  await press(saving);
+  await photo.keep();
+  await press(saving);
+  expect(onSave).toHaveBeenCalledTimes(1);
+});
+
+it('can be saved again after the photo failed, also once', async () => {
+  const photo = slowPhoto();
+  await press(save);
+  await photo.fail();
+  expect(mockShown.message).toBe(photoSaveFailed);
+  expect(onSave).not.toHaveBeenCalled();
+
+  mockPhoto.whileKeeping = () => undefined;
+  await pressTwice();
+  expect(onSave).toHaveBeenCalledTimes(1);
+});
+
+describe('a photo that is kept after the form closed', () => {
+  beforeEach(() => {
+    mockPhoto.keptAs = () => 'photo:late';
+  });
+
+  it.each([
+    ['by leaving the screen', async () => act(async () => root.unmount())],
+    // The button is disabled one render later, so it can still be pressed.
+    ['with Cancelar', undefined],
+  ])('saves nothing and is removed: closed %s', async (_, close) => {
+    const photo = slowPhoto();
+    await act(async () => {
+      mockButtons.get(save)?.();
+      if (close === undefined) mockButtons.get(cancel)?.();
+    });
+    await close?.();
+    await photo.keep();
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onSaveAsNew).not.toHaveBeenCalled();
+    expect(mockPhoto.remove).toHaveBeenCalledWith('photo:late');
+  });
+
+  it('saves nothing if Guardar is pressed after Cancelar', async () => {
+    await press(cancel);
+    await press(save);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+it('frees each picked photo once it is not shown, and the last one on closing', async () => {
+  const pick = (uri: string) => act(async () => mockShown.photo?.onChange(uri));
+  await pick('blob:a');
+  await pick('blob:b');
+  expect(mockPhoto.release).toHaveBeenCalledWith('blob:a');
+  expect(mockPhoto.release).not.toHaveBeenCalledWith('blob:b');
+  await act(async () => root.unmount());
+  expect(mockPhoto.release).toHaveBeenCalledWith('blob:b');
 });
