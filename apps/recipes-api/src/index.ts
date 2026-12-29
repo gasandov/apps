@@ -1,6 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { app } from './app';
 import { googleConfig, loadGoogleSignIn } from './google/sign-in';
+import { cleanUpPhotos } from './photos/cleanup';
+import type { PhotoBindings } from './photos/routes';
 
 export { DeviceCounter } from './guard/device-counter';
 export { SyncSpace } from './sync/space';
@@ -13,4 +15,8 @@ if (google) {
   void loadGoogleSignIn(google).catch(() => console.error('Google sign-in could not be loaded'));
 }
 
-export default app;
+export default {
+  fetch: app.fetch,
+  /** Runs at the hours of `triggers` in wrangler.jsonc. */
+  scheduled: (_event: unknown, { DB, PHOTOS }: PhotoBindings) => cleanUpPhotos(DB, PHOTOS),
+};
