@@ -39,6 +39,10 @@
       /* QR codes: the same dark on light in both themes, or cameras fail. */
       --qr: 255 255 255;
       --qr-foreground: 0 0 0;
+      /* «Continuar con Google»: the colors that Google asks for (ADR 0024). Nothing else uses them. */
+      --google: 255 255 255;
+      --google-foreground: 31 31 31;
+      --google-border: 116 119 117;
     }
 
     @variant dark {
@@ -69,6 +73,9 @@
       --placeholder-6: 45 212 191;
       --qr: 255 255 255;
       --qr-foreground: 0 0 0;
+      --google: 19 19 20;
+      --google-foreground: 227 227 227;
+      --google-border: 142 145 143;
     }
   }
 }
@@ -104,6 +111,9 @@
   --color-placeholder-6: rgb(var(--placeholder-6));
   --color-qr: rgb(var(--qr));
   --color-qr-foreground: rgb(var(--qr-foreground));
+  --color-google: rgb(var(--google));
+  --color-google-foreground: rgb(var(--google-foreground));
+  --color-google-border: rgb(var(--google-border));
 }
 
 /* ─── Field heights ──────────────────────────────────────────────
