@@ -3,6 +3,7 @@ import type { RoomContext, RoomSocket } from 'cloudflare:workers';
 import { createMergeableStore, type CellOrUndefined, type ValueOrUndefined } from 'tinybase';
 import { createCustomPersister, type Persists } from 'tinybase/persisters';
 import { WsServerDurableObject } from 'tinybase/synchronizers/synchronizer-ws-server-durable-object';
+import type { Bucket } from '../photos/bucket';
 import { planAccessCheck, runAccessCheck } from './access-check';
 import {
   accessFor,
@@ -26,6 +27,7 @@ import { countRows, createWriteBudget, type WriteBudget } from './write-budget';
 
 interface SpaceEnv {
   readonly DB: Database;
+  readonly PHOTOS: Bucket;
 }
 
 /** TinyBase's name for the room in its messages. */
@@ -60,7 +62,7 @@ export class SyncSpace extends WsServerDurableObject<SpaceEnv> {
     ctx.getWebSockets = (tag) => listAll(tag).filter(isLive);
     super(ctx, env);
     this.asleep = ctx.getWebSockets();
-    this.deletion = createSpaceDeletion(ctx.storage, env.DB, () => {
+    this.deletion = createSpaceDeletion(ctx.storage, env.DB, env.PHOTOS, () => {
       this.records.close();
       this.closeAll('space_deleted');
     });

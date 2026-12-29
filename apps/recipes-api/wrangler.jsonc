@@ -36,6 +36,11 @@
       "database_id": "d5eed408-dfc9-415f-ad0c-104eeb123d92",
     },
   ],
+  // Photos of the sync spaces (docs/hosting.md). Private: only this Worker reads it. `wrangler dev` and
+  // the tests use one on the computer.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "recipes-photos" }],
+  // Every 6 hours, deletes photos that nobody can use and corrects the counts (src/photos/cleanup.ts).
+  "triggers": { "crons": ["17 */6 * * *"] },
   // Daily limits per device (owner choice 2026-12-20). TURNSTILE_SECRET is a Worker secret, never here.
   "vars": {
     "CHEF_DAILY_LIMIT": "10",
