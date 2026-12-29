@@ -1,6 +1,12 @@
 import { cleanPostUrl } from '@apps/shared';
 import { launchImageLibraryAsync } from 'expo-image-picker';
-import { type Dispatch, type SetStateAction, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { Platform } from 'react-native';
 
 import { FieldButton } from '@/components/fields/field-button';
@@ -19,6 +25,7 @@ import {
   type ImportContent,
   type ImportSource,
 } from '@/lib/import/import-content';
+import { createLock } from '@/lib/lock';
 
 const SOURCES: readonly ImportSource[] = ['link', 'text', 'image', 'video'];
 
@@ -47,9 +54,8 @@ export function ImportStep({
 }: ImportStepProps) {
   const { pending, error, start, reset } = useRecipeImport();
   const [pickFailed, setPickFailed] = useState(false);
-  const [picking, setPicking] = useState(false);
-  // A ref, because a second tap can come before the buttons look disabled.
-  const pickerOpen = useRef(false);
+  const [picker] = useState(createLock);
+  const picking = useSyncExternalStore(picker.watch, picker.isTaken, picker.isTaken);
   const busy = pending || picking;
   const { source, url, text, file } = content;
   const request = importRequest(content);
@@ -66,13 +72,12 @@ export function ImportStep({
   }
 
   async function pick(kind: 'image' | 'video') {
-    if (pickerOpen.current) return;
+    if (picker.isTaken()) return;
     setPickFailed(false);
     reset();
     // iPhones can't close the dialog under the picker, so nothing starts while it is open. Browsers
     // open theirs outside the page, and don't always say when it is cancelled.
-    pickerOpen.current = Platform.OS !== 'web';
-    setPicking(pickerOpen.current);
+    if (Platform.OS !== 'web') picker.take();
     try {
       const result = await launchImageLibraryAsync({
         mediaTypes: kind === 'image' ? 'images' : 'videos',
@@ -89,8 +94,7 @@ export function ImportStep({
     } catch {
       setPickFailed(true);
     } finally {
-      pickerOpen.current = false;
-      setPicking(false);
+      picker.free();
     }
   }
 
