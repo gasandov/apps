@@ -40,11 +40,13 @@ Google wants one more than `openid`. The app reads neither the address nor the n
 
 Never put the secret in the repo, in a chat or in an issue. Changes here may take from 5 minutes to a few hours to work.
 
-## 5. Publish it
+## 5. Leave it in Testing for now
 
-In the menu, **Audience** → **Publish app** → confirm. The status must be **In production**.
+In the menu, **Audience**. The user type must be **External**. Leave the status in **Testing**: Google doesn't let us publish yet (owner, 2026-12-29), and we don't need it to.
 
-In **Testing**, an app is limited to 100 people from a list. Apps that only ask for what step 3 has are [exempt from that list and from its warning](https://support.google.com/cloud/answer/15549945), so this step only makes sure. It should ask for no verification **(not checked)**: if it says that one is required, stop and ask.
+In **Testing**, an app is limited to 100 people from a list. But apps that only ask for what step 3 has are [exempt](https://support.google.com/cloud/answer/15549945): their users "do not need to be in the trusted user list, they will not see a warning message, and their authorizations will not expire after 7 days". If step 3 has any other scope, that stops being true.
+
+**To publish it later**, Google asks every app in production for [a home page, a privacy policy and terms of service](https://support.google.com/cloud/answer/15549049), which we don't have yet.
 
 ## 6. Give the secrets to Cloudflare
 
