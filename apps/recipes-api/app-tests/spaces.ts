@@ -9,7 +9,7 @@ import { hashSecret, newToken } from '../src/sync/secrets';
 import { createTestServer } from '../src/sync/test-server';
 import { Device, type DeviceOptions, SYNCED, until } from './device';
 
-type NewDevice = Pick<DeviceOptions, 'fill' | 'isKnown'> &
+type NewDevice = Pick<DeviceOptions, 'fill' | 'isKnown' | 'spaceId'> &
   Readonly<{
     /** The code of the space to join. Without one, it creates a space. */
     code?: string;

@@ -22,9 +22,9 @@ const FULL_RECIPES = 888;
 const addWithPhoto = (store: AppStore, title: string) =>
   addRecipe(store, { ...fullRecipe(title), photoUri: `photo:${randomUUID()}` });
 
-function sendPhotos(store: AppStore) {
+function sendPhotos(store: AppStore, spaceId = SPACE) {
   const now = Date.now();
-  photosToSend(store, SPACE, now).forEach((photo) => photoSent(store, photo, SPACE, now));
+  photosToSend(store, spaceId, now).forEach((photo) => photoSent(store, photo, spaceId, now));
 }
 
 function relayOf(store: AppStore) {
@@ -90,4 +90,35 @@ it('takes a recipe that still fits, although its photo no longer does', async ()
   expect(two.store.getRowIds('recipeSteps').length).toBe(one.store.getRowIds('recipeSteps').length);
   expect(two.store.getRowIds('recipePhotos')).toEqual([]);
   await untilEqual(two);
+});
+
+it('says nothing to a new space of the photos that only the old one has', async () => {
+  const one = await addDevice({ fill: (store) => void addWithPhoto(store, 'Mole') });
+  await until(() => expect(one.state).toEqual(SYNCED));
+  sendPhotos(one.store);
+  const two = await addDevice({ code: one.code });
+  await until(() => expect(two.store.getRowIds('recipePhotos')).toHaveLength(1));
+  await untilEqual(one, two);
+
+  const content = one.store.getMergeableContent();
+  one.close();
+  const spaceId = 'space-2';
+  const moved = await addDevice({
+    spaceId,
+    fill: (store) => void store.setMergeableContent(content),
+  });
+  await until(() => expect(moved.state).toEqual(SYNCED));
+  const next = await addDevice({ code: moved.code });
+  await until(() => expect(next.state).toEqual(SYNCED));
+  expect(next.store.getRowIds('recipes')).toEqual(one.store.getRowIds('recipes'));
+  expect(next.store.getRowIds('recipePhotos')).toEqual([]);
+  expect(photosToSend(moved.store, spaceId, Date.now())).toHaveLength(1);
+
+  sendPhotos(moved.store, spaceId);
+  await until(() => expect(next.store.getRowIds('recipePhotos')).toHaveLength(1));
+  expect(next.store.getTable('recipePhotos')).toEqual(moved.store.getTable('recipePhotos'));
+  // It opens again with an empty relay, and the row that is there is still known to be.
+  await moved.open();
+  await until(() => expect(moved.state).toEqual(SYNCED));
+  expect(photosToSend(moved.store, spaceId, Date.now())).toEqual([]);
 });

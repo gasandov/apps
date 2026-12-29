@@ -42,6 +42,8 @@ export type DeviceOptions = Readonly<{
   fill?: (store: AppStore) => void;
   /** Whether it had finished its first sync with the space before. */
   isKnown?: boolean;
+  /** What it calls its space. */
+  spaceId?: string;
 }>;
 
 /** A phone with the app's own store and sync code. Only its disk and its screen are not real. */
@@ -57,7 +59,6 @@ export class Device {
   /** Why each connection was closed by the other side. */
   readonly closeCodes: number[] = [];
   tickets = 0;
-  spaceId = SPACE;
   getTicket: DeviceOptions['getTicket'];
   /** Which messages are so slow that they never get there in time. */
   isTooSlow: (message: string) => boolean = () => false;
@@ -66,12 +67,21 @@ export class Device {
   /** Another one is used the next time that it opens. */
   access: SyncAccess | undefined;
 
+  private readonly spaceId: string;
   private readonly openSocket: DeviceOptions['openSocket'];
   private readonly watchers = new Set<() => void>();
   private isShown = true;
   private isKnown: boolean;
 
-  constructor({ getTicket, access, openSocket, fill, isKnown = false }: DeviceOptions) {
+  constructor({
+    getTicket,
+    access,
+    openSocket,
+    fill,
+    isKnown = false,
+    spaceId = SPACE,
+  }: DeviceOptions) {
+    this.spaceId = spaceId;
     this.getTicket = getTicket;
     this.access = access;
     this.openSocket = openSocket;
@@ -85,7 +95,7 @@ export class Device {
 
   /** What its relay has once it is up to date. */
   get hashes(): string {
-    const relay = createRelay();
+    const relay = createRelay(undefined, this.spaceId);
     copyToRelay(this.store, relay);
     return relay.getMergeableContentHashes().join(':');
   }

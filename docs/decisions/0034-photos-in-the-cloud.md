@@ -53,5 +53,6 @@ The limits follow from what is free (how they work: [hosting.md](../hosting.md#p
 - A device that recovers a recipe offline, after another one really deleted it, loses the recipe as before ([0031](0031-recently-deleted.md)), and the cloud no longer has its photo.
 - With 100 photos each, 100 people need at least two days to upload them all the first time.
 - The recipes always go before their photos. In a space with no room for one more row, the photo stays on its device.
+- A device that changes spaces uploads its photos again, as the new space doesn't have them. Until then, no row says there that it does.
 - A replaced photo leaves its deleted row in the space, some 1,400 of its 49.5 million, until people change it for a new one.
 - When the cloud is full, a new photo is only on the device that took it, and in its backups.
