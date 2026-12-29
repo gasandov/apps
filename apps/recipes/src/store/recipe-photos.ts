@@ -4,7 +4,8 @@ import { MAX_AHEAD_MS, msOf, timeJustAfter } from './change-times';
 import type { AppStore } from './create-store';
 import { daysLeft } from './deletion-clock';
 import { deleteRest } from './deletion-rule';
-import { allCells, applyStamped, type Cells, type Changes, mapIds } from './mergeable-stamps';
+import { applyServerStamped } from './future-edits';
+import { allCells, type Cells, type Changes, mapIds } from './mergeable-stamps';
 import { isPhotoIn, photoCells, placePhoto } from './photo-places';
 import { hasRecipe } from './recently-deleted';
 import { MOCK_ID_PREFIX } from './synced-data';
@@ -92,9 +93,8 @@ function writeAt(store: AppStore, photoId: string, row: Partial<Photo>, now: num
     value,
     timeJustAfter(cells?.[id]?.[1] ?? '', now),
   ]);
-  applyStamped(store, { [TABLE]: { [photoId]: stamped } });
-  // Does nothing, unless this clock is so far behind that the store refused that time.
-  store.setPartialRow(TABLE, photoId, row);
+  // With an older time the date of the photo would be cut to that one (`readPhotos`), and lose.
+  applyServerStamped(store, { [TABLE]: { [photoId]: stamped } });
 }
 
 /**
@@ -408,7 +408,7 @@ export function settlePhotos(store: AppStore, spaceId: string | undefined): void
       changes[id] = { replacedAt: [msOf(since), timeJustAfter(since)] };
     }
   }
-  applyStamped(store, Object.keys(changes).length > 0 ? { [TABLE]: changes } : {});
+  applyServerStamped(store, Object.keys(changes).length > 0 ? { [TABLE]: changes } : {});
 }
 
 export type ReplacedPhoto = Readonly<{ id: string; recipeId: string; replacedAt: number }>;

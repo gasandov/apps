@@ -1,12 +1,13 @@
 import { openDevice } from '@/lib/backup/__tests__/backup-helpers';
 
-import { msOf } from '../change-times';
+import { msOf, timeOf } from '../change-times';
 import { createAppStore } from '../create-store';
 import { deleteExpiredPhotos, PHOTO_CLOCK_KEY } from '../delete-expired';
 import type { ClockReading } from '../deletion-clock';
 import { deleteMarkedRecipes } from '../deletion-rule';
 import { createDeletionKeeper } from '../keep-deletions';
 import { allCells, applyStamped } from '../mergeable-stamps';
+import { exportContent, mergeContent } from '../mergeable-content';
 import { moveToRecentlyDeleted } from '../recently-deleted';
 import {
   capPickDates,
@@ -22,6 +23,7 @@ import {
   settlePhotos,
 } from '../recipe-photos';
 import { addRecipe, deleteRecipe, type Deps, updateRecipe } from '../recipes';
+import { noteArrivedPhotos } from '../photo-places';
 import { createFirstRelay, createRelay, type Relay } from '../relay';
 import { copyFromRelay, copyToRelay } from '../relay-copy';
 import { addSampleRecipes } from '../sample-recipes';
@@ -831,8 +833,145 @@ describe('the date of a pick', () => {
   });
 });
 
+describe('a clock that is behind and stays so', () => {
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+
+  /** `behind` is how wrong the clock is, and the first photo went up `before` the second one. */
+  const CASES = [
+    { name: '3 minutes', behind: 3 * MINUTE, before: MINUTE },
+    { name: '10 minutes', behind: 10 * MINUTE, before: MINUTE },
+    { name: 'an hour', behind: HOUR, before: 30 * MINUTE },
+    { name: 'a day', behind: DAY, before: 2 * HOUR },
+  ];
+
+  /** A household with a third device, whose clock can go wrong, and does its copies as the app. */
+  function withSlow() {
+    const { server, one, two, recipeId, exchange } = household();
+    setTime(now() + 2 * DAY); // The recipe is from long before.
+    const clock = { behind: 0 };
+    const slowNow = () => now() - clock.behind;
+    const slow: Device = {
+      store: createAppStore(undefined, slowNow),
+      relay: createRelay(undefined, SPACE),
+    };
+    const exchangeAll = () => {
+      for (let round = 0; round < 3; round++) {
+        exchange();
+        copyToRelay(slow.store, slow.relay, now());
+        slow.relay.merge(server);
+        copyFromRelay(slow.relay, slow.store, slowNow());
+        noteArrivedPhotos(slow.store, slow.relay);
+        settleAll(slow);
+      }
+    };
+    exchangeAll();
+    return {
+      ...{ one, two, slow, recipeId, exchangeAll },
+      /** Opens the app with the clock wrong. While it is open, a store never goes back in time. */
+      async goBack(ms: number) {
+        clock.behind = ms;
+        const { text } = exportContent(slow.store);
+        slow.store = createAppStore(undefined, slowNow);
+        await mergeContent(slow.store, text);
+        slow.relay = createRelay(undefined, SPACE);
+      },
+      /** The date is of this device's clock, and what goes up has the server's. */
+      pickSlow() {
+        const id = newPhoto();
+        const photoUri = `photo:${id}`;
+        updateRecipe(slow.store, recipeId, pastaInput({ photoUri }), { ...deps, now: slowNow });
+        send(slow);
+        return id;
+      },
+      shown: () => [slow, one, two].map((device) => shownOn(device, recipeId)),
+    };
+  }
+
+  describe.each(CASES)('by $name', ({ behind, before }) => {
+    it.each(['this device', 'another one'])(
+      'shows on all the photo just picked, over one of %s',
+      async (from) => {
+        const { one, two, slow, goBack, recipeId, exchangeAll, pickSlow, shown } = withSlow();
+        const isOwn = from === 'this device';
+        const first = isOwn ? pickSlow() : pick(one, recipeId);
+        send(one);
+        exchangeAll();
+        await goBack(behind);
+        setTime(now() + before);
+        const second = pickSlow();
+        expect(shownOn(slow, recipeId)).toBe(second);
+        exchangeAll();
+        expect(shown()).toEqual([second, second, second]);
+        expect(replacedPhotos(two.store, SPACE).map(({ id }) => id)).toEqual([first]);
+        // Nor does it win for ever. What others do comes here once this clock gets to it.
+        setTime(now() + MINUTE);
+        const third = pick(two, recipeId);
+        send(two);
+        exchangeAll();
+        setTime(now() + behind);
+        exchangeAll();
+        expect(shown()).toEqual([third, third, third]);
+      },
+    );
+  });
+
+  it('still takes nothing else from the future', () => {
+    const store = createAppStore(undefined, () => now() - HOUR);
+    const recipeId = addRecipe(store, pastaInput({ photoUri: `photo:${newPhoto()}` }), deps);
+    send({ store });
+    const title = store.getCell('recipes', recipeId, 'title');
+    applyStamped(store, { recipes: { [recipeId]: { title: ['Otro', timeOf(now())] } } });
+    expect(store.getCell('recipes', recipeId, 'title')).toBe(title);
+    // And what it writes itself has the time of its own clock.
+    updateRecipe(store, recipeId, pastaInput({ title: 'Mole' }), deps);
+    const { recipes } = allCells(store, { recipes: { [recipeId]: true } });
+    expect(msOf(recipes?.[recipeId]?.title?.[1] ?? '')).toBeLessThan(now() - HOUR + MINUTE);
+  });
+});
+
+describe('a photo that is told again', () => {
+  /** A recipe with a photo that went up. */
+  function sent() {
+    const { one, recipeId } = household();
+    const old = pick(one, recipeId);
+    const [photo] = photosToSend(one.store, SPACE, now());
+    if (photo === undefined) throw new Error('No photo');
+    photoSent(one.store, photo, SPACE, now());
+    return { ...one, recipeId, old, photo };
+  }
+  const replacedAtOf = (store: Device['store'], id: string) =>
+    store.getCell('recipePhotos', id, 'replacedAt');
+
+  it('does not take away again one that was recovered after the person took it away', () => {
+    const { store, recipeId, old, photo } = sent();
+    updateRecipe(store, recipeId, pastaInput(), deps);
+    removePhotos(store, recipeId, now());
+    expect(recoverPhoto(store, old, SPACE, now())).toBe(true);
+    // This device has no copy of it, and the server says once more that it has it.
+    expect(store.getCell('recipes', recipeId, 'photoUri')).toBe('');
+    photoSent(store, photo, SPACE, now());
+    expect(replacedAtOf(store, old)).toBeNull();
+    expect(shownOn({ store }, recipeId)).toBe(old);
+  });
+
+  it('stays replaced by a later one of the same space', () => {
+    const { store, recipeId, old, photo } = sent();
+    pick({ store }, recipeId);
+    send({ store });
+    const later = shownOn({ store }, recipeId);
+    const replacedAt = replacedAtOf(store, old);
+    expect(replacedAt).not.toBeNull();
+    // Without a place, as in a space where it wasn't until now.
+    store.delRow('photoPlaces', old);
+    photoSent(store, photo, SPACE, now());
+    expect(replacedAtOf(store, old)).toBe(replacedAt);
+    expect(shownOn({ store }, recipeId)).toBe(later);
+  });
+});
+
 it("stamps a photo with the server's time, whatever this clock says", () => {
-  for (const error of [YEAR, 60 * 60_000, -60_000]) {
+  for (const error of [YEAR, 60 * 60_000, -60_000, -60 * 60_000, -YEAR]) {
     const store = createAppStore(undefined, () => now() + error);
     const recipeId = addRecipe(store, pastaInput(), deps);
     const time = now();
