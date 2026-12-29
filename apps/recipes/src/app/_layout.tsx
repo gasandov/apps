@@ -102,6 +102,7 @@ function AppNavigator() {
             <Stack.Screen name="recipes/edit/[id]" options={{ title: es.recipeForm.editTitle }} />
             <Stack.Screen name="menu/add" options={{ title: es.dishForm.addTitle }} />
             <Stack.Screen name="menu/dish/[id]" options={{ title: es.dishForm.editTitle }} />
+            <Stack.Screen name="+not-found" options={{ title: es.notFound.title }} />
           </Stack>
         </View>
         {/* Here and not in a screen: forms close before a save finishes. */}
@@ -142,6 +143,10 @@ export default function RootLayout() {
   const [storeReady, setStoreReady] = useState(false);
   const markStoreReady = useCallback(() => setStoreReady(true), []);
 
+  // For the page's script, which says so if the app can't start. Here, because every address has it.
+  useEffect(() => {
+    if (isWeb) window.appStarted?.();
+  }, []);
   // The splash stays up until the first screen can show (fonts and saved data);
   // web has no splash, so it shows the loading screen instead.
   useEffect(() => {

@@ -73,6 +73,20 @@ Same phone and connection, 100 recipes, medians of 5 runs, first visit / repeat 
 - **Fonts:** DM Sans whole, as WOFF2, and only the 33 icons of Font Awesome. The page itself asks for them, so they arrive long before the scripts end.
 - **Gestures:** no gesture-handler nor reanimated on web.
 
+## After the skeleton (step 2 of D5)
+
+Same measurements, first visit / repeat visit. "First paint" is new in the script, so there is no earlier number: until now the page was blank, then showed a spinner at the first paint with content.
+
+| What                                | After step 3 | After step 2 too |
+| ----------------------------------- | ------------ | ---------------- |
+| **First paint: the skeleton**       | not measured | 1,344 / 612      |
+| First paint with content (the list) | 5,152 / 788  | 5,352 / 912      |
+| **The list shows recipes**          | 5,467 / 984  | 5,366 / 919      |
+| Longest task                        | 165 / 156    | 143 / 104        |
+
+- Browsers don't count plain shapes as content, so "first paint with content" is now the list itself.
+- **Fonts:** preloading them, as Expo does by itself, delays the skeleton by about 100 ms (1,444). With no preload they arrive at 5.9 s, after the list, whose text can't be read until then. So the page asks for them right after the skeleton is painted: 1,344, and they are there at 2.6 s.
+
 ## Conclusions
 
 Gains are for this connection, tried on edited copies of the export with 100 recipes unless it says otherwise.

@@ -19,6 +19,14 @@ export const es = {
     offline:
       'No tienes conexión a internet. Cuando vuelva, aquí podrás cargarla de nuevo. Tus recetas guardadas no se borran.',
     reload: 'Volver a cargar',
+    /** For a browser that doesn't run the app at all. */
+    noScript: 'Para usar Recetas, activa JavaScript en tu navegador.',
+  },
+  /** For an address that the app doesn't have. */
+  notFound: {
+    title: 'Página no encontrada',
+    message: 'Esta dirección no existe en la app. Tus recetas siguen guardadas.',
+    goToRecipes: 'Ir a mis recetas',
   },
   backup: {
     /** Name of the backup file. `date` is "2026-12-27" and `hour` is "1432". */

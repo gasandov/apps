@@ -86,7 +86,7 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
         day: { type: 'number', default: 0 },
         meal: { enum: MEALS, default: 'lunch' },
       },
-      // The one CHEF conversation, kept on the device until task S10 syncs it.
+      // The one CHEF conversation, kept on the device (decision 0033).
       chefMessages: {
         role: { enum: ['user', 'assistant'], default: 'user' },
         content: { type: 'string', default: '' },
