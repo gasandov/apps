@@ -415,6 +415,20 @@ describe('creating a code', () => {
     expect(mockScreen.texts).toContain(strings.status.synced.title);
   });
 
+  it('creates one space when pressed twice before the button changes', async () => {
+    await start();
+    await press(strings.create);
+    const answer = later<Entry>(mockClient.createSpace);
+    const button = mockScreen.buttons.get(createDialog.confirm);
+    await act(async () => {
+      button?.onPress?.();
+      button?.onPress?.();
+    });
+    await answer(ENTRY);
+    expect(mockClient.createSpace).toHaveBeenCalledTimes(1);
+    expect(mockScreen.texts).toContain(SHOWN);
+  });
+
   it('says why it failed, and forgets it the next time', async () => {
     await start();
     mockClient.createSpace.mockResolvedValueOnce({ error: 'bot_check' });
