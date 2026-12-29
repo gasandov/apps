@@ -5,6 +5,7 @@ import {
   allCells,
   applyStamped,
   type ById,
+  type Changes,
   mapIds,
   type Stamp,
   type StampedStore,
@@ -89,6 +90,24 @@ export function createStoreClock(now: () => number = Date.now): StoreClock {
       }
     },
   };
+}
+
+/** The clock of each store that `acceptFutureEdits` returned. */
+const clocks = new WeakMap<StampedStore, StoreClock>();
+
+/**
+ * Applies changes with the times that they bring, also to a store whose clock is far behind them,
+ * which would refuse them without a word. Only for times that are the server's, or that the store
+ * already has: anything else from the future has to wait (`relay-copy.ts`).
+ */
+export function applyServerStamped(store: StampedStore, changes: Changes): void {
+  const apply = () => applyStamped(store, changes);
+  const clock = clocks.get(store);
+  if (clock === undefined) {
+    apply();
+  } else {
+    clock.acceptFuture(apply);
+  }
 }
 
 /** The rows that a write may change, deleted ones included, as `allCells` takes them. */
@@ -207,6 +226,7 @@ export function acceptFutureEdits<EditedAppStore extends EditedStore>(
       },
     });
   }
+  clocks.set(guarded, clock);
   return guarded;
 }
 

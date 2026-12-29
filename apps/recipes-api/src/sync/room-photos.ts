@@ -231,9 +231,11 @@ export function createRoomPhotos({
       return;
     }
     // First, as most spaces have none, and this is much less than reading all the rows.
-    const stored = await within(DATABASE_MS, storedPhotosOf(db, spaceId));
+    const { stored, isAnyLeaving } = await within(DATABASE_MS, storedPhotosOf(db, spaceId));
+    // The cleanup puts them back within the hour. Until then this can't see them, so it isn't done.
+    if (isAnyLeaving) lookedAt = -Infinity;
     if (stored.length === 0) return;
-    if (before.lookedAt === 0) await writeNote(left); // Now it counts.
+    await writeNote(isForLost ? note : left); // Before the work, so that one that stops it counts too.
     const rows = await readRows();
     const now = Date.now();
     const { lost, withoutRow } = isForLost
@@ -245,7 +247,8 @@ export function createRoomPhotos({
     ];
     for (const leftover of leftovers.slice(0, MOST_BATCHES)) await deletePhotos(spaceId, leftover);
     if (leftovers.length > MOST_BATCHES) throw new Error('Too many for one time');
-    await writeNote({ ...note, lookedAt: isForLost ? now : before.lookedAt, withoutRow });
+    const doneAt = isForLost ? now : before.lookedAt;
+    await writeNote({ ...note, lookedAt: isAnyLeaving ? 0 : doneAt, withoutRow });
   }
 
   /** Never rejects: what fails is tried again when the next device connects. */
@@ -257,9 +260,7 @@ export function createRoomPhotos({
       console.error('Could not delete all the photos that nobody uses yet', error);
       lookedAt = -Infinity;
       await readNote()
-        .then((note) =>
-          note.lookedAt === 0 ? undefined : writeNote({ ...countLook(note), lookedAt: 0 }),
-        )
+        .then((note) => writeNote({ ...note, lookedAt: 0 }))
         .catch(() => console.warn('Could not note that photos are left'));
     }
   }

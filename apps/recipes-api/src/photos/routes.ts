@@ -13,7 +13,7 @@ import {
   reserveUpload,
 } from './ledger';
 import { COUNTED_AT_LEAST, UPLOAD_MS } from './limits';
-import { readSizes, readStart, storeFiles } from './upload';
+import { readSizes, readStart, skipRest, storeFiles } from './upload';
 
 export interface PhotoBindings {
   readonly DB: Database;
@@ -110,7 +110,10 @@ export function createPhotoRoutes() {
     const { body } = c.req.raw;
     const signal = AbortSignal.timeout(UPLOAD_MS);
     const start = body && (await readStart(body, sizes.thumbnail, signal).catch(() => undefined));
-    if (!start) return refuse(c, 'not_a_photo');
+    if (!start) {
+      if (body) await skipRest(body, signal);
+      return refuse(c, 'not_a_photo');
+    }
 
     const photo: PhotoId = { spaceId, photoId };
     const answer = await reserveUpload(DB, {
@@ -118,8 +121,10 @@ export function createPhotoRoutes() {
       tokenHash: await hashSecret(token),
       bytes: Math.max(COUNTED_AT_LEAST, sizes.thumbnail + sizes.photo),
     });
-    if (answer === 'stored') return c.body(null, 204);
-    if (answer !== 'reserved') return refuse(c, answer);
+    if (answer !== 'reserved') {
+      await skipRest(body, signal);
+      return answer === 'stored' ? c.body(null, 204) : refuse(c, answer);
+    }
 
     const files = filesOf(spaceId, photoId);
     const storing = storeFiles(PHOTOS, files, start, body, sizes.photo, signal)

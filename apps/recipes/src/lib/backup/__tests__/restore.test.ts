@@ -213,6 +213,21 @@ describe('a recipe that is in both places', () => {
     expect(photoToShow(phone.store, id, SPACE, now())).toMatchObject({ photoId: 'later' });
   });
 
+  it('gets it as picked now at most, from a device whose clock was ahead', async () => {
+    const { store, readPhoto, id } = await fullDevice();
+    const { data, ...backup } = await takeBackup({ store, readPhoto });
+    const ahead = now() + 365 * 24 * 60 * 60_000;
+    const phone = await openDevice();
+    const recipes = data.recipes.map((recipe) => ({ ...recipe, photoPickedAt: ahead }));
+    await restore(phone, { ...backup, data: { ...data, recipes } });
+    expect(phone.store.getCell('recipes', id, 'photoPickedAt')).toBeLessThanOrEqual(now());
+
+    // Or it would win for a year over any photo that someone picks.
+    const later = { photoId: 'later', recipeId: id, pickedAt: now() };
+    photoSent(phone.store, later, SPACE, now());
+    expect(photoToShow(phone.store, id, SPACE, now())).toMatchObject({ photoId: 'later' });
+  });
+
   it('gets it with the date of the recipe from a file of before, that does not say it', async () => {
     const { store, readPhoto, id } = await fullDevice();
     const { data, ...backup } = await takeBackup({ store, readPhoto });

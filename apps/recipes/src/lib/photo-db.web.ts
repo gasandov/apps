@@ -38,6 +38,14 @@ export async function getPhoto(key: string): Promise<Blob | undefined> {
   return value instanceof Blob ? value : undefined;
 }
 
+export const hasPhoto = async (key: string): Promise<boolean> =>
+  (await run('readonly', (store) => store.count(key))) > 0;
+
+export async function listPhotoKeys(): Promise<string[]> {
+  const keys = await run('readonly', (store) => store.getAllKeys());
+  return keys.filter((key) => typeof key === 'string');
+}
+
 export async function deletePhoto(key: string): Promise<void> {
   await run('readwrite', (store) => store.delete(key));
 }

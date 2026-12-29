@@ -14,7 +14,7 @@ import { newId } from './uuid';
 
 const JPEG_QUALITY = 0.8;
 
-function photoFolder(): Directory {
+export function photoFolder(): Directory {
   return new Directory(Paths.document, 'photos');
 }
 
@@ -130,7 +130,7 @@ export function removePhoto(uri: string): void {
 }
 
 /** Nothing depends on the file any more, so a failure doesn't matter. */
-function deleteIfExists(file: File): void {
+export function deleteIfExists(file: File): void {
   try {
     if (file.exists) {
       file.delete();

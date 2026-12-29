@@ -277,6 +277,23 @@ describe('limits', () => {
   });
 });
 
+it('says why it takes no photo, also a large one, and never just hangs up', async () => {
+  const { upload } = await newSpace();
+  const [photo, thumbnail] = [jpeg(MAX_PHOTO), jpeg(50_000, 2)];
+  const id = crypto.randomUUID();
+  await upload(id, photo, thumbnail);
+  const many = (send: () => Promise<Response>) =>
+    Promise.all(Array.from({ length: 10 }, () => send().then(answerOf)));
+  expect(await many(() => upload(id, photo, thumbnail))).toEqual(Array(10).fill([204, undefined]));
+  expect(await many(() => upload(crypto.randomUUID(), photo, text('No')))).toEqual(
+    Array(10).fill([415, 'not_a_photo']),
+  );
+  await run("UPDATE photo_usage SET uploads = ? WHERE owner = 'all'", DAILY_UPLOADS.all);
+  expect(await many(() => upload(crypto.randomUUID(), photo, thumbnail))).toEqual(
+    Array(10).fill([429, 'shared_daily_limit']),
+  );
+});
+
 describe('an upload that stops halfway', () => {
   it('stores no photo, counts once, and can be repeated', async () => {
     const { spaceId, token, upload, download } = await newSpace();

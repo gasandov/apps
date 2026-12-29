@@ -45,6 +45,8 @@ class FakeTransaction {
       get: (key: IDBValidKey) => this.request(() => this.records.get(key)),
       put: (value: unknown, key: IDBValidKey) => this.request(() => this.records.set(key, value)),
       delete: (key: IDBValidKey) => this.request(() => this.records.delete(key)),
+      count: (key: IDBValidKey) => this.request(() => (this.records.has(key) ? 1 : 0)),
+      getAllKeys: () => this.request(() => [...this.records.keys()]),
     };
   }
 

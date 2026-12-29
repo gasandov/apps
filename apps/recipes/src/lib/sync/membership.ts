@@ -173,6 +173,11 @@ export type MembershipStore = Readonly<{
   watch: (onChange: () => void) => () => void;
   /** Reads it again, after `unreadable`. */
   refresh: () => void;
+  /**
+   * What opens the space of the place `id` to a request, if this device still has that place. A
+   * secret: only for a header, never in an address, an error or a log.
+   */
+  tokenOf: (id: string) => string | undefined;
   createSpace: () => Promise<MembershipAnswer>;
   /**
    * If the signal is aborted before the answer comes, the device leaves instead of staying. What
@@ -703,6 +708,10 @@ export function createMembershipStore({
 
   return {
     getState: () => state ?? refresh(),
+    tokenOf(id) {
+      refresh();
+      return membership?.id === id ? membership.token : undefined;
+    },
     watch(onChange) {
       watchers.add(onChange);
       if (stopWatching === undefined) {

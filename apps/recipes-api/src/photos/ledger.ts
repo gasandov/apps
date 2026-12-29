@@ -361,13 +361,21 @@ export async function forgetClaimed(
   );
 }
 
-/** The stored photos of a space, by id. */
-export async function storedPhotosOf(db: Database, spaceId: string): Promise<string[]> {
+/** The stored photos of a space, by id, and whether its room left any halfway. One read of each photo. */
+export async function storedPhotosOf(
+  db: Database,
+  spaceId: string,
+): Promise<Readonly<{ stored: string[]; isAnyLeaving: boolean }>> {
   const { results } = await prepare(
     db,
-    sql`SELECT photo_id FROM photos WHERE space_id = ${spaceId} AND state = 'stored'`,
+    sql`SELECT photo_id, state FROM photos
+      WHERE space_id = ${spaceId} AND state IN ('stored', 'leaving')`,
   ).all();
-  return photoIdsIn(results);
+  const isLeft = (row: unknown) => isRecord(row) && row.state === 'leaving';
+  return {
+    stored: photoIdsIn(results.filter((row) => !isLeft(row))),
+    isAnyLeaving: results.some(isLeft),
+  };
 }
 
 const photoIdsIn = (results: readonly unknown[]): string[] =>

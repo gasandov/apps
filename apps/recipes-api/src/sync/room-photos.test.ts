@@ -65,7 +65,8 @@ async function setup() {
   const asked = { lists: 0 };
   const db: Database = {
     prepare: (query) => {
-      const isList = query.startsWith('SELECT photo_id') && query.includes("state = 'stored'");
+      const isList =
+        query.startsWith('SELECT photo_id') && query.includes("IN ('stored', 'leaving')");
       const isMark = query.includes("SET state = 'leaving'");
       const wrap = (statement: ReturnType<Database['prepare']>): typeof statement => ({
         ...statement,
@@ -138,7 +139,10 @@ async function setup() {
   }
   async function sync(device: MergeableStore) {
     send(device);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    // Until it is saved, which a slow computer takes longer to do. Some tests never let it.
+    for (let turn = 0; turn === 0 || (turn < 200 && !records.isSaved()); turn++) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     await looking;
   }
 
@@ -534,6 +538,26 @@ describe('when it stops halfway', () => {
     expect(files.size).toBe(2);
   });
 
+  it.each([
+    ['one of several', ['a', 'b']],
+    ['the only one', ['a']],
+  ])('is not done while a photo is left halfway: %s', async (_case, ids) => {
+    const { device, sync, hooks, look, db, bucket, stored, states, kept } = await setupWith(...ids);
+    await look();
+    hooks.beforeDelete = fail;
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
+    hooks.beforeDelete = async () => {};
+    await look(); // A device connects before the cleanup.
+    expect(states()).toContainEqual(['a', 'leaving']);
+    expect(noteIn(kept)).toMatchObject({ lookedAt: 0 });
+    wait(LOST_AFTER_MS + 1);
+    await cleanUpPhotos(db, bucket);
+    expect(states()).toContainEqual(['a', 'stored']);
+    await look();
+    expect(stored()).toEqual(ids.filter((id) => id !== 'a'));
+  });
+
   it('looks again if the room stopped just after it saved a deletion', async () => {
     const { device, send, hooks, look, stored, start, kept } = await setupWith('a', 'b');
     await look();
@@ -632,6 +656,36 @@ describe('a photo without a row', () => {
     await look();
     expect(stored()).toEqual(['a', 'b']);
     expect(states()).toHaveLength(2);
+  });
+
+  it('counts the look that stops the room, and keeps when it looked before', async () => {
+    const { hooks, look, kept, start, stored } = await setupLost(30);
+    const before = noteIn(kept);
+    wait(DAY);
+    const stopped = new Promise<void>((resolve) => {
+      hooks.beforeMark = () => {
+        resolve();
+        return new Promise(() => {}); // The room stops here.
+      };
+    });
+    void look();
+    await stopped;
+    expect(noteIn(kept)).toEqual({ ...before, day: '2027-02-01', looks: 1 });
+    hooks.beforeMark = async () => {};
+    start();
+    await look();
+    expect(noteIn(kept)).toMatchObject({ day: '2027-02-01', looks: 2 });
+    expect(stored()).toEqual(['a', 'b']);
+  });
+
+  it('is still noted after a deletion, with its same days', async () => {
+    const { device, sync, kept } = await setupLost(10);
+    const { withoutRow, lookedAt } = noteIn(kept);
+    expect(withoutRow).toEqual({ lost: START });
+    device.setCell('recipes', 'A', 'title', 'Pozole');
+    device.delRow('recipePhotos', 'b');
+    await sync(device);
+    expect(noteIn(kept)).toMatchObject({ withoutRow, lookedAt });
   });
 
   it('has its 30 days again if it is uploaded again after it went', async () => {
