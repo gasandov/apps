@@ -216,7 +216,7 @@ A grant that is unknown, spent, expired or of another device gets 400 `invalid_g
 
 If the answer is lost, signing in again solves it. `enter` gives the device a new token in place of the one that never arrived, also after `create`, whose code nobody saw: `POST /sync/code` makes another. After `link`, the next ticket says whether it was done. The token of the old space stays good all along.
 
-**Moving to the account's space** is done by each device, and the old space is kept ([ADR 0024](decisions/0024-sync-code-and-google.md)). When one enters with the token of its old space, the server notes the time there, and `POST /sync/ticket` tells it to the others as `spaceMovedAt`, so that the app can suggest the same. It doesn't if the old space has an account of its own, and stops once it gets one.
+**Moving to the account's space** is done by each device, and the old space is kept ([ADR 0024](decisions/0024-sync-code-and-google.md)). A device keeps its old token until its first sync there ends, so it can go back. Then it gives it up with `DELETE /sync/device?moved=1`, the server notes the time in the old space, and `POST /sync/ticket` tells it to the others as `spaceMovedAt`, so that the app can suggest the same. It doesn't if the old space has an account of its own, and stops once it gets one.
 
 **Not losing the only way in:** `POST /sync/ticket` also says `google`, for the app to warn a person before it happens:
 

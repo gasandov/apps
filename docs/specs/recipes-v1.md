@@ -254,11 +254,11 @@ Rules: [0024](../decisions/0024-sync-code-and-google.md), [0005](../decisions/00
     | Step | What is stored after it | If the app starts again there |
     | --- | --- | --- |
     | 1. The person signs in. Linking is refused, and the app asks | The old place. The grant is only in memory | It is in the old space, as if nothing had happened |
-    | 2. The person accepts, and `enter` is sent with the old token | The old place. The server may have a new entry, and the mark that tells the other devices | The same. Signing in again replaces that entry |
+    | 2. The person accepts, and `enter` is sent with the old token | The old place. The server may have a new entry | The same. Signing in again replaces that entry |
     | 3. The answer comes | The new place with `previous`, in one write. If it can't be written, the new token is given back and the old place stays | It connects to the new space and starts its first sync, which joins and deletes nothing by itself |
     | 4. The first sync ends: the server has said that it has everything, and it is saved here | The same text, and the mark of the first sync next to the recipes | It connects, and goes on with step 5 once it is up to date |
     | 5. The old place is dropped | Only the new place | It is in the new space. The server may keep an entry of this device in the old one, which harms nothing |
-    | 6. The old token is given back to the server | The same | The same |
+    | 6. The old token is given back to the server, which only now tells the other devices | The same | The same. If the page closed before, they aren't told |
 
   - *Going back* is offered from step 3 to step 5, also without a network or if the new space is full, was deleted, or removed the device. One write puts `previous` in the place of the new one, and then the new token is given back. It counts as joining again (another ID), so the first sync decides about what both had. What had already been joined stays on the device and goes to the old space too: the app says so before.
   - *While it moves* the card offers nothing else: neither a new code, nor leaving, nor deleting the cloud data. Another sign-in waits too.

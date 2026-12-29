@@ -150,7 +150,7 @@ describe('moving', () => {
     expect(keptBy(device)).toHaveProperty('previous');
     membership.finishMove(place.id);
     expect(keptBy(device)).not.toHaveProperty('previous');
-    expect(client.disconnect.mock.calls).toEqual([['old']]);
+    expect(client.disconnect.mock.calls).toEqual([['old', true]]);
     expect(placeOf(membership).isMoving).toBeUndefined();
     expect(placeOf(membership).access).toBe(place.access); // The same connection goes on.
     membership.finishMove(place.id);
@@ -330,7 +330,7 @@ describe('a start in the middle of a move', () => {
     expect(placeOf(next.membership).access.firstSyncDone()).toBe(true);
     next.membership.finishMove(place.id);
     expect(keptBy(device)).not.toHaveProperty('previous');
-    expect(next.client.disconnect).toHaveBeenCalledWith('old');
+    expect(next.client.disconnect).toHaveBeenCalledWith('old', true);
   });
 
   it('after the end: the new place, and maybe an entry that nobody uses', async () => {

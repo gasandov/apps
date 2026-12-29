@@ -291,12 +291,14 @@ describe('Google', () => {
     await client.enterWithGoogle(PROOF, 'before');
     expect(await client.linkGoogle(TOKEN, PROOF)).toEqual({ done: true });
     expect(await client.unlinkGoogle(TOKEN)).toEqual({ done: true });
+    expect(await client.disconnect('before', true)).toEqual({ done: true });
     const own = { Authorization: `Bearer ${TOKEN}` };
     const link = 'https://api.test/sync/google/link';
     expect(calls).toMatchObject([
       { init: { headers: { Authorization: 'Bearer before', 'X-Device-Id': DEVICE } } },
       { url: link, init: { method: 'POST', headers: own, body: JSON.stringify(PROOF) } },
       { url: link, init: { method: 'DELETE', headers: own } },
+      { url: 'https://api.test/sync/device?moved=1', init: { method: 'DELETE' } },
     ]);
   });
 

@@ -79,6 +79,7 @@ function newDevice(id: string = crypto.randomUUID(), botCheck = 'person') {
     create: (proof: Proof) => ask('POST', '/google/create', { body: proof }),
     link: (token: string, proof: Proof) => ask('POST', '/google/link', { token, body: proof }),
     unlink: (token: string) => ask('DELETE', '/google/link', { token }),
+    disconnect: (token: string, query = '') => ask('DELETE', `/device${query}`, { token }),
     replaceCode: (token: string) => ask('POST', '/code', { token }),
     ticket: (token: string) => ask('POST', '/ticket', { token }),
     deleteSpace: (token: string) => ask('DELETE', '/space', { token }),
@@ -193,26 +194,31 @@ describe('entering', () => {
 });
 
 describe('moving from another space', () => {
-  it('keeps the old space and its token, and tells its other devices', async () => {
+  it('keeps the old space and its token, and tells its other devices once it is done', async () => {
     const { space } = await accountWithSpace('ana');
     const [phone, tablet] = [newDevice(), newDevice()];
     const old = await phone.createSpace();
     const stays = await tablet.join(old.code);
-    expect(await tablet.ticket(stays.token)).not.toHaveProperty('spaceMovedAt');
-    const before = Date.now();
 
     const moved = await phone.enter(await signIn('ana'), old.token);
     expect(await spaceOf(moved)).toBe(space);
-    const [here, there, fresh] = [
-      await tablet.ticket(stays.token),
-      await phone.ticket(old.token),
-      await phone.ticket(moved.token),
-    ];
-    for (const ticket of [here, there]) {
-      expect(ticket).toMatchObject({ status: 201, google: 'none' });
-      expect(ticket.spaceMovedAt).toBeGreaterThanOrEqual(before);
+    // It may still go back.
+    for (const [device, { token }] of [
+      [tablet, stays],
+      [phone, old],
+      [phone, moved],
+    ] as const) {
+      const ticket = await device.ticket(token);
+      expect(ticket.status).toBe(201);
+      expect(ticket).not.toHaveProperty('spaceMovedAt');
     }
-    expect(fresh).not.toHaveProperty('spaceMovedAt');
+    const before = Date.now();
+    expect((await phone.disconnect(old.token, '?moved=1')).status).toBe(204);
+    expect((await phone.disconnect(old.token, '?moved=1')).status).toBe(401);
+    const here = await tablet.ticket(stays.token);
+    expect(here).toMatchObject({ status: 201, google: 'none' });
+    expect(here.spaceMovedAt).toBeGreaterThanOrEqual(before);
+    expect(await phone.ticket(moved.token)).not.toHaveProperty('spaceMovedAt');
     expect((await newDevice().join(old.code)).status).toBe(201);
 
     // Once the old space has an account, it is a place to stay.
@@ -226,8 +232,21 @@ describe('moving from another space', () => {
     const phone = newDevice();
     const old = await phone.join(code);
     expect(await spaceOf(await phone.enter(await signIn('ana'), old.token))).toBe(space);
+    expect((await phone.disconnect(old.token, '?moved=1')).status).toBe(204);
     expect((await device.ticket(token)).status).toBe(201);
     expect(await device.ticket(token)).not.toHaveProperty('spaceMovedAt');
+  });
+
+  it('tells nobody of a device that only leaves, or goes back', async () => {
+    await accountWithSpace('ana');
+    const [phone, tablet] = [newDevice(), newDevice()];
+    const old = await phone.createSpace();
+    const stays = await tablet.join(old.code);
+    const moved = await phone.enter(await signIn('ana'), old.token);
+    expect((await phone.disconnect(moved.token)).status).toBe(204);
+    expect(await phone.ticket(old.token)).toMatchObject({ status: 201 });
+    expect((await phone.disconnect(old.token)).status).toBe(204);
+    expect(await tablet.ticket(stays.token)).not.toHaveProperty('spaceMovedAt');
   });
 
   it('changes nothing for a device that is already there', async () => {

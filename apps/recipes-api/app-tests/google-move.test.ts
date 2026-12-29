@@ -71,17 +71,17 @@ it('joins the recipes of both spaces, and leaves the old one as it was', async (
   finish(mover);
   expect(placeOf(mover).isMoving).toBeUndefined();
   expect(placeOf(mover).google).toBe('this_device');
-  // The other device hears of it the next time that it connects, and keeps what it had.
+  // The old space no longer has the device that left.
+  await until(async () => {
+    const { places } = await run('SELECT COUNT(*) AS places FROM sync_devices WHERE by_google = 0');
+    expect(places).toBe(1);
+  });
+  // The other one hears of it the next time that it connects, and keeps what it had.
   expect(placeOf(other).spaceMovedAt).toBeUndefined();
   await other.connect();
   await untilHas(HOME, other);
   expect(placeOf(other).spaceMovedAt).toEqual(expect.any(Number));
   await openWith(code, HOME);
-  // The old space no longer has the device that left.
-  await until(async () => {
-    const { places } = await run('SELECT COUNT(*) AS places FROM sync_devices WHERE by_google = 0');
-    expect(places).toBe(2);
-  });
   // It moves too, and then all have the same.
   expect(await move(other, 'move')).toEqual({ entered: true });
   await other.connect();
@@ -135,6 +135,11 @@ it.each(['before', 'after'])('goes back to the old space %s the first sync', asy
   await untilHas(isMerged ? [...HOME, ...CLOUD] : HOME, mover, other);
   expect(placeOf(mover)).toMatchObject({ code: expect.any(String) });
   expect(placeOf(mover).isMoving).toBeUndefined();
+  // Nobody has to follow it.
+  await other.connect();
+  await untilHas(titlesOf(mover).map(String), other);
+  expect(placeOf(other).google).toBe('none');
+  for (const app of [mover, other]) expect(placeOf(app).spaceMovedAt).toBeUndefined();
 });
 
 it('goes back also from a space that was deleted meanwhile', async () => {

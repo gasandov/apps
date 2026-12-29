@@ -730,7 +730,7 @@ export function createMembershipStore({
       }
       // Here first: the other way round, closing the app in between would offer a place that is gone.
       if (save({ ...now, previous: undefined })) {
-        void client.disconnect(now.previous.token);
+        void client.disconnect(now.previous.token, true);
       }
     },
     goBack: (id) =>

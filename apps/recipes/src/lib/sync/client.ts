@@ -82,8 +82,11 @@ export type SyncClient = Readonly<{
   unlinkGoogle: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
   /** Cancels the space's code, if it has one, and removes its other devices. */
   replaceCode: (token: string) => Promise<NewCode | Failure>;
-  /** Removes this device from the space. `revoked` if it was no longer there. */
-  disconnect: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
+  /**
+   * Removes this device from the space. `revoked` if it was no longer there. With `hasMoved`, the server
+   * tells the others that it is now in the space of a Google account.
+   */
+  disconnect: (token: string, hasMoved?: boolean) => Promise<Readonly<{ done: true }> | Failure>;
   /**
    * Deletes all that the cloud has of the space, for all its devices. Asking again does no harm, but
    * once it is done the answer is `revoked`, as for a device that was removed.
@@ -232,8 +235,11 @@ export function createSyncClient({
         ? { error: 'unavailable' }
         : { code, ...(reply.fields.googleRemoved === true && { googleRemoved: true }) };
     },
-    async disconnect(token) {
-      const reply = await send('device', { ...asDevice(token), method: 'DELETE' });
+    async disconnect(token, hasMoved = false) {
+      const reply = await send(hasMoved ? 'device?moved=1' : 'device', {
+        ...asDevice(token),
+        method: 'DELETE',
+      });
       return 'error' in reply ? reply : { done: true };
     },
     async deleteSpace(token) {
