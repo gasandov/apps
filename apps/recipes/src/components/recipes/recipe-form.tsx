@@ -1,5 +1,5 @@
 import { usePreventRemove } from 'expo-router';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, type ScrollViewInstance } from 'react-native';
 
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -194,6 +194,9 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
       } catch (error) {
         console.error('The recipe was saved, but its form could not be left', error);
         formSaving.stop();
+        // Ask again before leaving. In a render of its own, after the one of `stopGuarding`: in the
+        // same one nothing would change, and `usePreventRemove` only turns on again on a change.
+        startTransition(() => setLeaving(false));
       }
       return;
     }

@@ -414,7 +414,8 @@ it('says that it was deleted, and no longer that it could not be saved', async (
   error.mockRestore();
 });
 
-it('does not stay on saving if the form can not be left', async () => {
+it('does not stay on saving if the form can not be left, and asks again before leaving', async () => {
+  await pick('photo:new');
   const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
   const failure = new Error('No');
   onLeave.mockImplementationOnce(() => {
@@ -422,6 +423,7 @@ it('does not stay on saving if the form can not be left', async () => {
   });
   await press(save);
   expect(error).toHaveBeenCalledWith(expect.any(String), failure);
+  expect(mockGuard).toEqual({ isWanted: true, isOn: true });
   await press(save); // It can be pressed again, and leaves.
   expect(onLeave).toHaveBeenCalledTimes(2);
   error.mockRestore();
