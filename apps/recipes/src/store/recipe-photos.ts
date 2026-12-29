@@ -135,8 +135,9 @@ export function capPickDates(store: AppStore, now: number): void {
  */
 const isReplacedElsewhere = (store: AppStore, photo: Photo, spaceId: SpaceId): boolean =>
   !isCurrent(photo) &&
-  allPhotosOf(store, photo.recipeId).some((other) => isCurrent(other)) &&
-  !photosOf(store, photo.recipeId, spaceId).some(isCurrent);
+  allPhotosOf(store, photo.recipeId).some(
+    (other) => isCurrent(other) && !isPhotoIn(store, other.id, spaceId),
+  );
 
 type LocalPhoto = Row & Readonly<{ photoUri: string }>;
 

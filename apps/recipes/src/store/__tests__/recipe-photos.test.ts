@@ -653,6 +653,26 @@ describe('a device that goes to another space', () => {
     const relay = createRelay();
     copyToRelay(one.store, relay);
     expect(rowsIn(relay)).toEqual([]);
+    one.store.delTable('photoPlaces');
+    copyToRelay(one.store, relay);
+    expect(rowsIn(relay)).toEqual([]);
+  });
+
+  it('tells also of a photo that is there and went with its recipe before the space was', () => {
+    const { one, recipeId } = household();
+    const id = pick(one, recipeId);
+    send(one);
+    moveToRecentlyDeleted(one.store, recipeId, now);
+    applyStamped(one.store, deleteMarkedRecipes(one.store, [recipeId]));
+    for (const [spaceId, rows] of [
+      [SPACE, [id]],
+      [NEXT, []],
+    ] as const) {
+      const relay = createRelay(now() + 1_000, spaceId);
+      copyToRelay(one.store, relay);
+      expect(rowsIn(relay)).toEqual(rows);
+      expect(relay.getRowIds('recipePhotos')).toEqual([]);
+    }
   });
 });
 
@@ -677,6 +697,20 @@ describe('the date of a pick', () => {
     send(one);
     expect(shownOn(one, recipeId)).toBe(old);
     expect(replacedPhotos(one.store, SPACE).map((photo) => photo.id)).toContain(id);
+  });
+
+  it('is later for a recovery than for a photo that waits, also at the same moment', () => {
+    const { one, recipeId } = household();
+    const old = pick(one, recipeId);
+    send(one);
+    pick(one, recipeId);
+    send(one);
+    // With the same date, this one would win by its id.
+    pick(one, recipeId, '00000000-0000-4000-8000-000000000000');
+    const time = one.store.getCell('recipes', recipeId, 'photoPickedAt') ?? 0;
+    expect(recoverPhoto(one.store, old, SPACE, time)).toBe(true);
+    send(one);
+    expect(shownOn(one, recipeId)).toBe(old);
   });
 
   it('does not make a new pick lose, with a clock that went back', () => {

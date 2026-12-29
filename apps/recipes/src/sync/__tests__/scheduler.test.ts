@@ -186,6 +186,14 @@ it('leaves one photo for a recipe when two devices picked one each', async () =>
   expect([typeof older?.replacedAt, newer?.replacedAt]).toEqual(['number', null]);
 });
 
+it('corrects the date of a photo that was picked with a clock ahead', async () => {
+  const one = await settledDevice(fillWith(1));
+  const [recipeId = ''] = one.store.getRowIds('recipes');
+  one.store.setCell('recipes', recipeId, 'photoPickedAt', Date.now() + 1e10);
+  await pass(MINUTE);
+  expect(one.store.getCell('recipes', recipeId, 'photoPickedAt')).toBeLessThanOrEqual(Date.now());
+});
+
 it('sends which photo was replaced also if the other one comes at the very end', async () => {
   const one = await settledDevice(fillWith(1));
   const [recipeId = ''] = one.store.getRowIds('recipes');
