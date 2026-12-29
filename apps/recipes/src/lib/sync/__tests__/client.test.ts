@@ -252,3 +252,55 @@ describe('getTicket', () => {
     await expect(answer).rejects.toThrow('No ticket: offline');
   });
 });
+
+describe('Google', () => {
+  const PROOF = { grant: 'b'.repeat(64), verifier: 'c'.repeat(64) };
+
+  it('enters and creates as a guest, with what shows who it is only in the body', async () => {
+    const { client, calls } = setUp(reply(201, { code: SHOWN, token: TOKEN }));
+    expect(await client.enterWithGoogle(PROOF)).toEqual({ token: TOKEN });
+    expect(await client.createWithGoogle(PROOF)).toEqual({ code: CODE, token: TOKEN });
+    expect(calls.map(({ url }) => url)).toEqual([
+      'https://api.test/sync/google/enter',
+      'https://api.test/sync/google/create',
+    ]);
+    for (const { init } of calls) {
+      expect(init).toMatchObject({
+        method: 'POST',
+        headers: { 'X-Device-Id': DEVICE, 'X-Turnstile-Token': 'person' },
+        body: JSON.stringify(PROOF),
+      });
+    }
+  });
+
+  it.each([
+    [400, 'invalid_grant'],
+    [404, 'account_without_space'],
+    [409, 'account_has_space'],
+  ])('says why the server refuses: %i %s', async (status, error) => {
+    const { client } = setUp(reply(status, { error }));
+    expect(await client.enterWithGoogle(PROOF)).toEqual({ error });
+    expect(await client.createWithGoogle(PROOF)).toEqual({ error });
+  });
+
+  it('does not trust an answer without a token', async () => {
+    const { client } = setUp(reply(201, { code: SHOWN }));
+    expect(await client.enterWithGoogle(PROOF)).toEqual({ error: 'unavailable' });
+    expect(await client.createWithGoogle(PROOF)).toEqual({ error: 'unavailable' });
+  });
+
+  it('is offered only if the server says so', async () => {
+    const { signal } = new AbortController();
+    const { client, calls } = setUp(reply(200, { google: true }));
+    expect(await client.hasGoogle(signal)).toBe(true);
+    expect(calls).toMatchObject([{ url: 'https://api.test/sync/ways', init: { method: 'GET' } }]);
+    for (const respond of [
+      reply(200, { google: false }),
+      reply(200, { google: 'yes' }),
+      reply(503, { google: true }),
+      cut,
+    ]) {
+      expect(await setUp(respond).client.hasGoogle(signal)).toBe(false);
+    }
+  });
+});
