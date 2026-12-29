@@ -1,4 +1,6 @@
 import type { RoomStorage } from 'cloudflare:workers';
+import type { Bucket } from '../photos/bucket';
+import { deletePhotosOf } from '../photos/cleanup';
 import { ACCESS_CHECK_MS } from './access-check';
 import type { Database } from './database';
 import { DATABASE_MS, within } from './time-limit';
@@ -27,13 +29,15 @@ type Storage = Pick<RoomStorage, 'get' | 'put' | 'getAlarm' | 'setAlarm' | 'dele
  * 2. Close every connection, and save nothing more.
  * 3. Delete the space in D1, and with it its codes, devices, tickets and link to Google. Until then, any of its
  *    devices can also ask again.
- * 4. Delete all that the room stores, the note and the alarm included, all or nothing.
+ * 4. Delete its photos in R2, now that nobody can start to upload another one.
+ * 5. Delete all that the room stores, the note and the alarm included, all or nothing.
  *
  * Each step can be repeated. The note goes last, so there is never data left that nobody will delete.
  */
 export function createSpaceDeletion(
   storage: Storage,
   db: Database,
+  photos: Bucket,
   /** Must also keep the room from saving anything else. */
   closeAll: () => void,
 ) {
@@ -83,7 +87,7 @@ export function createSpaceDeletion(
         db.prepare('DELETE FROM sync_spaces WHERE id = ?').bind(spaceId),
       ]),
     );
-    // S8: the space's photos in R2, here: nobody can upload another one now, and the note is still there.
+    await deletePhotosOf(db, photos, spaceId);
     await storage.deleteAll();
   }
 

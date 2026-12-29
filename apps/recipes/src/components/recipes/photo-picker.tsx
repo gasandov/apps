@@ -4,10 +4,11 @@ import {
   requestCameraPermissionsAsync,
   type ImagePickerOptions,
 } from 'expo-image-picker';
-import { useState } from 'react';
+import { use, useState } from 'react';
 import { Platform, View } from 'react-native';
 
 import { FieldError } from '@/components/recipes/form-field';
+import { FormLockContext } from '@/components/recipes/form-lock';
 import { RecipePhoto } from '@/components/recipes/recipe-photo';
 import { Button, ButtonText } from '@/components/ui/button';
 import { Icon } from '@/components/icon';
@@ -32,6 +33,7 @@ const CAN_TAKE_PHOTO = Platform.OS !== 'web';
 /** The recipe form's photo: preview, take or choose a photo, or remove it. */
 export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
   const [pickerError, setPickerError] = useState<string | undefined>();
+  const isLocked = use(FormLockContext);
   const form = es.recipeForm;
   const hasPhoto = uri !== '';
 
@@ -78,13 +80,19 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
       )}
       <HStack space="md" className="flex-wrap justify-end px-4 pb-4">
         {CAN_TAKE_PHOTO ? (
-          <Button variant="outline" className="min-h-11" onPress={() => void takePhoto()}>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            isDisabled={isLocked}
+            onPress={() => void takePhoto()}
+          >
             <ButtonText>{form.takePhoto}</ButtonText>
           </Button>
         ) : null}
         <Button
           variant="outline"
           className="min-h-11"
+          isDisabled={isLocked}
           onPress={() => void pick(launchImageLibraryAsync)}
         >
           <ButtonText>{hasPhoto ? form.changePhoto : form.choosePhoto}</ButtonText>
@@ -93,6 +101,7 @@ export function PhotoPicker({ uri, onChange }: PhotoPickerProps) {
           <Button
             variant="ghost"
             className="min-h-11"
+            isDisabled={isLocked}
             onPress={() => {
               setPickerError(undefined);
               onChange('');

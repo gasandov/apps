@@ -39,6 +39,7 @@ export function createTestServer(
               migrations_dir: pathOf('../../migrations'),
             },
           ],
+          r2_buckets: [{ binding: 'PHOTOS', bucket_name: 'test' }],
           vars,
         },
       },

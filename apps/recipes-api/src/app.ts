@@ -11,6 +11,7 @@ import { createImportImageRoutes } from './import/image';
 import { createImportLinkRoutes } from './import/link';
 import { createImportTextRoutes } from './import/text';
 import { createImportVideoRoutes } from './import/video';
+import { createPhotoRoutes } from './photos/routes';
 import { createSyncRoutes } from './sync/routes';
 
 /** The whole API. Tests may give it sync routes that don't ask Cloudflare for anything. */
@@ -43,6 +44,7 @@ export function createApp(syncRoutes = createSyncRoutes()) {
   app.route('/import', createImportLinkRoutes());
   app.route('/sync', syncRoutes);
   app.route('/auth', createGoogleRoutes());
+  app.route('/photos', createPhotoRoutes());
 
   return app;
 }

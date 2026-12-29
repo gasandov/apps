@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { filesOf } from '../photos/bucket';
+import { createTestBucket } from '../photos/test-bucket';
 import { ACCESS_CHECK_MS } from './access-check';
 import type { Database } from './database';
 import { createSpaceDeletion, DELETION_KEY } from './space-deletion';
 import { createTestDatabase } from './test-database';
 
-const STEPS = ['get', 'setAlarm', 'put', 'D1', 'deleteAll'] as const;
+const STEPS = ['get', 'setAlarm', 'put', 'D1', 'R2', 'deleteAll'] as const;
 type Step = (typeof STEPS)[number];
 
 const TABLES = [
@@ -14,6 +16,7 @@ const TABLES = [
   'sync_tickets',
   'google_links',
   'google_grants',
+  'photos',
 ];
 
 /** A room with something stored, and two spaces in the database, of which it has `mine`. */
@@ -27,6 +30,7 @@ async function setup() {
       db
         .prepare('INSERT INTO google_grants VALUES (?, ?, ?, 0)')
         .bind(`grant ${id}`, `account ${id}`, `challenge ${id}`),
+      db.prepare("INSERT INTO photos VALUES (?, 'photo', 1, 'stored', 0, '', 1)").bind(id),
       ...['a', 'b'].flatMap((device) => [
         db
           .prepare(
@@ -74,29 +78,36 @@ async function setup() {
       return db.batch(statements);
     },
   };
+  const { bucket: photos, files } = createTestBucket(() => step('R2'));
+  for (const id of ['mine', 'other']) {
+    await Promise.all(
+      Object.values(filesOf(id, 'photo')).map((key) => photos.put(key, new Uint8Array())),
+    );
+  }
   const closeAll = vi.fn(() => void room.log.push('closeAll'));
   /** The room as it starts, or starts again without its memory. */
-  const start = () => createSpaceDeletion(storage, watched, closeAll);
+  const start = () => createSpaceDeletion(storage, watched, photos, closeAll);
   const left = () => TABLES.map((table) => rows(`SELECT * FROM ${table}`).length);
-  return { start, stored, room, closeAll, left, rows };
+  return { start, stored, room, closeAll, left, rows, files };
 }
 
-const ONLY_THE_OTHER = [1, 1, 2, 2, 1, 1];
+const ONLY_THE_OTHER = [1, 1, 2, 2, 1, 1, 1];
 
 beforeEach(() => void vi.spyOn(console, 'error').mockImplementation(() => {}));
 afterEach(() => void vi.restoreAllMocks());
 
 it('notes it first, then lets nobody in, and deletes the note last', async () => {
-  const { start, stored, room, left } = await setup();
+  const { start, stored, room, left, files } = await setup();
   await start().run('mine');
-  expect(room.log).toEqual(['get', 'setAlarm', 'put', 'closeAll', 'D1', 'deleteAll']);
+  expect(room.log).toEqual(['get', 'setAlarm', 'put', 'closeAll', 'D1', 'R2', 'deleteAll']);
+  expect([...files]).toEqual(Object.values(filesOf('other', 'photo')));
   expect(left()).toEqual(ONLY_THE_OTHER);
   expect(stored).toEqual(new Map());
   expect(room.alarm).toBeNull();
 });
 
 describe.each(STEPS)('when it stops at %s', (failsAt) => {
-  const isNoted = failsAt === 'D1' || failsAt === 'deleteAll';
+  const isNoted = failsAt === 'D1' || failsAt === 'R2' || failsAt === 'deleteAll';
 
   it('has changed nothing, or lets nobody in and has an alarm', async () => {
     const { start, stored, room, closeAll, left } = await setup();

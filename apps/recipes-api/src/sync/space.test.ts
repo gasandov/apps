@@ -11,6 +11,7 @@ import { MAX_HELD, MAX_WAITED_MS, REPLY_MS } from './reply-waits';
 import { MAX_RECORD } from './room-limits';
 import { SyncSpace } from './space';
 import { MARK } from './stored-values';
+import { createTestBucket } from '../photos/test-bucket';
 import { createTestDatabase } from './test-database';
 import { createTestStorage } from './test-storage';
 import { CHUNK, reserveRows, SHARED_DAILY_ROWS } from './write-budget';
@@ -170,7 +171,7 @@ describe('sync room on the real TinyBase server', () => {
         },
       } satisfies RoomContext & Record<string, unknown>;
       listSockets = ctx.getWebSockets;
-      room = new SyncSpace(ctx, { DB: db });
+      room = new SyncSpace(ctx, { DB: db, PHOTOS: createTestBucket().bucket });
       await ready;
     }
     await start();

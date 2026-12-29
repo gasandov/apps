@@ -17,7 +17,7 @@ vi.mock('cloudflare:workers', async (importOriginal) => ({
 
 it('starts the Worker although Google sign-in never ends loading', async () => {
   const { loadGoogleSignIn } = await import('./google/sign-in');
-  const { default: app } = await import('./index');
+  const { default: worker } = await import('./index');
   expect(loadGoogleSignIn).toHaveBeenCalledOnce();
-  expect((await app.request('/health')).status).toBe(200);
+  expect((await worker.fetch(new Request('https://api.example/health'))).status).toBe(200);
 });

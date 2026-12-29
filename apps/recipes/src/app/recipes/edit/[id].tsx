@@ -12,8 +12,9 @@ import { es } from '@/i18n/es';
 import { updateRecipeAndPhoto } from '@/lib/photo-cleanup';
 import { photoToKeep } from '@/lib/photo-files';
 import { draftFromRecipe, keepSavedFields } from '@/lib/recipe-draft';
+import { newId } from '@/lib/uuid';
 import { hasRecipe } from '@/store/recently-deleted';
-import { addRecipe, getRecipe, isPhotoUsed } from '@/store/recipes';
+import { addRecipe, defaultDeps, getRecipe, isPhotoUsed } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
 export default function EditRecipeScreen() {
@@ -25,6 +26,8 @@ export default function EditRecipeScreen() {
   const goBack = useGoBack();
   // Read once: the form edits a copy, so changes from elsewhere don't overwrite typing.
   const [saved] = useState(() => getRecipe(store, id));
+  // Known from the start, so that trying again after an error can't save it twice.
+  const [newRecipeId] = useState(newId);
   // Held from the start: if another tab deletes the photo, this copy is all that is left.
   const shownPhoto = usePhotoSource(saved?.photoUri ?? '');
 
@@ -44,7 +47,7 @@ export default function EditRecipeScreen() {
       onCancel={goBack}
       onSave={(input) => {
         updateRecipeAndPhoto(store, saved.id, keepSavedFields(input, saved), removePhotoOnceSaved);
-        goBack();
+        return goBack;
       }}
       editing={{
         isDeleted: () => !hasRecipe(store, saved.id),
@@ -53,9 +56,9 @@ export default function EditRecipeScreen() {
             ? photoToKeep(uri, { isUsed: isPhotoUsed(store, uri), shown: shownPhoto })
             : uri,
         onSaveAsNew: (input) => {
-          const newRecipeId = addRecipe(store, keepSavedFields(input, saved));
+          addRecipe(store, keepSavedFields(input, saved), defaultDeps, newRecipeId);
           // Goes back over the deleted recipe's screen, not on top of it.
-          router.dismissTo({ pathname: '/recipes/[id]', params: { id: newRecipeId } });
+          return () => router.dismissTo({ pathname: '/recipes/[id]', params: { id: newRecipeId } });
         },
       }}
     />

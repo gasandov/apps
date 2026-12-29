@@ -31,6 +31,7 @@ export default function AddDishScreen() {
   const day = parseDayParam(params.day);
   // Known from the start, so that a second tap while the screen closes can't add the dish twice.
   const [dishId] = useState(newId);
+  const [addFailed, setAddFailed] = useState(false);
   const store = useAppStore();
   const goBack = useGoBack('/menu');
   const recipes = useRecipes();
@@ -105,6 +106,11 @@ export default function AddDishScreen() {
       {repeated === undefined ? null : (
         <Text className="text-destructive">{strings.repeated(recipe.title)}</Text>
       )}
+      {addFailed ? (
+        <Text className="text-destructive" role="alert">
+          {strings.addFailed}
+        </Text>
+      ) : null}
       <VStack space="md">
         <Button
           className="min-h-11"
@@ -114,7 +120,15 @@ export default function AddDishScreen() {
               return;
             }
             const deps = { ...defaultDeps, newId: () => dishId };
-            addDish(store, { ...placement, weekStart, recipeId }, deps);
+            try {
+              addDish(store, { ...placement, weekStart, recipeId }, deps);
+            } catch (error) {
+              console.error('The dish could not be added', error);
+              if (!store.hasRow('menuItems', dishId)) {
+                setAddFailed(true);
+                return;
+              }
+            }
             goBack();
           }}
         >
