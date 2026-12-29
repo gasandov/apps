@@ -372,7 +372,7 @@ describe('storage that fails', () => {
     expect(membership.getState()).toEqual(member('A'));
   });
 
-  it.each(['', '{"id":"id","token":"tok', '{"id":"id","token":"token"}', 'null'])(
+  it.each(['', '{"id":"id","token":"tok', '{"id":"id","token":"token","code":5}', 'null'])(
     'can throw away the damaged %j',
     async (text) => {
       const log = jest.spyOn(console, 'error');
@@ -1026,5 +1026,123 @@ describe('what the server says of the kept code with each ticket', () => {
       await jest.advanceTimersByTimeAsync(60 * 60_000);
       expect(getTicket).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('a place without a code', () => {
+  const PLACE = { id: 'google', token: 'token-G' };
+  const { signal } = new AbortController();
+  /** A device that got in with Google. */
+  function createPlace(answers?: Partial<SyncClient>) {
+    const device = createDevice();
+    device.kept = JSON.stringify(PLACE);
+    return { device, ...device.open(answers) };
+  }
+  const stateOf = (membership: MembershipStore) => {
+    const state = membership.getState();
+    if (state.status !== 'member') throw new Error(`Not a member: ${state.status}`);
+    return state;
+  };
+  const say = (google: 'none' | 'this_device' | 'other_device') =>
+    jest.fn(async () => ({ ticket: 'ticket', serverTime: 1, google }));
+
+  it('is in the space like any other, with nothing to check', async () => {
+    const { membership, client } = createPlace();
+    expect(stateOf(membership)).toMatchObject({ codeMayBeOld: false, codeIsOld: false });
+    expect(stateOf(membership)).not.toHaveProperty('code');
+    membership.settleDoubt()();
+    expect(client.getTicket).not.toHaveBeenCalled();
+    await accessOf(membership).getTicket(signal);
+    expect(client.getTicket).toHaveBeenCalledWith(PLACE.token, signal, undefined);
+    expect(stateOf(membership)).toMatchObject({ codeMayBeOld: false, codeIsOld: false });
+    expect(await membership.joinSpace('x')).toEqual({ error: 'already_member' });
+    expect(await membership.disconnect()).toEqual({ toldServer: true });
+    expect(client.disconnect).toHaveBeenCalledWith(PLACE.token);
+  });
+
+  it('gets one when it asks, and keeps it with the same access', async () => {
+    const { device, membership } = createPlace();
+    const access = accessOf(membership);
+    expect(await membership.replaceCode()).toEqual({ code: shown('C') });
+    expect(membership.getState()).toEqual(member('C'));
+    expect(accessOf(membership)).toBe(access);
+    expect(device.open().membership.getState()).toEqual(member('C'));
+  });
+
+  it.each(['offline', 'unavailable', 'daily_limit'] as const)(
+    'has none, and no doubt, after %s',
+    async (error) => {
+      const { device, membership } = createPlace({ replaceCode: async () => ({ error }) });
+      expect(await membership.replaceCode()).toEqual({ error });
+      for (const one of [membership, device.open().membership]) {
+        expect(stateOf(one).code).toBeUndefined();
+        expect(stateOf(one).codeMayBeOld).toBe(false);
+      }
+    },
+  );
+
+  it('takes a code in doubt for one while an earlier request may still run', async () => {
+    const { device, membership } = createPlace({ replaceCode: async () => ({ error: 'offline' }) });
+    await membership.replaceCode();
+    const { membership: tab, client } = device.open();
+    expect(await tab.replaceCode()).toEqual({ error: 'code_in_doubt' });
+    expect(tab.getState()).toEqual(member('C', true));
+    expect(client.replaceCode).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands over a code that it could not keep, and still has none', async () => {
+    const { device, membership } = createPlace({
+      replaceCode: async () => {
+        device.canWrite = false;
+        return { code: codeOf('C'), googleRemoved: true };
+      },
+    });
+    expect(await membership.replaceCode()).toEqual({
+      error: 'not_saved',
+      code: shown('C'),
+      googleRemoved: true,
+    });
+    expect(stateOf(membership)).toMatchObject({ codeMayBeOld: false, google: 'none' });
+  });
+
+  it('knows what the last ticket said of Google, with and without a code', async () => {
+    const { device, membership } = createPlace({ getTicket: say('this_device') });
+    const onChange = jest.fn();
+    membership.watch(onChange);
+    expect(stateOf(membership).google).toBeUndefined();
+    await accessOf(membership).getTicket(signal);
+    await accessOf(membership).getTicket(signal);
+    expect(stateOf(membership).google).toBe('this_device');
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    const other = device.open({
+      getTicket: say('other_device'),
+      replaceCode: async () => ({ code: codeOf('D'), googleRemoved: true }),
+    }).membership;
+    await accessOf(other).getTicket(signal);
+    expect(stateOf(other).google).toBe('other_device');
+    expect(await other.replaceCode()).toEqual({ code: shown('D'), googleRemoved: true });
+    expect(stateOf(other).google).toBe('none');
+    // Another place knows nothing of it.
+    await other.disconnect();
+    await other.joinSpace('x');
+    expect(stateOf(other).google).toBeUndefined();
+  });
+
+  it('leaves what is kept with a code as the version before wrote it, and reads it', async () => {
+    const device = createDevice();
+    await device.open().membership.createSpace();
+    const { id, ...kept } = JSON.parse(String(device.kept));
+    expect(kept).toEqual({ ...A, codeMayBeOld: false, asking: [] });
+    const asking = [{ id: 'lost', at: 1, isMixed: false }];
+    device.kept = JSON.stringify({ ...B, id, codeMayBeOld: true, asking });
+    expect(device.open().membership.getState()).toEqual(member('B', true));
+  });
+
+  it('is kept without the field, which the version before can not read, and so leaves alone', async () => {
+    const { device, membership } = createPlace({ replaceCode: async () => ({ error: 'offline' }) });
+    await membership.replaceCode(); // It is written again.
+    expect(JSON.parse(String(device.kept))).toMatchObject(PLACE);
+    expect(JSON.parse(String(device.kept))).not.toHaveProperty('code');
   });
 });

@@ -14,6 +14,7 @@ import {
   delayOf,
   isDismissed,
   nextProblem,
+  NO_WAY_BACK,
   NONE_DISMISSED,
   parseDismissed,
   problemOfCode,
@@ -260,5 +261,34 @@ describe('what is too large', () => {
     expect(findTooLarge(store)).toEqual({ kind: 'other' });
     store.delValue('pantryStaples').setRow('groceryItems', 'a', { ingredientName: LONG });
     expect(findTooLarge(store)).toEqual({ kind: 'other' });
+  });
+});
+
+describe('a device without a code', () => {
+  const place = (google?: CodeState['google'], code?: string): CodeState => ({
+    code,
+    google,
+    codeMayBeOld: false,
+    codeIsOld: false,
+  });
+
+  it('is told once the server says that it has no way back', () => {
+    expect(problemOfCode(place('none'))).toBe(NO_WAY_BACK);
+    expect(problemOfCode(place('other_device'))).toBe(NO_WAY_BACK);
+    for (const good of [place(), place('this_device'), place('none', 'A')]) {
+      expect(problemOfCode(good)).toBeUndefined();
+    }
+    expect(textOfProblem(NO_WAY_BACK, true).message).toContain('Google');
+  });
+
+  it('is not told again after dismissing it, until it has one', () => {
+    const dismissed = addDismissed(NONE_DISMISSED, NO_WAY_BACK);
+    // The app opens and doesn't know yet, or all is synced: nothing has changed.
+    for (const same of [place(), place('none'), place('other_device')]) {
+      expect(stillDismissed(dismissed, synced(), same)).toBe(dismissed);
+    }
+    for (const solved of [place('this_device'), place('none', 'A')]) {
+      expect(stillDismissed(dismissed, CONNECTING, solved)).toBe(NONE_DISMISSED);
+    }
   });
 });
