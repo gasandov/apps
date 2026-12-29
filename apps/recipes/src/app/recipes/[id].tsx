@@ -1,5 +1,5 @@
 import { Link, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { RecipeChatSheet } from '@/components/chef/recipe-chat-sheet';
@@ -23,7 +23,7 @@ import { scaleIngredients } from '@/lib/scaling';
 import { parseServingsParam } from '@/lib/servings';
 import { isWebUrl } from '@/lib/web-url';
 import { useRecipes, useTable } from '@/store/hooks';
-import { moveToRecentlyDeleted } from '@/store/recently-deleted';
+import { hasRecipe, moveToRecentlyDeleted } from '@/store/recently-deleted';
 import { recipeFromTables, type Recipe } from '@/store/recipes';
 import { useAppStore } from '@/store/store-provider';
 
@@ -74,7 +74,6 @@ function RecipeDetail({
   const goBack = useGoBack();
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [askingChef, setAskingChef] = useState(false);
-  const deleting = useRef(false);
   const actions = es.recipeActions;
 
   return (
@@ -232,10 +231,9 @@ function RecipeDetail({
         destructive
         onCancel={() => setConfirmingDelete(false)}
         onConfirm={() => {
-          if (deleting.current) {
+          if (!hasRecipe(store, recipe.id)) {
             return; // A second tap while the dialog closes.
           }
-          deleting.current = true;
           setConfirmingDelete(false);
           // Leave first, so the screen doesn't flash "not found" for the deleted recipe.
           goBack();
