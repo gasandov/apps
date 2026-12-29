@@ -908,6 +908,9 @@ export const es = {
         'Quien pueda entrar a esa cuenta de Google podrá ver y cambiar tus recetas. Usa solo la tuya o la de alguien de confianza.',
       privacy:
         'De tu cuenta solo guardamos el número que Google le da. No guardamos tu nombre ni tu correo.',
+      /** Instead of `intro`, on a device that is in a space. */
+      introOfMember:
+        'Tu cuenta abrirá las recetas de este dispositivo, y podrás entrar con ella en los demás. Tu código seguirá funcionando. Si la cuenta ya tiene otras recetas en la nube, te preguntaremos antes de cambiar nada.',
       leaving: 'Abriendo Google…',
       entering: 'Entrando…',
       enteringDetail: 'Estamos uniendo este dispositivo a las recetas de tu cuenta.',
@@ -922,7 +925,32 @@ export const es = {
         confirm: 'Guardar mis recetas',
         pending: 'Guardando…',
       },
+      linking: 'Conectando tu cuenta…',
+      linkingDetail: 'Estamos conectando tu cuenta a las recetas de este dispositivo.',
+      moving: 'Cambiando…',
+      movingDetail: 'Estamos cambiando este dispositivo a las recetas de tu cuenta.',
+      askingMove: {
+        title: 'Esa cuenta ya tiene otras recetas',
+        question:
+          '¿Quieres cambiar este dispositivo a las recetas de esa cuenta? Las de aquí se juntarán con ellas, igual que los menús y la lista del súper.',
+        /** Something of the old space may not be here, or the other way round. */
+        behind:
+          'Este dispositivo todavía no está al día. Mejor espera a que diga «Sincronizado»: lo que tus otros dispositivos subieron y aquí no ha llegado no se juntará, y lo que falta por subir no les llegará a ellos.',
+        others:
+          'Tus otros dispositivos seguirán con las recetas de antes, sin sincronizarse con este, hasta que también los cambies. Las recetas de antes no se borran de la nube.',
+        /** Before all the rest, with the code below it. */
+        saveCode: 'Antes de cambiar, guarda el código de tus recetas de ahora:',
+        code: 'Si ningún dispositivo se queda con las recetas de antes, solo podrás volver a abrirlas o eliminarlas de la nube con ese código.',
+        codeOrAccount:
+          'Si ningún dispositivo se queda con las recetas de antes, solo podrás volver a abrirlas o eliminarlas de la nube con ese código o con la cuenta de Google que hoy las abre.',
+        noCode:
+          'Este dispositivo no tiene el código de tus recetas de ahora. Si ningún dispositivo se queda con ellas, tal vez no puedas volver a abrirlas ni eliminarlas de la nube. Si te importa, cancela y antes genera un código nuevo.',
+        confirm: 'Cambiar a mi cuenta',
+      },
       doneTitle: 'Tu cuenta ya abre tus recetas',
+      linked: 'En tus otros dispositivos puedes entrar con la misma cuenta o con tu código.',
+      lostCode:
+        'No nos llegó el código de estas recetas, así que tal vez ningún dispositivo lo tiene. Puedes volver a ellas con tu cuenta. Si quieres tener también un código, toca «Generar código nuevo».',
       keepCode:
         'En tus otros dispositivos entra con la misma cuenta o con este código. Guárdalo en un lugar seguro: te sirve si un día no puedes entrar a tu cuenta.',
       notLeft:
@@ -936,6 +964,55 @@ export const es = {
         notOurs:
           'Esa respuesta de Google no era de esta pestaña, así que no la usamos. No cambió nada. Inténtalo de nuevo desde aquí.',
       },
+    },
+    /** On a device that is in a space, by what the server says of its Google account. */
+    google: {
+      none: 'También puedes conectar tu cuenta de Google, para entrar con ella a estas recetas.',
+      this_device: 'Tu cuenta de Google abre estas recetas.',
+      other_device:
+        'Una cuenta de Google también abre estas recetas. Si es la tuya, entra con ella para que este dispositivo pueda volver aunque pierdas el código.',
+      unlink: 'Quitar la cuenta de Google',
+    },
+    unlinkDialog: {
+      title: '¿Quitar la cuenta de Google?',
+      message:
+        'La cuenta dejará de abrir estas recetas, y después solo se podrá entrar con el código. Los dispositivos conectados seguirán conectados. No se borra ninguna receta.',
+      saveCode: 'Guarda antes tu código:',
+      needsCode:
+        'Este dispositivo no tiene un código que funcione. Sin la cuenta ni un código podrías perder tus recetas de la nube, así que antes genera uno y guárdalo.',
+      confirm: 'Quitar la cuenta',
+      pending: 'Quitando…',
+    },
+    /** While this device changes to the space of a Google account. */
+    moving: {
+      title: 'Este dispositivo está cambiando a las recetas de tu cuenta',
+      detail:
+        'Cuando termine la primera sincronización, el cambio quedará hecho. Hasta entonces puedes volver a las recetas de antes.',
+      stopped:
+        'El cambio no pudo terminar. Las recetas de este dispositivo no se borraron. Puedes volver a las de antes y seguir como estabas.',
+      goBack: 'Volver a las recetas de antes',
+    },
+    goBackDialog: {
+      title: '¿Volver a las recetas de antes?',
+      message:
+        'Este dispositivo volverá a sincronizarse con las recetas de antes y dejará las de tu cuenta, que no se borran de la nube.',
+      merged:
+        'Lo que ya se juntó se queda en este dispositivo y también se subirá con las de antes.',
+      /** A deletion wins in both spaces (decision 0024). */
+      deleted:
+        'Si alguna de tus recetas se eliminó en las de tu cuenta, también se eliminará en las de antes, en todos tus dispositivos. Podrás recuperarla en «Eliminadas recientemente» durante 30 días desde que se eliminó, salvo que ya se haya eliminado para siempre.',
+      confirm: 'Volver',
+      pending: 'Volviendo…',
+    },
+    /** After trying to go back. */
+    oldPlaceGone:
+      'No pudimos volver: este dispositivo ya no puede abrir las recetas de antes, porque alguien generó un código nuevo o las eliminó de la nube. Sigue con las de tu cuenta, y sus recetas no se borraron. Si tienes el código nuevo de las de antes, desconecta este dispositivo y únelo con él.',
+    /** Another device left this space for the one of a Google account. It may be back: nobody knows. */
+    spaceMoved: {
+      withGoogle:
+        'Uno de tus dispositivos cambió a las recetas de una cuenta de Google. Mientras siga con ellas, no se sincroniza con este. Si quieres cambiar este también, toca «Continuar con Google» y entra con la misma cuenta.',
+      withCode:
+        'Uno de tus dispositivos cambió a las recetas de una cuenta de Google. Mientras siga con ellas, no se sincroniza con este. Si quieres cambiar este también, genera un código en aquel dispositivo, desconecta este y únelo con ese código. Sus recetas y fotos se conservan.',
     },
     disconnectDialog: {
       title: '¿Dejar de sincronizar?',
@@ -1052,7 +1129,7 @@ export const es = {
       'Tu código ya no funciona. Genera otro y guárdalo: sin él no podrás unir otros dispositivos, ni recuperar tus recetas de la nube si pierdes este.',
     /** On a device that got in with Google. */
     noCode:
-      'Este dispositivo entró con Google, así que no tiene el código. Para unir otro con un código, búscalo en un dispositivo que lo tenga o genera uno nuevo aquí.',
+      'Este dispositivo entró con Google, así que no tiene el código. Para unir otro con un código, búscalo en un dispositivo que lo tenga. Si ninguno lo tiene, genera uno nuevo aquí.',
     /** The same, by what the server says of Google: no account, or not the one it got in with. */
     noWayBack: {
       none: 'Este dispositivo sigue conectado, pero no tiene el código y ninguna cuenta de Google abre ya estas recetas. Genera un código y guárdalo: sin él, si pierdes este dispositivo no podrás recuperar tus recetas de la nube.',
@@ -1062,6 +1139,9 @@ export const es = {
     /** Added to `spaceFull`: signing in would lead there again. */
     fullWithGoogle:
       'La cuenta de Google seguirá abriendo el espacio lleno. Para entrar al nuevo, usa el código.',
+    /** Instead of `fullWithGoogle`, where the account can be taken away. */
+    fullTakeGoogleAway:
+      'La cuenta de Google seguirá abriendo el espacio lleno. Si quieres usarla con el nuevo, quítala de aquí antes de desconectar este dispositivo, y conéctala después de crear el código.',
     disconnect: 'Desconectar este dispositivo',
     leaveToJoin: 'Desconectar para volver a unirlo',
     retry: 'Reintentar',
@@ -1217,12 +1297,22 @@ export const es = {
         message:
           'Este dispositivo no tiene otra forma de volver a tus recetas de la nube. Genera un código en Ajustes y guárdalo.',
       },
+      spaceMoved: {
+        title: 'Un dispositivo cambió a una cuenta de Google',
+        browser:
+          'Mientras siga ahí, no se sincroniza con este. En Ajustes puedes cambiar este también a la misma cuenta.',
+        phone:
+          'Mientras siga ahí, no se sincroniza con este. En Ajustes te decimos cómo cambiar este también.',
+      },
       open: 'Ver en Ajustes',
     },
     errors: {
       invalid_code: 'Ese código no es válido. Revisa que esté completo: son 28 letras y números.',
       code_not_found: 'No encontramos ese código. Revisa que sea el actual, porque pudo cambiar.',
       daily_limit: 'Se alcanzó el límite de intentos de hoy. Inténtalo de nuevo mañana.',
+      space_has_account:
+        'Estas recetas ya se abren con otra cuenta de Google. Entra con esa, o quítala antes de conectar otra.',
+      already_here: 'Este dispositivo ya está en las recetas de esa cuenta.',
       invalid_grant:
         'Pasó demasiado tiempo desde que entraste con Google, o ese intento ya se usó. Entra otra vez.',
       account_without_space: 'Esa cuenta de Google no tiene recetas en la nube.',

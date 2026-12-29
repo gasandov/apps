@@ -27,4 +27,5 @@ export const appGoogleEntry = createGoogleEntry({
     window.addEventListener('pageshow', onPageShow);
     window.location.assign(address);
   },
+  stay: () => window.stop(),
 });

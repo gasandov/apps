@@ -30,6 +30,8 @@ type Surroundings = Readonly<{
   isWeb: boolean;
   /** The text that made it stop, if that was it. */
   tooLarge?: TooLarge;
+  /** This device can go back to the space where it was, so the way out is another one. */
+  isMoving?: boolean;
   now?: number;
 }>;
 
@@ -100,13 +102,24 @@ function textOfWait(
   return reason === 'noConnection' && !isOnline ? texts.offline : texts.waiting[reason];
 }
 
-function textOfStop(reason: StopReason, isWeb: boolean, tooLarge: TooLarge | undefined) {
+/** What stops a move for good. The usual texts say how to leave the space, not how to go back. */
+const MOVE_ENDERS: ReadonlySet<StopReason> = new Set(['revoked', 'spaceDeleted', 'spaceFull']);
+
+function textOfStop(
+  reason: StopReason,
+  isWeb: boolean,
+  tooLarge: TooLarge | undefined,
+  isMoving: boolean,
+) {
   if (tooLarge !== undefined) {
     const { detail, deletedDetail, otherDetail } = es.sync.tooLarge;
     return {
       title: titleOfTooLarge(tooLarge),
       detail: tooLarge.kind === 'other' ? otherDetail : tooLarge.isDeleted ? deletedDetail : detail,
     };
+  }
+  if (isMoving && MOVE_ENDERS.has(reason)) {
+    return { title: texts.stopped[reason].title, detail: es.sync.moving.stopped };
   }
   if (reason === 'tooManyConnections') {
     const text = texts.stopped.tooManyConnections;
@@ -225,7 +238,7 @@ export function whyCannotStart(storageStatus: StorageStatus, isWeb: boolean): st
 /** Never `good` unless everything is up to date, in the cloud and on this device. */
 export function viewOfSync(
   state: AppSyncState,
-  { storageStatus, isOnline, isWeb, tooLarge, now = Date.now() }: Surroundings,
+  { storageStatus, isOnline, isWeb, tooLarge, isMoving = false, now = Date.now() }: Surroundings,
 ): SyncView {
   switch (state.status) {
     case 'off': // For an instant, before it starts.
@@ -257,7 +270,7 @@ export function viewOfSync(
       return view('warning', textOfWait(state.reason, isOnline, isWeb), { extra, canRetry: true });
     }
     case 'stopped':
-      return view('warning', textOfStop(state.reason, isWeb, tooLarge), {
+      return view('warning', textOfStop(state.reason, isWeb, tooLarge, isMoving), {
         canRetry: !isOut(state),
       });
   }

@@ -20,6 +20,10 @@ export type SyncErrorKind =
   | 'account_without_space'
   /** The Google account has a space already. The same. */
   | 'account_has_space'
+  /** The device's space has another Google account. The same. */
+  | 'space_has_account'
+  /** The device is in the space of the Google account already. The same. */
+  | 'already_here'
   /** This device is no longer in the space: it was removed, or the code was replaced. */
   | 'revoked'
   /** No answer came back. What was asked may still have been done. */
@@ -62,14 +66,27 @@ export type SyncClient = Readonly<{
   joinSpace: (typedCode: string) => Promise<Entry | Failure>;
   /** Whether the server lets people in with Google. False too if it doesn't answer. */
   hasGoogle: (signal: AbortSignal) => Promise<boolean>;
-  /** Joins the space of the Google account, whose code this device won't know. */
-  enterWithGoogle: (proof: GoogleProof) => Promise<Pick<Entry, 'token'> | Failure>;
+  /**
+   * Joins the space of the Google account, whose code this device won't know. `leaving`: its token in
+   * another space, which stays good. That space's other devices are told that one moved.
+   */
+  enterWithGoogle: (
+    proof: GoogleProof,
+    leaving?: string,
+  ) => Promise<Pick<Entry, 'token'> | Failure>;
   /** Creates the space of an account that has none. */
   createWithGoogle: (proof: GoogleProof) => Promise<Entry | Failure>;
+  /** Lets the Google account into the space of `token`. */
+  linkGoogle: (token: string, proof: GoogleProof) => Promise<Readonly<{ done: true }> | Failure>;
+  /** Takes its Google account away from the space, if it has one. The devices stay. */
+  unlinkGoogle: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
   /** Cancels the space's code, if it has one, and removes its other devices. */
   replaceCode: (token: string) => Promise<NewCode | Failure>;
-  /** Removes this device from the space. `revoked` if it was no longer there. */
-  disconnect: (token: string) => Promise<Readonly<{ done: true }> | Failure>;
+  /**
+   * Removes this device from the space. `revoked` if it was no longer there. With `hasMoved`, the server
+   * tells the others that it is now in the space of a Google account.
+   */
+  disconnect: (token: string, hasMoved?: boolean) => Promise<Readonly<{ done: true }> | Failure>;
   /**
    * Deletes all that the cloud has of the space, for all its devices. Asking again does no harm, but
    * once it is done the answer is `revoked`, as for a device that was removed.
@@ -94,6 +111,8 @@ const ERROR_KINDS: ReadonlyMap<string, SyncErrorKind> = new Map([
   ['404 code_not_found', 'code_not_found'],
   ['404 account_without_space', 'account_without_space'],
   ['409 account_has_space', 'account_has_space'],
+  ['409 space_has_account', 'space_has_account'],
+  ['409 already_here', 'already_here'],
   ['429 daily_limit', 'daily_limit'],
 ]);
 
@@ -136,7 +155,11 @@ export function createSyncClient({
   }
 
   /** For the routes open to anyone, with their bot check. */
-  async function sendAsGuest(path: string, body?: unknown): Promise<Reply | Failure> {
+  async function sendAsGuest(
+    path: string,
+    body?: unknown,
+    headers?: Readonly<Record<string, string>>,
+  ): Promise<Reply | Failure> {
     let deviceId: string;
     try {
       deviceId = getDeviceId();
@@ -147,7 +170,7 @@ export function createSyncClient({
     return guest === undefined
       ? { error: 'bot_check' }
       : send(path, {
-          headers: { ...guest, ...JSON_BODY },
+          headers: { ...guest, ...JSON_BODY, ...headers },
           body: JSON.stringify(body),
         });
   }
@@ -170,8 +193,9 @@ export function createSyncClient({
       const reply = await send('ways', { method: 'GET' }, signal);
       return 'fields' in reply && reply.fields.google === true;
     },
-    async enterWithGoogle(proof) {
-      const reply = await sendAsGuest('google/enter', proof);
+    async enterWithGoogle(proof, leaving) {
+      const own = leaving === undefined ? undefined : asDevice(leaving).headers;
+      const reply = await sendAsGuest('google/enter', proof, own);
       if ('error' in reply) {
         return reply;
       }
@@ -179,6 +203,16 @@ export function createSyncClient({
       return token === undefined ? { error: 'unavailable' } : { token };
     },
     createWithGoogle: (proof) => create('google/create', proof),
+    async linkGoogle(token, proof) {
+      const { headers } = asDevice(token);
+      const init = { headers: { ...headers, ...JSON_BODY }, body: JSON.stringify(proof) };
+      const reply = await send('google/link', init);
+      return 'error' in reply ? reply : { done: true };
+    },
+    async unlinkGoogle(token) {
+      const reply = await send('google/link', { ...asDevice(token), method: 'DELETE' });
+      return 'error' in reply ? reply : { done: true };
+    },
     async joinSpace(typedCode) {
       const code = parseSyncCode(typedCode);
       if (code === undefined) {
@@ -201,8 +235,11 @@ export function createSyncClient({
         ? { error: 'unavailable' }
         : { code, ...(reply.fields.googleRemoved === true && { googleRemoved: true }) };
     },
-    async disconnect(token) {
-      const reply = await send('device', { ...asDevice(token), method: 'DELETE' });
+    async disconnect(token, hasMoved = false) {
+      const reply = await send(hasMoved ? 'device?moved=1' : 'device', {
+        ...asDevice(token),
+        method: 'DELETE',
+      });
       return 'error' in reply ? reply : { done: true };
     },
     async deleteSpace(token) {

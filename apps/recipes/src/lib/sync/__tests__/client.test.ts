@@ -277,10 +277,29 @@ describe('Google', () => {
     [400, 'invalid_grant'],
     [404, 'account_without_space'],
     [409, 'account_has_space'],
+    [409, 'space_has_account'],
+    [409, 'already_here'],
   ])('says why the server refuses: %i %s', async (status, error) => {
     const { client } = setUp(reply(status, { error }));
     expect(await client.enterWithGoogle(PROOF)).toEqual({ error });
     expect(await client.createWithGoogle(PROOF)).toEqual({ error });
+    expect(await client.linkGoogle(TOKEN, PROOF)).toEqual({ error });
+  });
+
+  it('moves with its token in the other space, and links and unlinks as a device', async () => {
+    const { client, calls } = setUp(reply(201, { token: TOKEN }));
+    await client.enterWithGoogle(PROOF, 'before');
+    expect(await client.linkGoogle(TOKEN, PROOF)).toEqual({ done: true });
+    expect(await client.unlinkGoogle(TOKEN)).toEqual({ done: true });
+    expect(await client.disconnect('before', true)).toEqual({ done: true });
+    const own = { Authorization: `Bearer ${TOKEN}` };
+    const link = 'https://api.test/sync/google/link';
+    expect(calls).toMatchObject([
+      { init: { headers: { Authorization: 'Bearer before', 'X-Device-Id': DEVICE } } },
+      { url: link, init: { method: 'POST', headers: own, body: JSON.stringify(PROOF) } },
+      { url: link, init: { method: 'DELETE', headers: own } },
+      { url: 'https://api.test/sync/device?moved=1', init: { method: 'DELETE' } },
+    ]);
   });
 
   it('does not trust an answer without a token', async () => {

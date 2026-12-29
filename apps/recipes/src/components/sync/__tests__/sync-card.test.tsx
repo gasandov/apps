@@ -28,6 +28,8 @@ const mockClient = {
   hasGoogle: jest.fn(),
   enterWithGoogle: jest.fn(),
   createWithGoogle: jest.fn(),
+  linkGoogle: jest.fn(),
+  unlinkGoogle: jest.fn(),
   replaceCode: jest.fn(),
   disconnect: jest.fn(),
   deleteSpace: jest.fn(),
@@ -98,16 +100,29 @@ jest.mock('@/lib/sync/app-membership', () => {
   };
 });
 /** The trip to Google. The test says how it ends. */
-const mockGoogle: { result?: SignInResult; goTo: jest.Mock; isSaved: boolean } = {
-  goTo: jest.fn(),
-  isSaved: true,
-};
+const mockGoogle: {
+  result?: SignInResult;
+  /** The one that it was started for. */
+  place?: string;
+  goTo: jest.Mock;
+  isSaved: boolean;
+  hasLostCode: boolean;
+} = { goTo: jest.fn(), isSaved: true, hasLostCode: false };
 jest.mock('@/lib/sync/app-google-entry', () => ({
   appGoogleEntry: jest.requireActual<typeof Google>('@/lib/sync/google-entry').createGoogleEntry({
     membership: jest.requireMock('@/lib/sync/app-membership').appMembership,
-    signIn: { begin: async () => 'https://api.test/auth/start', end: () => mockGoogle.result },
+    signIn: {
+      async begin(place) {
+        mockGoogle.place = place;
+        return 'https://api.test/auth/start';
+      },
+      end: () => mockGoogle.result,
+      noteLostCode: () => void (mockGoogle.hasLostCode = true),
+      takeLostCode: () => mockGoogle.hasLostCode,
+    },
     isOnline: () => mockDevice.isOnline,
     goTo: (address) => mockGoogle.goTo(address),
+    stay: () => undefined,
   }),
 }));
 jest.mock('@/sync/online', () => ({
@@ -306,6 +321,21 @@ async function start({ isMember = false, codeMayBeOld = false, code = CODE } = {
   await draw();
 }
 
+type Said = NonNullable<Extract<Membership.MembershipState, { status: 'member' }>['google']>;
+/** Opens the app with what the device kept, and connects if `google` says what the ticket brings. */
+async function startAs(kept: object, google?: Said, said: object = {}) {
+  await start();
+  mockDevice.kept = JSON.stringify(kept);
+  await act(async () => appMembership.refresh());
+  endFirstSync();
+  const state = appMembership.getState();
+  if (google !== undefined && state.status === 'member') {
+    mockClient.getTicket.mockResolvedValue({ ticket: 't', serverTime: 1, google, ...said });
+    await act(async () => void (await state.access.getTicket(new AbortController().signal)));
+  }
+  await draw();
+}
+
 beforeEach(() => {
   Object.assign(globalThis, {
     IS_REACT_ACT_ENVIRONMENT: true,
@@ -323,6 +353,9 @@ beforeEach(() => {
   mockClient.createWithGoogle.mockReset().mockResolvedValue(ENTRY);
   mockGoogle.result = undefined;
   mockGoogle.isSaved = true;
+  mockGoogle.hasLostCode = false;
+  mockClient.linkGoogle.mockReset().mockResolvedValue({ done: true });
+  mockClient.unlinkGoogle.mockReset().mockResolvedValue({ done: true });
   mockGoogle.goTo.mockReset();
   appGoogleEntry.reset();
   mockClient.disconnect.mockReset().mockResolvedValue({ done: true });
@@ -1396,20 +1429,8 @@ describe('a link with a code', () => {
 });
 
 describe('a device that got in with Google', () => {
-  type Said = NonNullable<Extract<Membership.MembershipState, { status: 'member' }>['google']>;
-  /** Opens the app, and connects if `google` says what the ticket brings. */
-  async function startWithoutCode(google?: Said, kept: object = {}) {
-    await start();
-    mockDevice.kept = JSON.stringify({ id: `google-${google}`, token: 'token', ...kept });
-    await act(async () => appMembership.refresh());
-    endFirstSync();
-    const state = appMembership.getState();
-    if (google !== undefined && state.status === 'member') {
-      mockClient.getTicket.mockResolvedValue({ ticket: 't', serverTime: 1, google });
-      await act(async () => void (await state.access.getTicket(new AbortController().signal)));
-    }
-    await draw();
-  }
+  const startWithoutCode = (google?: Said, kept: object = {}) =>
+    startAs({ id: `google-${google}`, token: 'token', ...kept }, google);
 
   it('has nothing to show, and nothing wrong', async () => {
     await startWithoutCode('this_device');
@@ -1664,6 +1685,20 @@ describe('getting in with Google', () => {
     expect(mockScreen.texts).toEqual(expect.arrayContaining([SHOWN, googleDialog.keepCode]));
   });
 
+  it('says that a creation failed also if the dialog was closed before', async () => {
+    await startWithGoogle();
+    mockClient.enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    await comeBack();
+    const answer = later(mockClient.createWithGoogle);
+    await press(googleDialog.asking.confirm);
+    await closeDialog();
+    await endFade();
+    await answer({ error: 'bot_check' });
+    expect(mockScreen.texts).toContain(errors.bot_check);
+    await press(strings.retry);
+    expect(mockScreen.texts).toEqual(expect.arrayContaining([SHOWN, googleDialog.keepCode]));
+  });
+
   it('creates nothing if the person cancels, or wants another account', async () => {
     await startWithGoogle();
     mockClient.enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
@@ -1736,4 +1771,228 @@ describe('getting in with Google', () => {
     await draw();
     expect(mockScreen.texts).not.toContain(strings.removedWithGoogle);
   });
+});
+
+describe('Google on a device that is in a space', () => {
+  const { googleDialog, unlinkDialog, moving, goBackDialog, spaceMoved, google: said } = strings;
+  const { askingMove } = googleDialog;
+  const HERE = { id: 'here', code: CODE, token: 'token' };
+  const MOVING = { id: 'there', token: 'token-G', previous: HERE };
+  const has = (...texts: readonly string[]) =>
+    expect(mockScreen.texts).toEqual(expect.arrayContaining(texts));
+  const kept = () => JSON.parse(String(mockDevice.kept));
+
+  beforeEach(() => mockClient.hasGoogle.mockResolvedValue(true));
+
+  /** Google's answer for the place `here`. */
+  async function comeBack() {
+    mockGoogle.result = { proof: { grant: 'grant', verifier: 'verifier' }, place: 'here' };
+    await act(async () => void (await appGoogleEntry.arrive({ kind: 'google', grant: 'grant' })));
+    await draw();
+  }
+  /** Comes back with an account that opens another space. */
+  async function askToMove(place: object = HERE, google: Said = 'none') {
+    await startAs(place, google);
+    mockClient.linkGoogle.mockResolvedValue({ error: 'account_has_space' });
+    await comeBack();
+  }
+
+  it('offers nothing while it is off, or the server has not said', async () => {
+    await startAs(HERE);
+    expect(mockScreen.buttons.has(strings.continueWithGoogle)).toBe(false);
+    mockClient.hasGoogle.mockResolvedValue(false);
+    await act(async () => root.unmount());
+    root = createTestRoot();
+    await startAs(HERE, 'this_device');
+    await draw();
+    expect(mockScreen.buttons.has(strings.continueWithGoogle)).toBe(false);
+    expect(mockScreen.buttons.has(said.unlink)).toBe(false);
+  });
+
+  it('says what connecting an account does, and connects it on the way back', async () => {
+    await startAs(HERE, 'none');
+    has(said.none);
+    await press(strings.continueWithGoogle);
+    has(googleDialog.introOfMember, googleDialog.whoEnters);
+    expect(mockScreen.texts).not.toContain(googleDialog.intro);
+    await press(strings.continueWithGoogle);
+    expect(mockGoogle.place).toBe('here');
+    await comeBack();
+    has(googleDialog.doneTitle, googleDialog.linked, said.this_device);
+    await press(strings.done);
+    expect(mockScreen.texts).not.toContain(googleDialog.linked);
+    expect(mockClient.enterWithGoogle).not.toHaveBeenCalled();
+    expect(kept()).toEqual(HERE);
+  });
+
+  it('takes the account away once the code is safe', async () => {
+    await startAs(HERE, 'this_device');
+    await press(said.unlink);
+    has(unlinkDialog.message, unlinkDialog.saveCode, SHOWN);
+    mockClient.unlinkGoogle.mockResolvedValueOnce({ error: 'offline' });
+    await press(unlinkDialog.confirm);
+    has(errors.offline);
+    await press(unlinkDialog.confirm);
+    expect(mockScreen.texts).not.toContain(unlinkDialog.message);
+    has(said.none);
+  });
+
+  it('does not take it away without a code that works, and offers one first', async () => {
+    await startAs({ id: 'here', token: 'token' }, 'this_device');
+    await press(said.unlink);
+    has(unlinkDialog.needsCode);
+    expect(mockScreen.buttons.has(unlinkDialog.confirm)).toBe(false);
+    await press(strings.replaceCode);
+    await endFade();
+    has(replaceDialog.others);
+    expect(mockClient.unlinkGoogle).not.toHaveBeenCalled();
+  });
+
+  it('says what happens to both spaces before moving, with the code to keep', async () => {
+    await askToMove();
+    has(askingMove.title, askingMove.question, askingMove.others, askingMove.code, SHOWN);
+    // On a small phone only the first texts are in view, and the button always is.
+    const order = [askingMove.saveCode, SHOWN, askingMove.question].map((text) =>
+      mockScreen.texts.indexOf(text),
+    );
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(mockScreen.texts).not.toContain(askingMove.behind);
+    expect(mockClient.enterWithGoogle).not.toHaveBeenCalled();
+    await closeDialog();
+    expect(kept()).toEqual(HERE);
+    expect(mockScreen.texts).not.toContain(askingMove.question);
+  });
+
+  it('says when the account that opens it now is another way back', async () => {
+    await askToMove(HERE, 'other_device');
+    has(askingMove.codeOrAccount);
+    expect(mockScreen.texts).not.toContain(askingMove.code);
+  });
+
+  it.each([
+    ['none', { id: 'here', token: 'token' }],
+    ['a doubtful one', { ...HERE, codeMayBeOld: true }],
+  ])('says that the old space may be out of reach with this code: %s', async (_name, place) => {
+    await askToMove(place);
+    has(askingMove.noCode);
+    expect(mockScreen.texts).not.toContain(SHOWN);
+  });
+
+  it('says that something may stay behind while it is not up to date', async () => {
+    mockSync.state = {
+      status: 'synced',
+      isWorking: true,
+      recipesLeft: 3,
+      heldUntil: undefined,
+      hasProblem: false,
+    };
+    await askToMove();
+    has(askingMove.behind);
+  });
+
+  it('moves, and until the first sync ends only offers to go back', async () => {
+    await askToMove();
+    await press(askingMove.confirm);
+    expect(mockScreen.texts).not.toContain(askingMove.question);
+    has(moving.title, moving.detail);
+    expect(kept()).toMatchObject({ previous: HERE });
+    for (const label of [
+      strings.disconnect,
+      strings.deleteData,
+      strings.replaceCode,
+      said.unlink,
+    ]) {
+      expect(mockScreen.buttons.has(label)).toBe(false);
+    }
+    await press(moving.goBack);
+    has(goBackDialog.message, goBackDialog.merged, goBackDialog.deleted);
+    await press(goBackDialog.confirm);
+    expect(kept()).toMatchObject({ code: CODE, token: 'token' });
+    expect(mockScreen.texts).not.toContain(goBackDialog.message);
+    expect(mockScreen.texts).not.toContain(moving.title);
+    expect(mockScreen.buttons.has(strings.disconnect)).toBe(true);
+  });
+
+  it('says why it could not go back, and lets the person try again', async () => {
+    await startAs(MOVING);
+    await press(moving.goBack);
+    mockDevice.canWrite = false;
+    await press(goBackDialog.confirm);
+    has(errors.storage.browser);
+    expect(kept()).toEqual(MOVING);
+    mockDevice.canWrite = true;
+    await press(goBackDialog.confirm);
+    expect(kept()).not.toHaveProperty('previous');
+  });
+
+  it('stays, and says why, when the old recipes no longer open here', async () => {
+    await startAs(MOVING);
+    await press(moving.goBack);
+    mockClient.getTicket.mockResolvedValueOnce({ error: 'revoked' });
+    await press(goBackDialog.confirm);
+    has(strings.oldPlaceGone);
+    expect(mockScreen.texts).not.toContain(goBackDialog.message);
+    expect(kept()).toMatchObject({ token: 'token-G' });
+    // Nothing is left to go back to, so the card offers all the rest.
+    expect(mockScreen.buttons.has(moving.goBack)).toBe(false);
+    await press(strings.disconnect);
+    expect(mockScreen.texts).not.toContain(strings.oldPlaceGone);
+  });
+
+  it.each(['revoked', 'spaceDeleted', 'spaceFull'] as const)(
+    'offers the way back when the move stops for good: %s',
+    async (reason) => {
+      mockSync.state = { status: 'stopped', reason };
+      await startAs(MOVING);
+      has(moving.stopped);
+      expect(mockScreen.texts).not.toContain(moving.title);
+      expect(mockScreen.texts).not.toContain(strings.removedWithGoogle);
+      expect(mockScreen.buttons.has(moving.goBack)).toBe(true);
+      expect(mockScreen.buttons.has(strings.leaveToJoin)).toBe(false);
+    },
+  );
+
+  it('closes the question about going back once the move is done', async () => {
+    await startAs(MOVING);
+    await press(moving.goBack);
+    await act(async () => appMembership.finishMove('there'));
+    await draw();
+    expect(mockScreen.texts).not.toContain(goBackDialog.message);
+    expect(kept()).not.toHaveProperty('previous');
+  });
+
+  it('says that another device moved, and how to follow it', async () => {
+    await startAs(HERE, 'none', { spaceMovedAt: 5 });
+    has(spaceMoved.withGoogle);
+    expect(mockScreen.texts).not.toContain(said.none);
+    expect(mockScreen.buttons.has(strings.continueWithGoogle)).toBe(true);
+    mockClient.hasGoogle.mockResolvedValue(false);
+    await act(async () => root.unmount());
+    root = createTestRoot();
+    await startAs({ ...HERE, id: 'here too' }, 'none', { spaceMovedAt: 5 });
+    has(spaceMoved.withCode);
+    expect(mockScreen.buttons.has(strings.continueWithGoogle)).toBe(false);
+  });
+
+  it('tells how to use the account with a new space when this one is full', async () => {
+    mockSync.state = { status: 'stopped', reason: 'spaceFull' };
+    await startAs(HERE, 'this_device');
+    has(strings.fullTakeGoogleAway);
+    expect(mockScreen.texts).not.toContain(strings.fullWithGoogle);
+  });
+});
+
+it('says that the code of a new space may be nowhere, if its answer was lost', async () => {
+  const { googleDialog } = strings;
+  mockClient.hasGoogle.mockResolvedValue(true);
+  await start();
+  mockGoogle.hasLostCode = true;
+  mockGoogle.result = { proof: { grant: 'grant', verifier: 'verifier' } };
+  await act(async () => void (await appGoogleEntry.arrive({ kind: 'google', grant: 'grant' })));
+  await draw();
+  expect(mockScreen.texts).toEqual(
+    expect.arrayContaining([googleDialog.doneTitle, googleDialog.lostCode]),
+  );
+  await press(strings.done);
+  expect(mockScreen.texts).not.toContain(googleDialog.lostCode);
 });
