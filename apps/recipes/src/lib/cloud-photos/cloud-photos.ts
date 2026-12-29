@@ -1,0 +1,308 @@
+import type { AppStore } from '@/store/create-store';
+import type { DeviceStorage } from '@/store/device-storage';
+import { isPhotoIn, photoCells } from '@/store/photo-places';
+import { hasRecipe } from '@/store/recently-deleted';
+import { type CloudPhotoOfRecipe, keepDownloaded, photosToShow } from '@/store/recipe-photos';
+import { isPhotoUsed } from '@/store/recipes';
+
+import { KEPT_PHOTO_PREFIX, photoIdOf, type PhotoSize } from '../photo-files';
+
+import type { PhotoFile } from './client';
+import {
+  createDownloads,
+  type DownloadsOptions,
+  type PhotoKeeper,
+  type PhotoSource,
+} from './downloads';
+
+/** The photos kept on this device, those of the cloud under their id. */
+export type DevicePhotos = PhotoKeeper &
+  Readonly<{
+    /** The URI that a kept photo has here, for `usePhotoSource` and `photoUri`. */
+    uriOf: (photoId: string) => string;
+    list: () => Promise<readonly PhotoFile[]>;
+    /** Both files. A failure only leaves strays. */
+    remove: (photoId: string) => void;
+  }>;
+
+/**
+ * What the recipe's screen can draw: `full` is all that there is to draw, also nothing. Without
+ * anything to draw yet, `loading` or, if it isn't on its way, `later`.
+ */
+export type PhotoDetail = PhotoSize | 'loading' | 'later';
+
+export type CloudPhotosOptions = Readonly<{
+  store: AppStore;
+  whenSaved: DeviceStorage['whenSaved'];
+  device: DevicePhotos;
+  /** Only tests change them. */
+  timing?: Pick<DownloadsOptions, 'now' | 'setTimer' | 'random'>;
+}>;
+
+/** An id comes from another device, and goes into an address and the name of a file. */
+const isPhotoId = (id: string) => photoIdOf(`${KEPT_PHOTO_PREFIX}${id}`) === id;
+
+/**
+ * The photos that other devices picked: which one each recipe shows here, and getting those that
+ * this device lacks (task S8.4). Thumbnails come by themselves, and each full photo when its recipe
+ * is opened. While no recipe has a row in `recipePhotos`, it does nothing at all.
+ *
+ * What is shown goes away only once what takes its place is here. The files are what says whether a
+ * photo is here, not a note of ours, so one that the browser cleared is downloaded again.
+ */
+export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPhotosOptions) {
+  const watchers = new Set<() => void>();
+  const opened = new Map<string, number>();
+  let spaceId: string | undefined;
+  /** Undefined until it is read, and if it can't be. Then nothing is downloaded. */
+  let kept: Readonly<Record<PhotoSize, Set<string>>> | undefined;
+  let isListing = false;
+  let known: ReadonlyMap<string, CloudPhotoOfRecipe> | undefined;
+  let isLookPending = false;
+
+  const recipes = () => (known ??= photosToShow(store, spaceId));
+  const has = (photoId: string, size: PhotoSize) => kept?.[size].has(photoId) === true;
+  const hasAny = (photoId: string) => has(photoId, 'thumbnail') || has(photoId, 'full');
+
+  /** The photo of the space that this device should have. Also its own, if its file was lost. */
+  function wantedOf({ shown }: CloudPhotoOfRecipe): string | undefined {
+    const photoId = shown?.kind === 'local' ? photoIdOf(shown.photoUri) : shown?.photoId;
+    return photoId !== undefined && isPhotoId(photoId) && isPhotoIn(store, photoId, spaceId)
+      ? photoId
+      : undefined;
+  }
+
+  /** What the app keeps by itself is noted here: `photoUri` changes once the files are in place. */
+  function noteOwn(before: unknown, after: unknown) {
+    const [old, own] = [before, after].map((uri) =>
+      typeof uri === 'string' ? photoIdOf(uri) : undefined,
+    );
+    if (kept !== undefined && old !== own) {
+      for (const ids of [kept.thumbnail, kept.full]) {
+        // If its files stay, this finds them before it downloads anything.
+        if (old !== undefined) ids.delete(old);
+        if (own !== undefined) ids.add(own);
+      }
+    }
+  }
+
+  function wanted(): PhotoFile[] {
+    if (kept === undefined) {
+      return [];
+    }
+    const lacking = [...recipes()]
+      .reverse() // The last recipes added first.
+      .flatMap(([recipeId, photo]) => {
+        const photoId = wantedOf(photo);
+        return photoId === undefined ? [] : [{ recipeId, photoId, isOpen: opened.has(recipeId) }];
+      })
+      .filter(({ photoId, isOpen }) => !(isOpen ? has(photoId, 'full') : hasAny(photoId)));
+    const urgency = ({ recipeId, isOpen }: (typeof lacking)[number]) =>
+      isOpen ? 0 : hasRecipe(store, recipeId) ? 1 : 2;
+    return lacking
+      .sort((a, b) => urgency(a) - urgency(b))
+      .map(({ photoId }) => ({
+        photoId,
+        // Whoever has the full photo has its thumbnail too, as when a photo is picked.
+        size: has(photoId, 'thumbnail') ? 'full' : 'thumbnail',
+      }));
+  }
+
+  const downloads = createDownloads({
+    ...timing,
+    keeper: device,
+    wanted,
+    onKept({ photoId, size }) {
+      kept?.[size].add(photoId);
+      changed();
+    },
+    onChange: tell,
+  });
+
+  function tell() {
+    [...watchers].forEach((watcher) => watcher());
+  }
+
+  function changed() {
+    known = undefined;
+    tell();
+    if (!isLookPending) {
+      isLookPending = true;
+      // Once for all that changes at the same time, and never inside a change of the store.
+      queueMicrotask(() => {
+        isLookPending = false;
+        look();
+      });
+    }
+  }
+
+  function look() {
+    if (recipes().size === 0) {
+      return;
+    }
+    if (kept === undefined) {
+      void list();
+      return;
+    }
+    if (spaceId !== undefined) {
+      for (const [recipeId, { shown }] of recipes()) {
+        if (shown?.kind === 'remote' && has(shown.photoId, 'full')) {
+          const { photoId } = shown;
+          keepDownloaded(store, recipeId, { photoId, photoUri: device.uriOf(photoId) }, spaceId);
+        }
+      }
+    }
+    downloads.look();
+  }
+
+  async function list() {
+    if (isListing) {
+      return;
+    }
+    isListing = true;
+    try {
+      const files = await device.list();
+      const idsOf = (size: PhotoSize) =>
+        new Set(files.filter((file) => file.size === size).map(({ photoId }) => photoId));
+      kept = { thumbnail: idsOf('thumbnail'), full: idsOf('full') };
+      changed();
+    } catch {
+      // Without it, photos could be downloaded twice. The next change or connection tries again.
+    } finally {
+      isListing = false;
+    }
+  }
+
+  /** Whether nothing shows a photo any more, nor ever will: its row was deleted for good. */
+  const isOver = (photoId: string) =>
+    !store.hasRow('recipePhotos', photoId) &&
+    photoCells(store, photoId) !== undefined &&
+    !isPhotoUsed(store, device.uriOf(photoId));
+
+  /** Otherwise they would stay for ever, as no `photoUri` names those that were only seen. */
+  function removeThoseOver() {
+    const photoIds = new Set([...(kept?.thumbnail ?? []), ...(kept?.full ?? [])]);
+    for (const photoId of [...photoIds].filter(isOver)) {
+      whenSaved(() => {
+        if (isOver(photoId)) {
+          device.remove(photoId);
+          kept?.thumbnail.delete(photoId);
+          kept?.full.delete(photoId);
+        }
+      });
+    }
+  }
+
+  /** The URIs that a recipe can show, the best first. */
+  function candidatesOf({ shown, current }: CloudPhotoOfRecipe, own: string): string[] {
+    if (shown === undefined) {
+      // Left behind by a space that this device was in, or not there yet in this one.
+      return current.filter(isPhotoId).map(device.uriOf);
+    }
+    if (shown.kind === 'local') {
+      return [shown.photoUri];
+    }
+    // The one of before stays until the other one is here.
+    return [...(isPhotoId(shown.photoId) ? [device.uriOf(shown.photoId)] : []), own];
+  }
+
+  /** The URI of the photo to draw for a recipe, or '' for none. `own` is its `photoUri`. */
+  function uriOf(recipeId: string, own: string): string {
+    const photo = recipes().get(recipeId);
+    if (photo === undefined) {
+      return own;
+    }
+    const isHere = (uri: string) => {
+      const photoId = photoIdOf(uri);
+      return photoId === undefined || kept === undefined || hasAny(photoId);
+    };
+    return candidatesOf(photo, own).find(isHere) ?? '';
+  }
+
+  /** What there is to draw of a recipe in its screen. `own` as in `uriOf`. */
+  function detailOf(recipeId: string, own: string): PhotoDetail {
+    const photo = recipes().get(recipeId);
+    if (photo === undefined || kept === undefined) {
+      return 'full';
+    }
+    const uri = uriOf(recipeId, own);
+    const photoId = photoIdOf(uri);
+    if (photoId !== undefined && has(photoId, 'thumbnail') && !has(photoId, 'full')) {
+      return 'thumbnail';
+    }
+    const missing = uri === '' ? wantedOf(photo) : undefined;
+    if (missing === undefined) {
+      return 'full';
+    }
+    return downloads.isComing({ photoId: missing, size: 'thumbnail' }) ? 'loading' : 'later';
+  }
+
+  return {
+    watch(watcher: () => void): () => void {
+      watchers.add(watcher);
+      return () => void watchers.delete(watcher);
+    },
+    uriOf,
+    detailOf,
+    /** Follows the recipes, until the function that it returns is called. */
+    start(): () => void {
+      const listeners = [
+        store.addTableListener('recipePhotos', changed),
+        store.addTableListener('photoPlaces', changed),
+        store.addRowIdsListener('recipes', changed),
+        store.addCellListener(
+          'recipes',
+          null,
+          'photoUri',
+          (_store, _table, _id, _cell, after, before) => {
+            noteOwn(before, after);
+            changed();
+          },
+        ),
+        store.addCellListener('recipes', null, 'photoPickedAt', changed),
+      ];
+      changed();
+      return () => listeners.forEach((listener) => store.delListener(listener));
+    },
+    /** The space that this device is in, connected or not. Its downloads stop when it leaves. */
+    enter(space?: string): () => void {
+      spaceId = space;
+      changed();
+      return () => {
+        spaceId = undefined;
+        downloads.changeSpace();
+        changed();
+      };
+    },
+    /** While connected to that space. Returns how to stop. */
+    connect(source: PhotoSource): () => void {
+      const disconnect = downloads.connect(source);
+      changed();
+      if (recipes().size > 0 || store.getRowIds('photoPlaces').length > 0) {
+        void list().then(removeThoseOver);
+      }
+      return disconnect;
+    },
+    /** Someone looks at a recipe, so its full photo is wanted. Returns how to say that it closed. */
+    open(recipeId: string): () => void {
+      opened.set(recipeId, (opened.get(recipeId) ?? 0) + 1);
+      const photo = recipes().get(recipeId);
+      const photoId = photo && wantedOf(photo);
+      if (photoId !== undefined) {
+        downloads.askAgain({ photoId, size: 'thumbnail' });
+        downloads.askAgain({ photoId, size: 'full' });
+      }
+      changed();
+      return () => {
+        const left = (opened.get(recipeId) ?? 1) - 1;
+        if (left > 0) {
+          opened.set(recipeId, left);
+        } else {
+          opened.delete(recipeId);
+        }
+      };
+    },
+  };
+}
+
+export type CloudPhotos = ReturnType<typeof createCloudPhotos>;

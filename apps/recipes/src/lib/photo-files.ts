@@ -67,6 +67,15 @@ export function thumbnailKey(key: string): string {
   return key.endsWith('.jpg') ? `${key.slice(0, -'.jpg'.length)}.thumb.jpg` : `${key}.thumb`;
 }
 
+/** What a kept file is, by its key: which photo in the cloud it would be, and which of its two files. */
+export function photoOfKey(
+  key: string,
+): Readonly<{ photoId: string; size: PhotoSize }> | undefined {
+  const full = key.replace(/\.thumb(?=(\.jpg)?$)/, '');
+  const photoId = photoIdOf(`${KEPT_PHOTO_PREFIX}${full}`);
+  return photoId === undefined ? undefined : { photoId, size: full === key ? 'full' : 'thumbnail' };
+}
+
 /**
  * Whether a photo still has to be kept before saving. Kept photos, no photo,
  * and links to the web (such as an imported photo) are saved as they are.
