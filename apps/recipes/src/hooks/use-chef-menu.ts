@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
 import { ChefApiError } from '@/lib/chef/client';
@@ -15,47 +15,29 @@ export type ChefMenu = Readonly<{
   reset: () => void;
 }>;
 
+type Status = Pick<ChefMenu, 'pending' | 'error' | 'reply'>;
+
+const IDLE: Status = { pending: false, error: null, reply: null };
+
 /** Asks CHEF for a week's menu. The plan is only a proposal: nothing is saved here. */
 export function useChefMenu(): ChefMenu {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<ChefErrorKind | null>(null);
-  const [reply, setReply] = useState<MenuReply | null>(null);
-  // Which request the user waits for; `reset` moves on, so an older plan or error is ignored.
-  const latest = useRef(0);
+  const [status, setStatus] = useState(IDLE);
 
-  const generate = useCallback(
-    (request: MenuRequest) => {
-      if (pending) return;
-      latest.current += 1;
-      const run = latest.current;
-      setPending(true);
-      setError(null);
-      chefClient
-        .menu(request)
-        .then(
-          (plan) => {
-            if (run !== latest.current) return;
-            if (plan.items.length === 0) setError('unavailable');
-            else setReply(plan);
-          },
-          (failure: unknown) => {
-            if (run !== latest.current) return;
-            setError(failure instanceof ChefApiError ? failure.kind : 'unavailable');
-          },
-        )
-        .finally(() => {
-          if (run === latest.current) setPending(false);
-        });
-    },
-    [pending],
-  );
+  function generate(request: MenuRequest) {
+    if (status.pending) return;
+    const asking: Status = { ...status, pending: true, error: null };
+    setStatus(asking);
+    // Any other status means a `reset` or a newer request, so this plan or error is ignored.
+    const finish = (result: Partial<Status>) =>
+      setStatus((current) =>
+        current === asking ? { ...asking, ...result, pending: false } : current,
+      );
+    chefClient.menu(request).then(
+      (plan) => finish(plan.items.length === 0 ? { error: 'unavailable' } : { reply: plan }),
+      (failure: unknown) =>
+        finish({ error: failure instanceof ChefApiError ? failure.kind : 'unavailable' }),
+    );
+  }
 
-  const reset = useCallback(() => {
-    latest.current += 1;
-    setPending(false);
-    setReply(null);
-    setError(null);
-  }, []);
-
-  return { pending, error, reply, generate, reset };
+  return { ...status, generate, reset: () => setStatus(IDLE) };
 }

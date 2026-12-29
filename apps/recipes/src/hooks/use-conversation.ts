@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 
 import { isUnanswered, messagesForApi } from '@/lib/chef/chat-history';
 import { ChefApiError } from '@/lib/chef/client';
@@ -42,6 +42,9 @@ const IDLE: Status = { pending: false, error: null, remaining: undefined };
 const statuses = new Map<string, Status>();
 const listeners = new Set<() => void>();
 
+/** The conversations that the user is looking at. */
+const onScreen = new Set<string>();
+
 function setStatus(id: string, status: Status | undefined): void {
   if (status) statuses.set(id, status);
   else statuses.delete(id);
@@ -73,14 +76,12 @@ export function useConversation(
     () => statuses.get(id) ?? IDLE,
     () => IDLE,
   );
-  const looking = useRef(visible);
 
   useEffect(() => {
-    looking.current = visible;
-    return () => {
-      looking.current = false; // Leaving the screen closes it too.
-    };
-  }, [visible]);
+    if (!visible) return undefined;
+    onScreen.add(id);
+    return () => void onScreen.delete(id); // Leaving the screen closes it too.
+  }, [id, visible]);
 
   const ask = useCallback(() => {
     const asking: Status = { ...(statuses.get(id) ?? IDLE), pending: true, error: null };
@@ -103,7 +104,7 @@ export function useConversation(
       (failure: unknown) => {
         if (!isWanted()) return;
         const kind = failure instanceof ChefApiError ? failure.kind : 'unavailable';
-        finish({ error: kind === 'bot_check' && !looking.current ? null : kind });
+        finish({ error: kind === 'bot_check' && !onScreen.has(id) ? null : kind });
       },
     );
   }, [id, read, add, request]);

@@ -42,8 +42,9 @@ const readCode = createMiddleware<{ Variables: { code: string } }>(async (c, nex
  * - DELETE /sync/space: deletes the device's space with everything in it, for all its devices. After a
  *   503 `not_finished`, the room may still do it by itself; asking again does no harm.
  * - POST /sync/ticket `{ code? }`: replies `{ ticket, serverTime, spaceCreatedAt, google, spaceMovedAt?,
- *   codeIsCurrent? }`. The ticket is good for one connection within 30 seconds. `google` and
- *   `spaceMovedAt` are explained in tickets.ts. `codeIsCurrent` comes only if a well-formed code was sent.
+ *   codeIsCurrent? }`. The ticket is good for one connection within 30 seconds. `google` is a
+ *   `GoogleAccess`, and `spaceMovedAt` is explained in tickets.ts. `codeIsCurrent` comes only if a
+ *   well-formed code was sent.
  * - GET /sync/ws?ticket=…: opens the sync WebSocket.
  * - GET /sync/ways: replies `{ google }`, whether Google can be used to get into a space.
  * - /sync/google/…: see google/space-routes.ts.

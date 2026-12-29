@@ -40,6 +40,8 @@ type DeleteDataDialogProps = Readonly<{
   isSpaceDeleted: boolean;
   /** False once another tab has left the space. */
   isMember: boolean;
+  /** The space has a Google account, or nobody knows yet. It won't open the copy any more either. */
+  mayHaveGoogle: boolean;
   /** Something may be missing on this device. */
   isBehind: boolean;
   /**
@@ -60,6 +62,7 @@ export function DeleteDataDialog({
   request,
   isSpaceDeleted,
   isMember,
+  mayHaveGoogle,
   isBehind,
   blockedBy,
   onDelete,
@@ -123,7 +126,7 @@ export function DeleteDataDialog({
       {canAsk ? (
         <>
           {isBehind ? <Text bold>{texts.behind}</Text> : null}
-          <Text>{texts.cloud}</Text>
+          <Text>{mayHaveGoogle ? texts.cloudWithGoogle : texts.cloud}</Text>
           <Text>{texts.devices}</Text>
           <Text>{texts.pending}</Text>
           {isPending ? null : (

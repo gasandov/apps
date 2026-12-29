@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 
 import { removeAt } from '@/lib/list-edit';
 
@@ -8,17 +8,14 @@ import { removeAt } from '@/lib/list-edit';
  * it. `initiallyClosed` has one entry per starting row; added rows start open.
  */
 export function useFormRows(initiallyClosed: readonly boolean[]) {
-  const next = useRef(initiallyClosed.length);
-  const [keys, setKeys] = useState(() => initiallyClosed.map((_, index) => index));
+  // `next` is the key of the next new row: a key is never used again.
+  const [{ keys }, setRows] = useState(() => ({
+    keys: initiallyClosed.map((_, index) => index),
+    next: initiallyClosed.length,
+  }));
   const [closed, setClosed] = useState<ReadonlySet<number>>(
     () => new Set(initiallyClosed.flatMap((isClosed, index) => (isClosed ? [index] : []))),
   );
-
-  function newKey() {
-    const key = next.current;
-    next.current += 1;
-    return key;
-  }
 
   return {
     keys,
@@ -40,13 +37,8 @@ export function useFormRows(initiallyClosed: readonly boolean[]) {
       const opened = new Set(indexes.map((index) => keys[index]));
       setClosed((current) => new Set([...current].filter((key) => !opened.has(key))));
     },
-    add: () => {
-      const key = newKey();
-      setKeys((current) => [...current, key]);
-    },
-    remove: (index: number) => {
-      const key = newKey();
-      setKeys((current) => removeAt(current, index, key));
-    },
+    add: () => setRows(({ keys, next }) => ({ keys: [...keys, next], next: next + 1 })),
+    remove: (index: number) =>
+      setRows(({ keys, next }) => ({ keys: removeAt(keys, index, next), next: next + 1 })),
   };
 }

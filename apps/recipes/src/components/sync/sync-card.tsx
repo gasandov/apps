@@ -12,7 +12,7 @@ import {
   type DeletionRequest,
   failedDeletion,
 } from '@/components/sync/delete-data-dialog';
-import { DisconnectDialog } from '@/components/sync/disconnect-dialog';
+import { DisconnectDialog, type Leaving } from '@/components/sync/disconnect-dialog';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
 import { ReplaceCodeDialog } from '@/components/sync/replace-code-dialog';
 import { SyncCode } from '@/components/sync/sync-code';
@@ -27,11 +27,13 @@ import { es } from '@/i18n/es';
 import { appBackup } from '@/lib/backup/app-backup';
 import { focusOn } from '@/lib/focus-on';
 import { appMembership } from '@/lib/sync/app-membership';
-import { isOut } from '@/lib/sync/sync-problem';
+import { hasNoWayBack, isOut } from '@/lib/sync/sync-problem';
 import { type SyncView, viewOfSync, whyCannotStart } from '@/lib/sync/sync-view';
 import { useAppStore, useStorageStatus } from '@/store/store-provider';
 import { isOnline, watchIsOnline } from '@/sync/online';
+import type { StopReason } from '@/sync/policy';
 import { useSync } from '@/sync/sync-provider';
+import type { AppSyncState } from '@/sync/sync-switch';
 
 const LOOKS: Readonly<
   Record<SyncView['look'], Readonly<{ icon: IconName; colorClassName: string }>>
@@ -66,6 +68,10 @@ type CodeSectionProps = Readonly<{
   code?: string;
   /** Without `code`: the server said that the kept one doesn't work, so there is nothing to wait for. */
   isOld: boolean;
+  /** This device got in with Google, so it never had one. */
+  isMissing: boolean;
+  /** Without a code there is no way back in, as far as the server said. */
+  hasNoWayBack: boolean;
   isReplacing: boolean;
   onReplace: () => void;
 }>;
@@ -74,10 +80,22 @@ type CodeSectionProps = Readonly<{
  * Shows or hides the code, hidden at first: whoever sees it can change the recipes. Without one that
  * surely works, asking for another is the way to get it.
  */
-function CodeSection({ code, isOld, isReplacing, onReplace }: CodeSectionProps) {
+function CodeSection({
+  code,
+  isOld,
+  isMissing,
+  hasNoWayBack,
+  isReplacing,
+  onReplace,
+}: CodeSectionProps) {
   const [isShown, setIsShown] = useState(false);
   const strings = es.sync;
-  const whyNoCode = isOld ? strings.codeIsOld : strings.codeMayBeOld;
+  // One that has Google needs no code: nothing is wrong.
+  const isNeeded = code === undefined && (!isMissing || hasNoWayBack);
+  function whyNoCode(): string {
+    if (isMissing) return hasNoWayBack ? strings.noWayBack : strings.noCode;
+    return isOld ? strings.codeIsOld : strings.codeMayBeOld;
+  }
   useFocusEffect(
     useCallback(() => {
       const hide = () => setIsShown(false);
@@ -93,7 +111,9 @@ function CodeSection({ code, isOld, isReplacing, onReplace }: CodeSectionProps) 
   return (
     <>
       {code === undefined ? (
-        <Text bold>{isReplacing ? strings.replaceDialog.pending : whyNoCode}</Text>
+        <Text bold={isNeeded || isReplacing}>
+          {isReplacing ? strings.replaceDialog.pending : whyNoCode()}
+        </Text>
       ) : null}
       <HStack space="md" className="flex-wrap">
         {code === undefined ? null : (
@@ -104,7 +124,7 @@ function CodeSection({ code, isOld, isReplacing, onReplace }: CodeSectionProps) 
           />
         )}
         {/* The same button with and without a code, so that it keeps the focus. */}
-        <CardButton isMain={code === undefined} label={strings.replaceCode} onPress={onReplace} />
+        <CardButton isMain={isNeeded} label={strings.replaceCode} onPress={onReplace} />
       </HStack>
       {code !== undefined && isShown ? (
         <>
@@ -120,6 +140,9 @@ function CodeSection({ code, isOld, isReplacing, onReplace }: CodeSectionProps) 
 }
 
 const noWatch = () => () => undefined;
+
+const isStoppedBy = (state: AppSyncState, reason: StopReason) =>
+  state.status === 'stopped' && state.reason === reason;
 
 type OpenDialog = 'create' | 'join' | 'replace' | 'disconnect' | 'delete';
 
@@ -174,7 +197,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const isMember = membership.status === 'member';
   /** Removed, or its space was deleted. */
   const isRemoved = isMember && isOut(state);
-  const isSpaceDeleted = isRemoved && state.status === 'stopped' && state.reason === 'spaceDeleted';
+  const isSpaceDeleted = isMember && isStoppedBy(state, 'spaceDeleted');
   /** For a dialog that was open: another tab may have deleted everything. */
   const wasDeleted = membership.status === 'none' && membership.wasDeleted === true;
   /** Another tab may have changed the space since the question was opened. */
@@ -185,11 +208,21 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     isSpaceDeleted && (isUnfinished || (isAboutThisSpace && deletion.status === 'pending'));
   const codeMayBeOld = isMember && membership.codeMayBeOld;
   const codeIsOld = isMember && membership.codeIsOld;
+  const hasNoCode = isMember && membership.code === undefined;
+  const google = isMember ? membership.google : undefined;
+  const hasGoogle = google === 'this_device' || google === 'other_device';
   const hasNewerRequest =
     isMember &&
     keptAtAnswer.status === 'member' &&
     (membership.code !== keptAtAnswer.code || membership.askedAt !== keptAtAnswer.askedAt);
   const goodCode = isMember && !isRemoved && !codeMayBeOld ? membership.code : undefined;
+  function whyLeaving(): Leaving['reason'] {
+    if (isSpaceDeleted) return 'spaceDeleted';
+    if (isRemoved) return 'revoked';
+    if (membership.status === 'unreadable') return 'unreadable';
+    if (hasNoCode) return google === 'this_device' ? 'noCodeButGoogle' : 'noCode';
+    return codeMayBeOld ? 'codeInDoubt' : 'member';
+  }
   const buttons = isRemoved ? 'removed' : membership.status;
   const view = viewOfSync(state, {
     storageStatus,
@@ -389,6 +422,9 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         <>
           {linkText === undefined ? null : <Text bold>{linkText}</Text>}
           <StatusRow look={view.look} title={view.title} detail={view.detail} extra={view.extra} />
+          {hasGoogle && tooLarge === undefined && isStoppedBy(state, 'spaceFull') ? (
+            <Text size="sm">{strings.fullWithGoogle}</Text>
+          ) : null}
           {view.canRetry ? (
             <HStack>
               <CardButton
@@ -406,6 +442,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
             <CodeSection
               code={goodCode}
               isOld={codeIsOld}
+              isMissing={hasNoCode}
+              hasNoWayBack={hasNoWayBack(membership)}
               isReplacing={isReplacing}
               onReplace={() => open('replace')}
             />
@@ -446,6 +484,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         goodCode={goodCode}
         codeMayBeOld={codeMayBeOld}
         codeIsOld={codeIsOld}
+        hasNoCode={hasNoCode}
+        removesGoogle={google === 'other_device'}
         hasNewerRequest={hasNewerRequest}
         isRevoked={isRemoved}
         onReplace={() => void replaceCode()}
@@ -457,6 +497,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         request={deletion}
         isSpaceDeleted={isMember ? isSpaceDeleted && !isUnfinished : wasDeleted}
         isMember={isMember}
+        mayHaveGoogle={hasGoogle || (hasNoCode && google === undefined)}
         isBehind={view.look !== 'good' && !isSpaceDeleted}
         blockedBy={storageStatus !== 'ok' ? 'notKept' : isFirstSyncDone ? undefined : 'firstSync'}
         onDelete={() => void deleteData()}
@@ -469,18 +510,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       />
       <DisconnectDialog
         visible={dialog === 'disconnect'}
-        leaving={{
-          reason: isSpaceDeleted
-            ? 'spaceDeleted'
-            : isRemoved
-              ? 'revoked'
-              : membership.status === 'unreadable'
-                ? 'unreadable'
-                : codeMayBeOld
-                  ? 'codeInDoubt'
-                  : 'member',
-          code: goodCode,
-        }}
+        leaving={{ reason: whyLeaving(), code: goodCode }}
         onReplaceCode={() => setNextDialog('replace')}
         onLeft={() => {
           setLeftBy('left');

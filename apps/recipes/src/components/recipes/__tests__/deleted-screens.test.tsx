@@ -24,6 +24,7 @@ const mockScreen: {
   texts: unknown[];
 } = { rows: [], texts: [] };
 const mockFocusOn = jest.fn();
+const mockGoBack = jest.fn();
 const mockInside = ({ children }: PropsWithChildren) => children;
 const mockNothing = () => null;
 
@@ -75,7 +76,7 @@ jest.mock('@/components/recipes/favorite-button', () => ({ FavoriteButton: mockN
 jest.mock('@/components/recipes/recipe-photo', () => ({ RecipePhoto: mockNothing }));
 jest.mock('@/components/recipes/servings-stepper', () => ({ ServingsStepper: mockNothing }));
 jest.mock('@/components/sync/app-sync', () => ({ useLostRecipes: () => ({ forget: jest.fn() }) }));
-jest.mock('@/hooks/use-go-back', () => ({ useGoBack: () => jest.fn() }));
+jest.mock('@/hooks/use-go-back', () => ({ useGoBack: () => mockGoBack }));
 jest.mock('@/hooks/use-membership', () => ({ useMembership: () => ({ status: 'none' }) }));
 jest.mock('@/hooks/use-photo-source', () => ({ usePhotoSource: () => undefined }));
 jest.mock('@/hooks/use-recipe-chat', () => ({ forgetRecipeChat: jest.fn() }));
@@ -116,6 +117,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   Object.assign(mockScreen, { dialog: undefined, form: undefined, rows: [], texts: [] });
   mockFocusOn.mockClear();
+  mockGoBack.mockClear();
   store = createAppStore();
   deps = testDeps();
   id = addRecipe(store, pastaInput({ title: 'Mole', photoUri: 'photo:a' }), deps);
@@ -131,6 +133,16 @@ it('deleting from the recipe only marks it, with all that it has', async () => {
   expect(isRecentlyDeleted(store, id)).toBe(true);
   store.setCell('recipes', id, 'deletedAt', null);
   expect(store.getTables()).toEqual(before);
+});
+
+it('deleting twice in the same moment goes back only one screen', async () => {
+  await open(Detail);
+  await press(() => {
+    mockScreen.dialog?.onConfirm();
+    mockScreen.dialog?.onConfirm();
+  });
+  expect(mockGoBack).toHaveBeenCalledTimes(1);
+  expect(isRecentlyDeleted(store, id)).toBe(true);
 });
 
 it('editing a recipe that is recently deleted finds it deleted, until it is recovered', async () => {

@@ -66,3 +66,14 @@ export function weighRecord(
     weighKey(key),
   );
 }
+
+const GOOGLE_ACCESS = ['none', 'this_device', 'other_device'] as const;
+/**
+ * Whether a space can be entered with a Google account, and whether this device proved to be of that
+ * account, by getting in or linking it. If it didn't, replacing the code takes that way in away. The app
+ * needs it to warn a person before they lose their only way in.
+ */
+export type GoogleAccess = (typeof GOOGLE_ACCESS)[number];
+
+export const readGoogleAccess = (value: unknown): GoogleAccess | undefined =>
+  GOOGLE_ACCESS.find((access) => access === value);

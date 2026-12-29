@@ -3,7 +3,8 @@ import { formatSyncCode } from '@apps/shared';
 import { expect, it, vi } from 'vitest';
 import { DEVICE_ID_KEY } from '@/lib/chef/device-id';
 import type { SyncClient } from '@/lib/sync/client';
-import { createMembershipStore, type MembershipStore } from '@/lib/sync/membership';
+import { createMembershipStore, MEMBERSHIP_KEY, type MembershipStore } from '@/lib/sync/membership';
+import { hashSecret } from '../src/sync/secrets';
 import { DAILY_TICKETS } from '../src/sync/tickets';
 import { useSpaces } from './spaces';
 
@@ -16,6 +17,7 @@ const TICKET = {
   ticket: expect.any(String),
   serverTime: expect.any(Number),
   spaceCreatedAt: expect.any(Number),
+  google: 'none',
 };
 /** The same, for a device that sent the code that it keeps. */
 const CHECKED = { ...TICKET, codeIsCurrent: true };
@@ -30,10 +32,10 @@ function createStorage(kept = new Map<string, string>()) {
 }
 
 /** A phone's membership over the real routes. Only its storage is not real. */
-function createPhone(client: SyncClient = createClient()) {
+function createPhone(client: SyncClient = createClient(), kept?: Map<string, string>) {
   const membership = createMembershipStore({
     client,
-    storage: createStorage(),
+    storage: createStorage(kept),
     marks: createStorage(),
     newId: randomUUID,
   });
@@ -99,6 +101,38 @@ it.each([
   expect(phone.getState()).toMatchObject({ code, codeMayBeOld: isDone });
   expect(await other.askTicket()).toEqual(isDone ? { error: 'revoked' } : CHECKED);
   vi.useRealTimers();
+});
+
+it('makes a code on a device that got in with Google, which knows none', async () => {
+  const client = createClient();
+  const entry = await client.createSpace();
+  if ('error' in entry) throw new Error(entry.error);
+  const other = createPhone();
+  await other.joinSpace(entry.code);
+  await run(
+    `INSERT INTO google_links (google_sub, space_id, created_at)
+      SELECT 'account', space_id, 1 FROM sync_devices WHERE token_hash = ?`,
+    await hashSecret(entry.token),
+  );
+  await run(
+    'UPDATE sync_devices SET by_google = 1 WHERE token_hash = ?',
+    await hashSecret(entry.token),
+  );
+  const place = JSON.stringify({ id: 'place', token: entry.token });
+  const phone = createPhone(client, new Map([[MEMBERSHIP_KEY, place]]));
+
+  expect(await phone.askTicket()).toEqual({ ...TICKET, google: 'this_device' });
+  expect(await other.askTicket()).toEqual({ ...CHECKED, google: 'other_device' });
+  const code = codeOf(await phone.replaceCode());
+  expect(phone.getState()).toMatchObject({ code, codeMayBeOld: false, google: 'this_device' });
+  expect(await phone.askTicket()).toEqual({ ...CHECKED, google: 'this_device' });
+  expect(await other.askTicket()).toEqual({ error: 'revoked' });
+
+  // One that didn't get in with the account takes it away.
+  await other.disconnect();
+  await other.joinSpace(code);
+  expect(await other.replaceCode()).toMatchObject({ googleRemoved: true });
+  expect(await other.askTicket()).toEqual(CHECKED);
 });
 
 it('says why the server refuses', async () => {

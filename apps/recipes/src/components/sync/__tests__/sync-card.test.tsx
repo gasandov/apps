@@ -1353,3 +1353,133 @@ describe('a link with a code', () => {
     expect(mockScreen.texts).toContain(strings.cannotStart.memoryOnly);
   });
 });
+
+describe('a device that got in with Google', () => {
+  type Said = NonNullable<Extract<Membership.MembershipState, { status: 'member' }>['google']>;
+  /** Opens the app, and connects if `google` says what the ticket brings. */
+  async function startWithoutCode(google?: Said, kept: object = {}) {
+    await start();
+    mockDevice.kept = JSON.stringify({ id: `google-${google}`, token: 'token', ...kept });
+    await act(async () => appMembership.refresh());
+    endFirstSync();
+    const state = appMembership.getState();
+    if (google !== undefined && state.status === 'member') {
+      mockClient.getTicket.mockResolvedValue({ ticket: 't', serverTime: 1, google });
+      await act(async () => void (await state.access.getTicket(new AbortController().signal)));
+    }
+    await draw();
+  }
+
+  it('has nothing to show, and nothing wrong', async () => {
+    await startWithoutCode('this_device');
+    expect(mockScreen.texts).toContain(strings.noCode);
+    for (const text of [strings.codeMayBeOld, strings.codeIsOld, strings.noWayBack]) {
+      expect(mockScreen.texts).not.toContain(text);
+    }
+    expect(mockScreen.buttons.has(strings.showCode)).toBe(false);
+  });
+
+  it.each(['none', 'other_device'] as const)(
+    'is told that it has no way back when the ticket says %s',
+    async (google) => {
+      await startWithoutCode(google);
+      expect(mockScreen.texts).toContain(strings.noWayBack);
+      expect(mockScreen.texts).not.toContain(strings.noCode);
+    },
+  );
+
+  it('gets a code, once told what that does', async () => {
+    await startWithoutCode('this_device');
+    await press(strings.replaceCode);
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([replaceDialog.others, replaceDialog.anyOldCode]),
+    );
+    expect(mockScreen.texts).not.toContain(replaceDialog.oldCode);
+    expect(mockScreen.texts).not.toContain(replaceDialog.removesGoogle);
+    await press(replaceDialog.confirm);
+    expect(mockScreen.texts).toContain(NEW_SHOWN);
+    expect(mockScreen.texts).not.toContain(replaceDialog.googleRemoved);
+    await closeDialog();
+    expect(mockScreen.buttons.has(strings.showCode)).toBe(true);
+    expect(mockScreen.texts).not.toContain(strings.noCode);
+  });
+
+  it('is not told of an old code when no answer comes', async () => {
+    await startWithoutCode('this_device');
+    mockClient.replaceCode.mockResolvedValue({ error: 'offline' });
+    await press(strings.replaceCode);
+    await press(replaceDialog.confirm);
+    expect(mockScreen.texts).toContain(`${errors.offline} ${replaceDialog.notReceived}`);
+    await closeDialog();
+    expect(mockScreen.texts).toContain(strings.noCode);
+  });
+
+  it.each([
+    ['this_device', disconnectDialog.noCodeButGoogle],
+    ['none', disconnectDialog.noCode],
+    ['other_device', disconnectDialog.noCode],
+    [undefined, disconnectDialog.noCode],
+  ] as const)('is warned before it leaves, when Google is %s', async (google, text) => {
+    await startWithoutCode(google);
+    await press(strings.disconnect);
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([text, disconnectDialog.messageWithoutCode]),
+    );
+    expect(mockScreen.texts).not.toContain(disconnectDialog.message);
+    await press(strings.replaceCode);
+    await endFade();
+    expect(mockScreen.texts).toContain(replaceDialog.title);
+    expect(mockClient.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('does not use the code of a link', async () => {
+    await startWithoutCode('this_device');
+    link = { code: SHOWN };
+    await draw();
+    expect(mockScreen.texts).toContain(strings.linkNotUsed.otherCode);
+  });
+
+  it('is told that Google goes on opening a full space', async () => {
+    mockSync.state = { status: 'stopped', reason: 'spaceFull' };
+    await startWithoutCode('this_device');
+    expect(mockScreen.texts).toContain(strings.fullWithGoogle);
+    await startWithoutCode('none');
+    expect(mockScreen.texts).not.toContain(strings.fullWithGoogle);
+  });
+
+  it.each(['this_device', undefined] as const)(
+    'is told that Google goes too when deleting the cloud data (%s)',
+    async (google) => {
+      await startWithoutCode(google);
+      await press(strings.deleteData);
+      expect(mockScreen.texts).toContain(strings.deleteDialog.cloudWithGoogle);
+      expect(mockScreen.texts).not.toContain(strings.deleteDialog.cloud);
+    },
+  );
+
+  it('is what a device with a code takes away with a new one, told before and after', async () => {
+    await startWithoutCode('other_device', { code: CODE });
+    expect(mockScreen.buttons.has(strings.showCode)).toBe(true);
+    await press(strings.replaceCode);
+    expect(mockScreen.texts).toContain(replaceDialog.removesGoogle);
+    mockClient.replaceCode.mockResolvedValue({ code: NEW_CODE, googleRemoved: true });
+    await press(replaceDialog.confirm);
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([NEW_SHOWN, replaceDialog.googleRemoved]),
+    );
+    await closeDialog();
+    await press(strings.replaceCode);
+    expect(mockScreen.texts).not.toContain(replaceDialog.removesGoogle);
+  });
+
+  it('says that Google was taken away although it does not know if the code is the last', async () => {
+    const asking = [{ id: 'other tab', at: Date.now(), isMixed: false }];
+    await startWithoutCode('other_device', { code: CODE, asking });
+    mockClient.replaceCode.mockResolvedValue({ code: NEW_CODE, googleRemoved: true });
+    await press(strings.replaceCode);
+    await press(replaceDialog.confirm);
+    expect(mockScreen.texts).toEqual(
+      expect.arrayContaining([errors.code_in_doubt, replaceDialog.googleRemoved]),
+    );
+  });
+});

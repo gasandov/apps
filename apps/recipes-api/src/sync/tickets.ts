@@ -1,3 +1,4 @@
+import { type GoogleAccess, readGoogleAccess } from '@apps/shared';
 import { isRecord } from '../guard/parse';
 import type { Database } from './database';
 import { hashSecret, isToken, newToken } from './secrets';
@@ -21,14 +22,6 @@ const ABOUT_SPACE = `sync_devices.id, space.created_at AS space_created_at,
     WHEN by_google = 1 THEN 'this_device' ELSE 'other_device' END AS google`;
 const DEVICE_AND_SPACE =
   'sync_devices JOIN sync_spaces AS space ON space.id = sync_devices.space_id';
-
-/**
- * Whether the space can be entered with a Google account, and whether this device proved to be of that
- * account, by getting in or linking it. If it didn't, replacing the code takes that way in away. The app
- * needs it to warn a person before they lose their only way in.
- */
-export type GoogleAccess = 'none' | 'this_device' | 'other_device';
-const GOOGLE_ACCESS: readonly GoogleAccess[] = ['none', 'this_device', 'other_device'];
 
 export type IssuedTicket =
   /** `serverTime` (ms) lets the app notice that its own clock is wrong before it syncs. */
@@ -99,7 +92,7 @@ export async function issueTicket(
       space_moved_at: spaceMovedAt,
       google: access,
     } = isRecord(row) ? row : {};
-    const google = GOOGLE_ACCESS.find((one) => one === access);
+    const google = readGoogleAccess(access);
     return {
       ticket,
       serverTime: now,
