@@ -6,7 +6,13 @@ import { confirmUpload, reserveUpload } from '../photos/ledger';
 import { LOOK_EVERY_MS, LOST_AFTER_MS } from '../photos/limits';
 import { createTestBucket } from '../photos/test-bucket';
 import type { Database } from './database';
-import { createRoomPhotos, mayFreePhotos, MOST_BATCHES, PHOTOS_KEY } from './room-photos';
+import {
+  createRoomPhotos,
+  mayFreePhotos,
+  MOST_BATCHES,
+  PHOTOS_KEY,
+  readPhotoRows,
+} from './room-photos';
 import { createRoomRecords, type RoomRecords } from './room-records';
 import { createTestDatabase } from './test-database';
 import { createTestStorage } from './test-storage';
@@ -25,6 +31,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+const MINE_A = { spaceId: 'mine', photoId: 'a' };
 const wait = (ms: number) => void vi.setSystemTime(Date.now() + ms);
 
 async function setup() {
@@ -222,6 +229,37 @@ describe('at once, when the room has saved it', () => {
     expect(stored()).toEqual(['b']);
   });
 
+  it.each([
+    ['a', 'A'],
+    ['A', 'a'],
+  ])('keeps a photo if one of its two rows is there: %s, and not %s', (there, deleted) => {
+    const rows = readPhotoRows((read) => {
+      for (const [id, cells] of [
+        [there, { recipeId: ['1', 'r'] }],
+        [deleted, { recipeId: ['1'] }],
+      ] as const) {
+        read(JSON.stringify(['recipePhotos', id]), cells);
+      }
+      return true;
+    });
+    expect(rows).toEqual(new Map([['a', 'kept']]));
+  });
+
+  it('takes nothing for deleted without the mark of a deletion', () => {
+    const rows = readPhotoRows((read) => {
+      read('["recipePhotos","a"]', {});
+      read('["recipePhotos","b"]', { recipeId: [''] });
+      read('[]', { theme: ['1'] });
+      return true;
+    });
+    expect(rows).toEqual(
+      new Map([
+        ['a', 'kept'],
+        ['b', 'kept'],
+      ]),
+    );
+  });
+
   it('deletes as many as there are in several goes, and leaves the rest for later', async () => {
     const ids = Array.from({ length: DELETED_AT_ONCE * MOST_BATCHES + 5 }, (_, i) => `p${i}`);
     const { db, sync, stored, states, bucket, look } = await setup();
@@ -305,6 +343,9 @@ describe('keeps a photo', () => {
     wait(DAY);
     await look();
     expect(stored()).toEqual(['a', 'b']);
+    disk.run("UPDATE buckets SET records = '{}' WHERE id < 0"); // It could be what TinyBase refused.
+    await look();
+    expect(stored()).toEqual(['a', 'b']);
     disk.run('DELETE FROM buckets WHERE id < 0');
     await look();
     expect(stored()).toEqual(['b']);
@@ -320,6 +361,21 @@ describe('keeps a photo', () => {
     expect(readStored()).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 5));
     expect(readStored()).toBe(true);
+  });
+
+  it('while the room has something that was too large to store', async () => {
+    const { device, sync, disk, readStored } = await setupWith('a');
+    for (const { id, records } of disk.run('SELECT id, records FROM buckets')) {
+      const large = { ...JSON.parse(String(records)), '["x","y"]': { c: ['1', 'x'.repeat(8e6)] } };
+      disk.storage.sql.exec(
+        'UPDATE buckets SET records = ? WHERE id = ?',
+        JSON.stringify(large),
+        Number(id),
+      );
+    }
+    device.setCell('recipePhotos', 'a', 'pickedAt', 2);
+    await sync(device);
+    expect(readStored()).toBe(false);
   });
 
   it('if its row comes back once it is marked', async () => {
@@ -341,11 +397,19 @@ describe('keeps a photo', () => {
   });
 
   it('of a space that is being deleted, which does it itself', async () => {
-    const { device, sync, deleteSpace, look, stored, kept } = await setupWith('a');
+    const { device, sync, deleteSpace, look, stored, states, kept } = await setupWith('a');
     deleteSpace();
     device.delRow('recipePhotos', 'a');
     await sync(device);
     await look();
+    expect([stored(), states(), kept.size]).toEqual([['a'], [['a', 'stored']], 0]);
+  });
+
+  it('of a space whose deletion starts meanwhile', async () => {
+    const { device, sync, deleteSpace, hooks, stored, kept } = await setupWith('a');
+    hooks.afterMark = async () => void deleteSpace();
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
     expect([stored(), kept.size]).toEqual([['a'], 0]);
   });
 });
@@ -377,6 +441,14 @@ describe('when it stops halfway', () => {
     ]);
     await look();
     expect(stored()).toEqual(['b']);
+  });
+
+  it('does not forget one that an upload from before stores meanwhile', async () => {
+    const { device, sync, hooks, db, states } = await setupWith('a');
+    hooks.beforeDelete = async () => void (await confirmUpload(db, MINE_A));
+    device.delRow('recipePhotos', 'a');
+    await sync(device);
+    expect(states()).toEqual([['a', 'stored']]);
   });
 
   it('forgets what R2 no longer has whole', async () => {
