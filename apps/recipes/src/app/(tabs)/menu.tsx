@@ -39,9 +39,10 @@ export default function MenuScreen() {
   const todayIndex = dayIndexOf(weekStart, today);
   const scrollView = useRef<ComponentRef<typeof ScrollView>>(null);
   // True until today's card has been scrolled to, once, when the screen first opens.
-  const scrollToToday = useRef(true);
+  const [startsAtToday, setStartsAtToday] = useState(true);
   // Where the day cards start in the scrolled content, and where each card
-  // sits among them; layout events can arrive in either order.
+  // sits among them; layout events can arrive in either order. Refs, because they
+  // come in the same moment: with state, the first scroll would be a render late.
   const daysTop = useRef<number>(undefined);
   const dayTops = useRef<Record<number, number>>({});
 
@@ -54,10 +55,10 @@ export default function MenuScreen() {
 
   function scrollToTodayWhenReady() {
     const today = todayIndex === null ? undefined : dayTops.current[todayIndex];
-    if (!scrollToToday.current || daysTop.current === undefined || today === undefined) {
+    if (!startsAtToday || daysTop.current === undefined || today === undefined) {
       return;
     }
-    scrollToToday.current = false;
+    setStartsAtToday(false);
     // A card in the first row is already in view; leave the week switcher showing.
     // An empty week stays at the top too, where the menu can be generated.
     if (today > 0 && hasPlans) {
