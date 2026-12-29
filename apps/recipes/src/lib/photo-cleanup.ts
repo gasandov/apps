@@ -64,7 +64,7 @@ export function updateRecipeAndPhoto(
     removePhotos(store, recipeId, now());
   }
   const replaced = photoToDelete(previous, photoUri);
-  if (replaced !== undefined) {
+  if (replaced !== undefined && !isPhotoUsed(store, replaced)) {
     removePhoto(replaced);
   }
 }
