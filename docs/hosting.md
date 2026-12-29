@@ -121,10 +121,75 @@ In a full space, deleting and small edits still work (large deletions in parts t
 1. It notes the deletion in its own storage, with an alarm for a minute later. Until then nothing has changed.
 2. It closes every connection with 4008 `space_deleted`, which means that the space is deleted or surely will be, saves nothing more and lets nobody in, not even with a ticket that was still good.
 3. It deletes the space in D1, and with it its codes, devices, tickets and link to a Google account, whose unfinished sign-ins go too.
-4. The photos in R2 go here (S8), when nobody can upload another one.
+4. It deletes the space's [photos](#photos-r2) in R2, now that nobody can start another upload. One that was already on its way finds that the space is gone and deletes itself, or else the cleanup does.
 5. It deletes its whole storage at once, the note and the alarm included.
 
-If it stops after the first step, the alarm goes on by itself, then every 30 minutes if D1 keeps failing (one written row each time), and any device that still has its token can ask again. If the alarm were ever lost, the next device that tries to connect plans it again. A late request can wake a deleted room, which then makes its empty tables again (about 12 KB, with no data) and keeps them: making them only at the first write would change the path that every room uses to load and save, for very little. The reply is 204 once all is done, or 503 `not_finished`. It costs at most 25 written rows of Durable Objects, once per space, which count in the shared limit but are never refused, and in D1 about one per space, code, device and ticket. It has no limit of its own, as each space is deleted once and creating them is limited. A device that wasn't connected gets 401 `invalid_token` for its next ticket, like a removed one: nothing is kept that could tell it more. Restoring D1 to an earlier time also brings back the deleted spaces' rows, but not their recipes: delete those rows again.
+If it stops after the first step, the alarm goes on by itself, then every 30 minutes if D1 or R2 keeps failing (one written row each time), and any device that still has its token can ask again. If the alarm were ever lost, the next device that tries to connect plans it again. A late request can wake a deleted room, which then makes its empty tables again (about 12 KB, with no data) and keeps them: making them only at the first write would change the path that every room uses to load and save, for very little. The reply is 204 once all is done, or 503 `not_finished`. It costs at most 25 written rows of Durable Objects, once per space, which count in the shared limit but are never refused, and in D1 about one per space, code, device and ticket. It has no limit of its own, as each space is deleted once and creating them is limited. A device that wasn't connected gets 401 `invalid_token` for its next ticket, like a removed one: nothing is kept that could tell it more. Restoring D1 to an earlier time also brings back the deleted spaces' rows, but not their recipes: delete those rows again.
+
+### Photos (R2)
+
+The photos of the sync spaces ([ADR 0034](decisions/0034-photos-in-the-cloud.md), task S8 of the [spec](specs/recipes-v1.md)) are in the private R2 bucket `recipes-photos`, under `<space>/<photo id>` and `<space>/<photo id>.thumb`. Only the Worker reaches it, through the binding `PHOTOS`. No app uses it yet.
+
+One-time setup (owner): turn R2 on, which asks for a card, and `npx wrangler r2 bucket create recipes-photos`. Keep its public address (`r2.dev`) off. The build's API token needs **Workers R2 Storage → Edit**, which [Cloudflare puts in those that it creates](https://developers.cloudflare.com/workers/ci-cd/builds/configuration/). Also set a budget alert of US$1 in Cloudflare → Manage account → Billing: it only sends an email and stops nothing.
+
+A deploy applies the migration, looks for the bucket, then changes the code, and last the cron. A bucket that doesn't exist is created, so a typo in its name makes a second, empty one. A token without R2 permission only gives a warning, and the deploy goes on. If the cron fails, the build is red but the new code is live. On your computer, `wrangler dev` and the tests use a bucket of their own.
+
+| Route | What it does |
+| --- | --- |
+| `PUT /photos/<id>?thumbnail=<bytes>` | Stores a photo. The body is the thumbnail, of that many bytes, and then the photo. 204 once both are stored, also if they already were: then nothing changes |
+| `GET /photos/<id>` | The photo |
+| `GET /photos/<id>/thumbnail` | Its thumbnail |
+
+All need the device's token in `Authorization`, never in the address, and only reach the photos of its own space. The id is a UUID that the app makes for each photo, not the recipe's. **An id must always be the same picture.** The server doesn't check it: two uploads of one id at once with different pictures can leave the thumbnail of one with the photo of the other, and devices keep what they downloaded for good.
+
+| Error | Meaning |
+| --- | --- |
+| 400 `invalid_photo_id`, `invalid_thumbnail` | The id is not a UUID, or the size of the thumbnail is missing or wrong |
+| 401 `invalid_token` | The device is not in the space any more |
+| 404 `photo_not_found` | It isn't there, or not yet. A 404 without `error` is an API from before this |
+| 409 `busy` | A lost upload of that id is being deleted, or was smaller. Try again some hours later |
+| 411 `length_required`, 413 `photo_too_large` | No `Content-Length`, or over 3 MB, or 500 KB for the thumbnail |
+| 415 `not_a_photo` | One of the two doesn't start like a JPEG, or the body ended before |
+| 429 `daily_limit`, 429 `shared_daily_limit` | The space, or everyone together, used up the day. Try again after 00:00 UTC |
+| 503 `not_stored` | It could not be stored. Try the same again |
+| 507 `space_photos_full`, 507 `photos_full` | No more fit in the space, or in the bucket. Recipes go on syncing |
+
+**What R2 gives free each month** ([prices](https://developers.cloudflare.com/r2/pricing/)): 10 GB, a million writes or lists (class A) and 10 million reads (class B). Deleting and sending data out are free. Above that it charges (US$0.0185 per GB a month for new subscriptions, read on 2026-12-28), and nothing in Cloudflare stops it, so the API stops by itself (`src/photos/limits.ts`):
+
+| Limit | Value |
+| --- | --- |
+| All photos | 8 GB: some 13,000 photos of 0.6 MB with their thumbnail (an estimate), or 130 people with 100 each |
+| Photos of a space | 600 MB, some 1,000 |
+| Uploads a day (UTC) | 300 per space and 5,000 for everyone: 310,000 class A a month at most, as each is two |
+| Downloads a day (UTC) | 3,000 per space and 25,000 for everyone: 0.8 million class B a month at most |
+
+There is no limit per device, as one that joins again is a new one. A photo counts as 200 KB at least, so that a space can't have a huge number of tiny ones. Fourteen spaces that fill up leave no room for the photos of anyone else; nothing that is stored is lost.
+
+**How it counts:** in D1, with a row for each photo (`photos`) and one with the sums of each space and of everyone (`photo_usage`). An upload first reserves its bytes, in one transaction that checks every limit, so many at once can't pass one together. Each try counts as an upload, but the bytes of a photo count once. An upload costs 4 written rows of D1 and a refused one none. A download counts one time in 20, by chance, as 20, so it costs 0.1. At the limits, with what is deleted later, that is up to about 34,000 of the [100,000 rows a day](https://developers.cloudflare.com/d1/platform/pricing/) that D1 gives free. None are of Durable Objects, which recipes need.
+
+**The cleanup** runs every 6 hours (`triggers` in `wrangler.jsonc`, a [Cron Trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/); the free plan allows [5 per account](https://developers.cloudflare.com/workers/platform/limits/)). It ends the uploads that stopped over an hour ago: if both files are in R2 it confirms them, and if not it deletes what there is. It looks for 200 at most each time, which is up to 50,000 class B a month. It also deletes the photos of spaces that no longer exist, some 8,000 at most each time, and corrects the sums. It never deletes a stored photo of a space that exists: deleting those that no recipe uses comes with S8.3. With 13,000 photos it reads 40,000 rows, out of 5 million a day. After deleting a space the sum of everyone is too high until the next cleanup, which is the safe side. It never lists the bucket. To see that the sums are right, compare them with the size that the dashboard gives: `npx wrangler d1 execute recipes --remote --command "SELECT * FROM photo_usage WHERE owner = 'all'"`.
+
+**R2 has no way back**, so the cleanup doesn't trust a table of spaces that looks wrong. If over 20 spaces with stored photos are gone, or as many as there are left or more, it keeps their photos and logs an error («Kept…»). A space deletes its own photos, so that never happens by itself. If it does, find out why the spaces are gone. With very few spaces, the photos of one that is really gone also wait, with that error each time, until there are more spaces than gone ones; they count in the sums meanwhile. Otherwise, twenty or fewer spaces that someone deletes by mistake in D1 do lose their photos within 6 hours, so never delete a row of `sync_spaces` by hand. Nobody can use this to stop the cleanup: only stored photos count, and an upload can't be confirmed once its space is gone.
+
+**To stop photos at once**, without a deploy, from `apps/recipes-api`. Nobody can upload or download any (429 `shared_daily_limit`); recipes go on syncing, and spaces can still be deleted:
+
+```sh
+npx wrangler d1 execute recipes --remote --command "INSERT INTO photo_usage VALUES ('all', 0, '9999-12-31', 5000, 25000) ON CONFLICT (owner) DO UPDATE SET day = excluded.day, uploads = excluded.uploads, downloads = excluded.downloads"
+```
+
+To allow them again:
+
+```sh
+npx wrangler d1 execute recipes --remote --command "UPDATE photo_usage SET day = '', uploads = 0, downloads = 0 WHERE owner = 'all'"
+```
+
+The two numbers are `DAILY_UPLOADS.all` and `DAILY_DOWNLOADS.all`: if they change, change them here.
+
+**After restoring D1** to an earlier time, photos that were being uploaded at that moment are confirmed by the cleanup. Those uploaded since then can still be seen, but don't count, and nobody deletes them until they are uploaded again. The 2 GB of margin are for that. Those deleted since then count again until a device asks for one and gets 404, or its space is deleted.
+
+**Served as pictures only:** always as `image/jpeg` with `nosniff` and a policy that runs nothing, whatever was uploaded. Browsers may keep them for good (`private`, `immutable`), as an id is always the same picture; errors are never kept.
+
+**CPU:** only the thumbnail and the start of the photo go through our code. The runtime moves the rest from the request to R2, which stores all of it or nothing: [`FixedLengthStream`](https://developers.cloudflare.com/workers/runtime-apis/streams/transformstream/) fails if a byte is missing. Not measured on Cloudflare yet. An upload may take 10 minutes. On web each request with a token costs two of the [100,000 a day](https://developers.cloudflare.com/workers/platform/limits/) that all our Workers share, as the browser asks for permission first: at the limits, photos take 60,000 of them.
 
 ### Google sign-in
 
