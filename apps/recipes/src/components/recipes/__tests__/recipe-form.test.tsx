@@ -311,6 +311,16 @@ async function slowPick() {
 const saved = (photoUri: string) => [[expect.objectContaining({ photoUri })]];
 
 describe('a photo that has not come yet', () => {
+  it('is not saved nor shown after the photo is removed, but freed', async () => {
+    const photo = await slowPick();
+    await act(async () => mockShown.photo?.onRemove());
+    await press(save);
+    expect(onSave.mock.calls).toEqual(saved(''));
+    await photo.come('blob:late');
+    expect(mockShown.photo?.uri).toBe('');
+    expect(mockPhoto.release).toHaveBeenCalledWith('blob:late');
+  });
+
   it('is waited for on saving, and is in the recipe', async () => {
     const photo = await slowPick();
     await press(save);

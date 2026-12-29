@@ -239,6 +239,7 @@ export function RecipeForm({ initialDraft, review, onSave, onCancel, editing }: 
             uri={draft.photoUri}
             onPick={(photo) => void pickPhoto(photo)}
             onRemove={() => {
+              photoPicks.drop(); // Also one that has not come yet.
               setSaveError(undefined);
               update({ photoUri: '' });
             }}
