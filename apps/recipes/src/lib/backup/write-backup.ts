@@ -27,6 +27,8 @@ export type WrittenBackup = Readonly<{
 
 export type WriteBackupOptions = Readonly<{
   store: AppStore;
+  /** The space that this device is in, if any. */
+  spaceId?: string;
   /** `readPhoto` of `photo-storage`. */
   readPhoto: (uri: string) => Promise<Uint8Array<ArrayBuffer> | undefined>;
   /** Gets the file piece by piece, in order. */
@@ -47,13 +49,14 @@ const ENTRY_OVERHEAD = 1000;
  */
 export async function writeBackup({
   store,
+  spaceId,
   readPhoto,
   write,
   now = Date.now,
   limits = BACKUP_LIMITS,
 }: WriteBackupOptions): Promise<WrittenBackup> {
   const time = now();
-  const { data, photos } = collectBackup(store, time);
+  const { data, photos, cloudOnly } = collectBackup(store, time, spaceId);
   const text = backupToJson(data);
   const json = strToU8(text);
   if (
@@ -68,6 +71,7 @@ export async function writeBackup({
     kind: 'recipe',
     name: title,
   }));
+  problems.push(...cloudOnly.map((name) => ({ kind: 'cloudPhoto', name }) as const));
   const restorable = data.recipes.filter((recipe) => !damaged.has(recipe));
   const recentlyDeleted = restorable.filter(({ deletedAt }) => deletedAt !== undefined).length;
 

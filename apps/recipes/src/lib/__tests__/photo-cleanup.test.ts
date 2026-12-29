@@ -1,4 +1,4 @@
-import { createAppStore } from '@/store/create-store';
+import { type AppStore, createAppStore } from '@/store/create-store';
 import { addRecipe } from '@/store/recipes';
 import { pastaInput, testDeps } from '@/store/__tests__/helpers';
 
@@ -10,15 +10,18 @@ function setUp(photoUri: string) {
   const deps = testDeps();
   const id = addRecipe(store, pastaInput({ photoUri }), deps);
   const removed: string[] = [];
-  const save = (newPhotoUri: string) =>
-    updateRecipeAndPhoto(store, id, pastaInput({ photoUri: newPhotoUri }), (uri) =>
-      removePhotoOnceSaved(
-        uri,
-        store,
-        (action) => action(),
-        (gone) => removed.push(gone),
-      ),
-    );
+  const save = (newPhotoUri: string, shownPhoto?: string) =>
+    updateRecipeAndPhoto(store, id, pastaInput({ photoUri: newPhotoUri }), {
+      shownPhoto,
+      now: () => 500,
+      removePhoto: (uri) =>
+        removePhotoOnceSaved(
+          uri,
+          store,
+          (action) => action(),
+          (gone) => removed.push(gone),
+        ),
+    });
   return { store, deps, id, removed, save };
 }
 
@@ -42,5 +45,56 @@ describe('updateRecipeAndPhoto', () => {
     addRecipe(store, pastaInput({ photoUri: 'photo:shared' }), deps);
     save('');
     expect(removed).toEqual([]);
+  });
+
+  describe('with a photo of the cloud', () => {
+    const [A, B] = ['a', 'b'].map((letter) => `${letter.repeat(8)}-1111-4111-8111-111111111111`);
+    const addRow = (store: AppStore, recipeId: string, photoId = '') =>
+      store.setRow('recipePhotos', photoId, { recipeId, pickedAt: 5, replacedAt: null });
+    const stateOf = (store: AppStore, id: string) => [
+      store.getCell('recipes', id, 'photoUri'),
+      store.getCell('recipePhotos', B ?? '', 'replacedAt'),
+    ];
+
+    it('leaves one that the person did not touch as it is, whatever is in `photoUri`', () => {
+      for (const own of ['', `photo:${A}`, 'photo:only-here']) {
+        const { store, id, removed, save } = setUp(own);
+        addRow(store, id, B);
+        save(`photo:${B}`, `photo:${B}`);
+        expect(stateOf(store, id)).toEqual([own, null]);
+        expect(removed).toEqual([]);
+      }
+    });
+
+    it('does not bring back one that another device replaced while the form was open', () => {
+      const { store, id, removed, save } = setUp(`photo:${A}`);
+      addRow(store, id, A);
+      addRow(store, id, B);
+      store.setCell('recipes', id, 'photoUri', `photo:${B}`); // As its download leaves it.
+      save(`photo:${A}`, `photo:${A}`);
+      expect(stateOf(store, id)).toEqual([`photo:${B}`, null]);
+      expect(removed).toEqual([]);
+    });
+
+    it('does not take away one that arrived while the form was open without any', () => {
+      const { store, id, save } = setUp('');
+      addRow(store, id, B);
+      save('', '');
+      expect(stateOf(store, id)).toEqual(['', null]);
+    });
+
+    it('takes away the one that the person took away, on every device', () => {
+      const { store, id, save } = setUp('');
+      addRow(store, id, B);
+      save('', `photo:${B}`);
+      expect(stateOf(store, id)).toEqual(['', 500]);
+    });
+
+    it('puts the one that the person picks', () => {
+      const { store, id, save } = setUp('');
+      addRow(store, id, B);
+      save('photo:new', `photo:${B}`);
+      expect(stateOf(store, id)).toEqual(['photo:new', null]);
+    });
   });
 });

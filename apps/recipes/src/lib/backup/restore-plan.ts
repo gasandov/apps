@@ -1,6 +1,7 @@
 import type { AppSchemas, AppStore } from '@/store/create-store';
 import { menuIdForWeek } from '@/store/menus';
 import { isRecentlyDeleted } from '@/store/recently-deleted';
+import { photosToShow } from '@/store/recipe-photos';
 import { SAMPLE_ID_PREFIX } from '@/store/sample-recipes';
 
 import type { BackupData, BackupRecipe, BackupWeek } from './backup-json';
@@ -244,13 +245,22 @@ function findRecipes(
 
 function planRecipe(
   store: AppStore,
-  { findLine, findStep }: Readonly<{ findLine: LineFinder; findStep: LineFinder }>,
+  {
+    findLine,
+    findStep,
+    isInCloud,
+  }: Readonly<{
+    findLine: LineFinder;
+    findStep: LineFinder;
+    /** Whether the recipe's photo is one of the space that this device may not have yet. */
+    isInCloud: (id: string) => boolean;
+  }>,
   recipe: BackupRecipe,
   id: string,
 ): PlannedRecipe {
   const isHere = store.hasRow('recipes', id);
   const hasPhoto = recipe.photo !== undefined || recipe.photoUrl !== undefined;
-  const hasPhotoHere = isHere && store.getCell('recipes', id, 'photoUri') !== '';
+  const hasPhotoHere = isHere && (store.getCell('recipes', id, 'photoUri') !== '' || isInCloud(id));
   const isDeletedHere = isRecentlyDeleted(store, id);
   const isDeletedInFile = recipe.deletedAt !== undefined;
   const planned = {
@@ -277,17 +287,24 @@ function planRecipe(
 }
 
 /**
- * What restoring this backup would do on this device now. It changes nothing.
+ * What restoring this backup would do on this device now. It changes nothing. `spaceId` is that of
+ * `SyncAccess`.
  *
  * `updatedAt` tells which edit is the most recent. Every edit of the app moves it
  * forward, whatever the clock says (`updateRecipe`), and it syncs with the recipe.
  */
-export function planRestore(store: AppStore, { recipes, weeks }: BackupData): RestorePlan {
+export function planRestore(
+  store: AppStore,
+  { recipes, weeks }: BackupData,
+  spaceId?: string,
+): RestorePlan {
   const history = createRowHistory(store);
+  const shown = photosToShow(store, spaceId);
   const ids = findRecipes(store, history, recipes);
   const finders = {
     findLine: createLineFinder(store, history, 'recipeIngredients'),
     findStep: createLineFinder(store, history, 'recipeSteps'),
+    isInCloud: (id: string) => shown.get(id)?.shown !== undefined,
   };
   const usedWeeks = new Set(
     [

@@ -2,6 +2,7 @@ import { act, type PropsWithChildren } from 'react';
 
 import type * as Layout from '@/app/_layout';
 import type * as AppSync from '@/components/sync/app-sync';
+import type { PhotoFile } from '@/lib/cloud-photos/client';
 import { MEMBERSHIP_KEY } from '@/lib/sync/membership';
 import { FIRST_SYNC_KEY } from '@/lib/sync/sync-access';
 import type { AppStore } from '@/store/create-store';
@@ -51,6 +52,18 @@ jest.mock('@/store/persister', () => ({
 jest.mock('@/sync/load-sync-code', () => ({ loadSyncCode: jest.fn() }));
 jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
 jest.mock('@/lib/photo-storage', () => ({ removePhoto: jest.fn() }));
+/** The photos of the cloud that this device has. */
+const mockFiles = new Set<string>();
+jest.mock('@/lib/cloud-photos/device-photos', () => ({
+  devicePhotos: {
+    uriOf: (photoId: string) => `photo:${photoId}`,
+    list: async () => [...mockFiles].map((photoId) => ({ photoId, size: 'thumbnail' })),
+    isKept: async ({ photoId }: PhotoFile) => mockFiles.has(photoId),
+    keep: async ({ photoId }: PhotoFile) => void mockFiles.add(photoId),
+    remove: () => undefined,
+    inTurn: (_file: PhotoFile, _signal: AbortSignal, action: () => Promise<unknown>) => action(),
+  },
+}));
 
 // All that draws. What is left is the order in which things start, and who gets what.
 const mockInside = ({ children }: PropsWithChildren) => children;
@@ -202,6 +215,56 @@ it('says of a lost recipe only what is true now', async () => {
     mockStore.now?.setCell('recipes', id, 'deletedAt', 6);
   });
   expect(titles()).toEqual(['Flan']);
+});
+
+describe('the photos of other devices', () => {
+  const SYNCED = { status: 'synced', isWorking: true, recipesLeft: 0, hasProblem: false } as const;
+  const PHOTOS = [1, 2, 3].map((digit) => `${digit}1111111-1111-4111-8111-111111111111`);
+  const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 2, 1, 1, 0x11, 0]);
+  const settle = () => act(async () => void (await new Promise((done) => setTimeout(done, 20))));
+  const arrive = async (photoId = '', space = 'one') => {
+    await act(async () =>
+      mockStore.now?.transaction(() => {
+        mockStore.now?.setRow('recipes', photoId, { title: 'Sopa', createdAt: 1 });
+        mockStore.now?.setRow('recipePhotos', photoId, { recipeId: photoId, pickedAt: 1 });
+        mockStore.now?.setCell('recipePhotos', photoId, 'replacedAt', null);
+        mockStore.now?.setCell('photoPlaces', photoId, 'space', space);
+      }),
+    );
+    await settle();
+  };
+  beforeEach(() => {
+    mockFiles.clear();
+    mockFetch.mockImplementation(async () => new Response(JPEG));
+  });
+
+  it('come only while connected to the space, with the token in the header', async () => {
+    const { become } = await openMember();
+    await arrive(PHOTOS[0]);
+    expect(mockFetch).not.toHaveBeenCalled();
+    await become(SYNCED);
+    await settle();
+    expect(mockFetch.mock.calls.map(([address, init]) => [address, init?.headers])).toEqual([
+      [`https://api.test/photos/${PHOTOS[0]}/thumbnail`, { Authorization: 'Bearer secret' }],
+    ]);
+    expect([...mockFiles]).toEqual([PHOTOS[0]]);
+    await become({ status: 'waiting', reason: 'noConnection', retryAt: 1 });
+    await arrive(PHOTOS[1]);
+    expect(mockFiles.size).toBe(1);
+    await become(SYNCED);
+    await settle();
+    expect(mockFiles.size).toBe(2);
+    await leave();
+    await arrive(PHOTOS[2]);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('of another space are not asked for', async () => {
+    const { become } = await openMember();
+    await become(SYNCED);
+    await arrive(PHOTOS[0], 'another');
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
 });
 
 /** What another tab, or this one before, left on the device. */

@@ -1,6 +1,6 @@
 import { normalizeForSearch } from '@/lib/recipe-search';
 import type { AppStore } from '@/store/create-store';
-import { photoDateOf } from '@/store/recipe-photos';
+import { photoDateOf, photosToShow } from '@/store/recipe-photos';
 import { MOCK_ID_PREFIX } from '@/store/synced-data';
 
 import { type BackupData, type BackupRecipe, type BackupWeek, PHOTO_FOLDER } from './backup-json';
@@ -37,12 +37,18 @@ function rowsBy<Row extends object>(
 /**
  * All that a backup has of this device, as it is right now, and the photos that go
  * with it. Only what is listed here goes in: never chats, settings, the sync code
- * nor anything else that belongs to the device.
+ * nor anything else that belongs to the device. `spaceId` is that of `SyncAccess`.
  */
 export function collectBackup(
   store: AppStore,
   now: number,
-): Readonly<{ data: BackupData; photos: readonly PhotoToPack[] }> {
+  spaceId?: string,
+): Readonly<{
+  data: BackupData;
+  photos: readonly PhotoToPack[];
+  /** The titles of the recipes whose photo is another device's, and not on this one yet. */
+  cloudOnly: readonly string[];
+}> {
   const tables = store.getTables();
   const linesOf = rowsBy(store.getTable('recipeIngredients'), (line) => line.recipeId);
   const stepsOf = rowsBy(store.getTable('recipeSteps'), (step) => step.recipeId);
@@ -107,5 +113,9 @@ export function collectBackup(
         cleared: item.cleared,
       })),
   }));
-  return { data: { createdAt: now, recipes, weeks }, photos };
+  const shown = photosToShow(store, spaceId, now);
+  const cloudOnly = recipes
+    .filter(({ id }) => shown.get(id)?.shown?.kind === 'remote')
+    .map(({ title }) => title);
+  return { data: { createdAt: now, recipes, weeks }, photos, cloudOnly };
 }

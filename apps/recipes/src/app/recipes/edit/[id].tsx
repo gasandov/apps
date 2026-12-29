@@ -6,10 +6,12 @@ import { RecipeForm } from '@/components/recipes/recipe-form';
 import { Text } from '@/components/ui/text';
 import { VStack } from '@/components/ui/vstack';
 import { useGoBack } from '@/hooks/use-go-back';
+import { useMembership } from '@/hooks/use-membership';
 import { usePhotoSource } from '@/hooks/use-photo-source';
 import { useRemovePhoto } from '@/hooks/use-remove-photo';
+import { useShownPhoto } from '@/hooks/use-shown-photo';
 import { es } from '@/i18n/es';
-import { updateRecipeAndPhoto } from '@/lib/photo-cleanup';
+import { isCloudPhoto, updateRecipeAndPhoto } from '@/lib/photo-cleanup';
 import { photoToKeep } from '@/lib/photo-files';
 import { draftFromRecipe, keepSavedFields } from '@/lib/recipe-draft';
 import { newId } from '@/lib/uuid';
@@ -28,8 +30,25 @@ export default function EditRecipeScreen() {
   const [saved] = useState(() => getRecipe(store, id));
   // Known from the start, so that trying again after an error can't save it twice.
   const [newRecipeId] = useState(newId);
+  // Read once too: it may be a photo of the cloud, which isn't in `photoUri`.
+  const shownUri = useShownPhoto(id, saved?.photoUri ?? '');
+  const [formUri] = useState(shownUri);
   // Held from the start: if another tab deletes the photo, this copy is all that is left.
-  const shownPhoto = usePhotoSource(saved?.photoUri ?? '');
+  const shownPhoto = usePhotoSource(formUri);
+  const membership = useMembership();
+  const serverNow = () =>
+    (membership.status === 'member' ? membership.access.serverNow?.() : undefined) ?? Date.now();
+
+  /** The photo that `uri` is once saved, or a copy of what the form shows if that one can't stay. */
+  function keptPhoto(uri: string): string {
+    if (uri !== formUri) {
+      return uri;
+    }
+    const isDeleted = !hasRecipe(store, id);
+    // A photo of the cloud goes with its recipe, so a new recipe needs a photo of its own.
+    const isUsed = isCloudPhoto(store, uri) ? !isDeleted : isPhotoUsed(store, uri);
+    return photoToKeep(uri, { isUsed, shown: shownPhoto });
+  }
 
   if (saved === undefined) {
     return (
@@ -43,18 +62,19 @@ export default function EditRecipeScreen() {
   // The title comes from the root layout's options for this route.
   return (
     <RecipeForm
-      initialDraft={draftFromRecipe(saved)}
+      initialDraft={draftFromRecipe({ ...saved, photoUri: formUri })}
       onCancel={goBack}
       onSave={(input) => {
-        updateRecipeAndPhoto(store, saved.id, keepSavedFields(input, saved), removePhotoOnceSaved);
+        updateRecipeAndPhoto(store, saved.id, keepSavedFields(input, saved), {
+          removePhoto: removePhotoOnceSaved,
+          shownPhoto: formUri,
+          now: serverNow,
+        });
         return goBack;
       }}
       editing={{
         isDeleted: () => !hasRecipe(store, saved.id),
-        photoToKeep: (uri) =>
-          uri === saved.photoUri
-            ? photoToKeep(uri, { isUsed: isPhotoUsed(store, uri), shown: shownPhoto })
-            : uri,
+        photoToKeep: keptPhoto,
         onSaveAsNew: (input) => {
           addRecipe(store, keepSavedFields(input, saved), defaultDeps, newRecipeId);
           // Goes back over the deleted recipe's screen, not on top of it.
