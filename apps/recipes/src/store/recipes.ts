@@ -1,3 +1,4 @@
+import { photoIdOf } from '@/lib/photo-files';
 import { totalMinutes, type FilterableRecipe } from '@/lib/recipe-filters';
 import { type SourceType, type UnitCode } from '@apps/shared';
 import { newId } from '@/lib/uuid';
@@ -308,11 +309,17 @@ export function deleteRecipe(store: AppStore, id: string): boolean {
   return true;
 }
 
-/** Whether any recipe has this photo, also one recently deleted: it may be recovered. */
+/**
+ * Whether any recipe has this photo, also one recently deleted: it may be recovered. Or if it was
+ * replaced and has yet to go up, as this is the only copy.
+ */
 export function isPhotoUsed(store: AppStore, photoUri: string): boolean {
-  return store
-    .getRowIds('recipes')
-    .some((id) => store.getCell('recipes', id, 'photoUri') === photoUri);
+  return (
+    store
+      .getRowIds('recipes')
+      .some((id) => store.getCell('recipes', id, 'photoUri') === photoUri) ||
+    store.hasRow('photosWaiting', photoIdOf(photoUri) ?? '')
+  );
 }
 
 export function isFavorite(store: AppStore, recipeId: string): boolean {

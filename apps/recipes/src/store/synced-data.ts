@@ -39,6 +39,7 @@ const SYNCED_TABLES = {
   recipePhotos: true,
   // What this device knows. In another space it isn't true.
   photoPlaces: false,
+  photosWaiting: false,
   ingredients: true,
   favorites: true,
   menus: true,

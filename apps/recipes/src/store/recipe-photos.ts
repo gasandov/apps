@@ -29,6 +29,7 @@ import { MOCK_ID_PREFIX } from './synced-data';
  */
 
 const TABLE = 'recipePhotos';
+const WAITING = 'photosWaiting';
 
 type SpaceId = string | undefined;
 type Row = Readonly<{ pickedAt: number; replacedAt: number | null }>;
@@ -293,19 +294,58 @@ export type PhotoToSend = Readonly<{
  * `now` is the server's clock.
  */
 export function photosToSend(store: AppStore, spaceId: string, now: number): PhotoToSend[] {
-  return store
+  const current = store
     .getRowIds('recipes')
     .filter((id) => !id.startsWith(MOCK_ID_PREFIX))
     .flatMap((recipeId) => {
       const { photoUri = '', pickedAt = 0 } = localPhoto(store, recipeId, spaceId, now) ?? {};
       const photoId = photoIdOf(photoUri);
       return photoId === undefined ? [] : [{ photoId, recipeId, photoUri, pickedAt }];
-    })
-    .sort(
-      (a, b) =>
-        Number(hasRecipe(store, b.recipeId)) - Number(hasRecipe(store, a.recipeId)) ||
-        b.pickedAt - a.pickedAt,
-    );
+    });
+  const isCurrentHere = new Set(current.map(({ photoId }) => photoId));
+  const waiting = Object.entries(store.getTable(WAITING)).flatMap(
+    ([photoId, { recipeId = '', photoUri = '', pickedAt = 0 }]) =>
+      store.hasRow('recipes', recipeId) &&
+      !isCurrentHere.has(photoId) &&
+      photoCells(store, photoId) === undefined
+        ? [{ photoId, recipeId, photoUri, pickedAt: Math.min(pickedAt, now) }]
+        : [],
+  );
+  return [...current, ...waiting].sort(
+    (a, b) =>
+      Number(hasRecipe(store, b.recipeId)) - Number(hasRecipe(store, a.recipeId)) ||
+      b.pickedAt - a.pickedAt,
+  );
+}
+
+/**
+ * Changes the photo of a recipe with `change`, and if that leaves behind one that the space doesn't
+ * have yet, remembers it: this device has the only copy, so it still goes up, as a replaced one.
+ */
+export function rememberUnsent(
+  store: AppStore,
+  recipeId: string,
+  spaceId: SpaceId,
+  now: number,
+  change: () => void,
+): void {
+  const before = localPhoto(store, recipeId, spaceId, now);
+  change();
+  const { photoUri, photoPickedAt } = store.getRow('recipes', recipeId);
+  const photoId = photoIdOf(before?.photoUri ?? '');
+  if (
+    spaceId === undefined ||
+    before === undefined ||
+    photoId === undefined ||
+    before.photoUri === photoUri ||
+    recipeId.startsWith(MOCK_ID_PREFIX) ||
+    photoCells(store, photoId) !== undefined
+  ) {
+    return;
+  }
+  // Never as late as the one that took its place, whatever the clock says.
+  const pickedAt = photoPickedAt ? Math.min(before.pickedAt, photoPickedAt - 1) : before.pickedAt;
+  store.setRow(WAITING, photoId, { recipeId, photoUri: before.photoUri, pickedAt });
 }
 
 /**
@@ -324,19 +364,20 @@ export function photoSent(
   now: number,
 ): void {
   const isRemoved = store.getCell('recipes', recipeId, 'photoUri') === '';
-  const replacedAt = isRemoved ? now : null;
   const [known] = readPhotos(store, [photoId]); // From another space, or it was already told.
   store.transaction(() => {
     if (photoCells(store, photoId) === undefined) {
+      const replacedAt = isRemoved ? now : null;
       writeAt(store, photoId, { recipeId, pickedAt, replacedAt }, now);
-    } else if (
-      known !== undefined &&
-      !isPhotoIn(store, photoId, spaceId) &&
-      (isRemoved ? isCurrent(known) : isReplacedElsewhere(store, known, spaceId))
-    ) {
-      writeAt(store, photoId, { replacedAt }, now);
+    } else if (known !== undefined && !isPhotoIn(store, photoId, spaceId)) {
+      const isBack = !isRemoved && isReplacedElsewhere(store, known, spaceId);
+      const replacedAt = isBack ? null : (known.replacedAt ?? (isRemoved ? now : null));
+      // All of it again: in the space of before, someone may delete it with an older time.
+      const row = { recipeId: known.recipeId, pickedAt: known.pickedAt, replacedAt };
+      writeAt(store, photoId, row, now);
     }
     placePhoto(store, photoId, spaceId);
+    store.delRow(WAITING, photoId);
   });
   settlePhotos(store, spaceId);
 }

@@ -69,6 +69,7 @@ export default function EditRecipeScreen() {
           removePhoto: removePhotoOnceSaved,
           shownPhoto: formUri,
           now: serverNow,
+          spaceId: membership.status === 'member' ? membership.id : undefined,
         });
         return goBack;
       }}
