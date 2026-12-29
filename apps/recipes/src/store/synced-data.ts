@@ -41,7 +41,7 @@ const SYNCED_TABLES = {
   menuItems: true,
   mealsOut: true,
   groceryItems: true,
-  // The chats stay on the device until task S10.
+  // The chats stay on the device (decision 0033).
   chefMessages: false,
   recipeMessages: false,
 } satisfies TableChoices;
