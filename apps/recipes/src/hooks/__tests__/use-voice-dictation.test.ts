@@ -1,3 +1,4 @@
+import { MAX_VOICE_SECONDS } from '@apps/shared';
 import { act } from 'react';
 
 import { chefClient } from '@/lib/chef/chef-client';
@@ -121,14 +122,16 @@ describe('useVoiceDictation', () => {
   });
 
   it('sends a recording once, however many taps', async () => {
-    const { current, review, transcribe } = await setup();
+    const { current, review, transcribe, transcript, importText } = await setup();
     await review();
     const { submit } = current();
     await act(async () => {
       submit(jest.fn());
       submit(jest.fn());
     });
+    await transcript.resolve('sopa de fideo');
     expect(transcribe).toHaveBeenCalledTimes(1);
+    expect(importText).toHaveBeenCalledTimes(1);
   });
 
   it("doesn't blame the audio when the speech library is missing", async () => {
@@ -143,6 +146,70 @@ describe('useVoiceDictation', () => {
     await draft.reject(new ChefApiError('daily_limit'));
     expect(current()).toMatchObject({ phase: 'idle', error: 'daily_limit', recordingUri: null });
     expect(release).toHaveBeenCalled();
+  });
+});
+
+describe('a recording', () => {
+  it('starts once, however many taps, also while the microphone is asked for', async () => {
+    const { current, record, engine, leave } = await setup();
+    await act(async () => {
+      current().start();
+      current().start();
+    });
+    await record();
+    await act(async () => current().start());
+    expect(engine.requestPermission).toHaveBeenCalledTimes(1);
+    expect(engine.start).toHaveBeenCalledTimes(1);
+    await leave(); // Or its timer goes on.
+  });
+
+  it('is kept for its review if it is started again by mistake', async () => {
+    const { current, review, engine, release } = await setup();
+    await review();
+    await act(async () => current().start());
+    expect(current()).toMatchObject({ phase: 'review', recordingUri: 'blob:d' });
+    expect(engine.start).toHaveBeenCalledTimes(1);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it('is kept for its review when it reaches the limit, with its seconds', async () => {
+    jest.useFakeTimers();
+    try {
+      const { current, record, release } = await setup();
+      await record();
+      await act(() => jest.advanceTimersByTimeAsync(3000));
+      expect(current()).toMatchObject({ phase: 'recording', seconds: 3 });
+      await act(() => jest.advanceTimersByTimeAsync(MAX_VOICE_SECONDS * 1000));
+      expect(current()).toMatchObject({ phase: 'review', recordingUri: 'blob:d' });
+      const { seconds } = current();
+      await act(() => jest.advanceTimersByTimeAsync(5000));
+      expect(current().seconds).toBe(seconds);
+      expect(release).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('can be made again from zero after it is deleted', async () => {
+    const { current, review, engine, release, leave } = await setup();
+    await review();
+    await act(async () => current().discard());
+    expect(current()).toMatchObject({ phase: 'idle', recordingUri: null, error: null });
+    expect(release).toHaveBeenCalled();
+    await act(async () => current().start());
+    expect(current()).toMatchObject({ phase: 'recording', seconds: 0 });
+    expect(engine.start).toHaveBeenCalledTimes(2);
+    await leave();
+  });
+
+  it('can be made again after the microphone was refused', async () => {
+    const { current, permission, engine, leave } = await setup();
+    await permission.resolve(false);
+    expect(current()).toMatchObject({ phase: 'idle', error: 'permission-denied' });
+    engine.requestPermission.mockResolvedValueOnce(true);
+    await act(async () => current().start());
+    expect(current()).toMatchObject({ phase: 'recording', error: null });
+    await leave();
   });
 });
 

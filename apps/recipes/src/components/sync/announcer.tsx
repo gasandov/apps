@@ -1,8 +1,9 @@
 import { useIsFocused } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { AccessibilityInfo, Platform, View } from 'react-native';
 
 import { Text } from '@/components/ui/text';
+import { useOnChange } from '@/hooks/use-on-change';
 
 /**
  * Keeps the last text worth reading aloud: `undefined` is a passing moment that says nothing. The
@@ -19,14 +20,11 @@ export function useSpokenText(text: string | undefined) {
 /** Reads each new text aloud, without showing it, while its screen is in view. */
 export function Announcer({ text }: Readonly<{ text: string }>) {
   const isFocused = useIsFocused();
-  const last = useRef(text);
-  useEffect(() => {
-    const isNew = last.current !== text;
-    last.current = text;
-    if (isNew && isFocused && text !== '' && Platform.OS !== 'web') {
+  useOnChange(text, () => {
+    if (isFocused && text !== '' && Platform.OS !== 'web') {
       AccessibilityInfo.announceForAccessibility(text);
     }
-  }, [text, isFocused]);
+  });
   return Platform.OS === 'web' ? (
     <View role="status" className="sr-only">
       <Text>{isFocused ? text : ''}</Text>

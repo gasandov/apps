@@ -4,6 +4,7 @@ import type * as Dialog from '@/components/app-dialog';
 import { createTestRoot } from '@/components/sync/__tests__/react-root';
 
 const mockSize = { height: 568, fontScale: 1 };
+const mockPlatform = { OS: 'web' };
 const mockFooter = <></>;
 /** Whether the part that scrolls has the footer. */
 const mockBody: { hasFooter?: boolean } = {};
@@ -11,7 +12,7 @@ const mockBody: { hasFooter?: boolean } = {};
 jest.mock('@/hooks/use-font-scale', () => ({ useFontScale: () => mockSize.fontScale }));
 const mockInside = ({ children }: PropsWithChildren) => children;
 jest.mock('react-native', () => ({
-  Platform: { OS: 'web' },
+  Platform: mockPlatform,
   Modal: mockInside,
   View: mockInside,
   KeyboardAvoidingView: mockInside,
@@ -49,4 +50,59 @@ it.each([
   );
   expect(mockBody.hasFooter).toBe(hasFooter);
   await act(async () => root.unmount());
+});
+
+describe('on Android, whose Modal never says that it closed', () => {
+  const onClosed = jest.fn();
+  let root: ReturnType<typeof createTestRoot>;
+  const show = (visible: boolean, title = 'Title') =>
+    act(async () =>
+      root.render(
+        <AppDialog
+          visible={visible}
+          title={title}
+          onRequestClose={() => undefined}
+          onClosed={onClosed}
+        >
+          <></>
+        </AppDialog>,
+      ),
+    );
+  beforeEach(() => {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+    mockPlatform.OS = 'android';
+    onClosed.mockClear();
+    root = createTestRoot();
+  });
+  afterEach(() => void (mockPlatform.OS = 'web'));
+
+  it('tells once for each time that it closes, and not before it ever opens', async () => {
+    await show(false);
+    await show(false, 'Other');
+    expect(onClosed).not.toHaveBeenCalled();
+    await show(true);
+    await show(true, 'Other');
+    expect(onClosed).not.toHaveBeenCalled();
+    await show(false);
+    await show(false, 'Title');
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    await show(true);
+    await show(false);
+    expect(onClosed).toHaveBeenCalledTimes(2);
+    await act(async () => root.unmount());
+  });
+
+  it('tells nothing if its screen goes away while it is open', async () => {
+    await show(true);
+    await act(async () => root.unmount());
+    expect(onClosed).not.toHaveBeenCalled();
+  });
+
+  it('leaves it to the Modal elsewhere', async () => {
+    mockPlatform.OS = 'ios';
+    await show(true);
+    await show(false);
+    expect(onClosed).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+  });
 });

@@ -1,12 +1,4 @@
-import {
-  createContext,
-  type ReactNode,
-  use,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from 'react';
+import { createContext, type ReactNode, use, useEffect, useRef, useState } from 'react';
 import {
   type HostInstance,
   KeyboardAvoidingView,
@@ -24,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { VStack } from '@/components/ui/vstack';
+import { useOnChange } from '@/hooks/use-on-change';
 import { useFontScale } from '@/hooks/use-font-scale';
 import { focusOn } from '@/lib/focus-on';
 
@@ -122,14 +115,11 @@ export function AppDialog({
     focusOn(heading.current);
   }, [openings, step]);
 
-  const wasVisible = useRef(visible);
-  const tellClosed = useEffectEvent(() => onClosed?.());
-  useEffect(() => {
-    if (Platform.OS === 'android' && wasVisible.current && !visible) {
-      tellClosed(); // Its Modal has no `onDismiss`.
+  useOnChange(visible, () => {
+    if (Platform.OS === 'android' && !visible) {
+      onClosed?.(); // Its Modal has no `onDismiss`.
     }
-    wasVisible.current = visible;
-  }, [visible]);
+  });
 
   const { height } = useWindowDimensions();
   const fontScale = useFontScale();
