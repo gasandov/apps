@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { formatSyncCode } from '@apps/shared';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
-import { createSyncClient, type SyncClient } from '@/lib/sync/client';
+import { createSyncClient, type GoogleProof, type SyncClient } from '@/lib/sync/client';
 import { socketUrl } from '@/sync/surroundings';
-import { hashSecret } from '../src/sync/secrets';
+import { createMembershipStore } from '@/lib/sync/membership';
+import { createGrant } from '../src/google/grants';
+import { hashSecret, newToken } from '../src/sync/secrets';
 import { createTestServer } from '../src/sync/test-server';
 import { Device, type DeviceOptions, SYNCED, until } from './device';
 
@@ -13,12 +15,23 @@ type NewDevice = Pick<DeviceOptions, 'fill' | 'isKnown'> &
     code?: string;
   }>;
 
+type NewApp = Pick<DeviceOptions, 'fill'> & Readonly<{ client?: SyncClient }>;
+
+/** Turns Google on. Nobody goes to it: `signIn` makes what comes back. */
+export const GOOGLE_ON = {
+  GOOGLE_CLIENT_ID: 'id',
+  GOOGLE_CLIENT_SECRET: 'secret',
+  BETTER_AUTH_SECRET: 'q7Vd2Zp9LxT4mWb8RkY3nHc6JsF1gUeA',
+  API_ORIGIN: 'https://api.example',
+  SITE_ORIGIN: 'https://recetas.example',
+};
+
 /**
  * Starts the server for the tests of a file: the real routes and the real room, in Cloudflare's
  * runtime, and the app's own client for them. After each test, checks that no code, token or ticket
  * can be seen anywhere.
  */
-export function useSpaces(vars?: Readonly<Record<string, number>>) {
+export function useSpaces(vars?: Readonly<Record<string, number | string>>) {
   const { server, worker, start } = createTestServer(vars);
   let url: URL;
   let secrets: string[];
@@ -70,6 +83,9 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
     return {
       createSpace: async () => note(await client.createSpace()),
       joinSpace: async (code) => note(await client.joinSpace(code)),
+      hasGoogle: client.hasGoogle,
+      enterWithGoogle: async (proof) => note(await client.enterWithGoogle(proof)),
+      createWithGoogle: async (proof) => note(await client.createWithGoogle(proof)),
       replaceCode: async (token) => note(await client.replaceCode(token)),
       disconnect: client.disconnect,
       deleteSpace: client.deleteSpace,
@@ -120,6 +136,55 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
       askTicket: () => client.getTicket(token, new AbortController().signal),
     });
   }
+  /** A device with a place that the app keeps by itself (`membership.ts`). Open it once it has one. */
+  function addApp({ fill, client = createClient() }: NewApp = {}) {
+    const [kept, marks] = [new Map<string, string>(), new Map<string, string>()];
+    const storageOf = (texts: Map<string, string>) => ({
+      getItem: (key: string) => texts.get(key) ?? null,
+      setItem: (key: string, value: string) => void texts.set(key, value),
+      removeItem: async (key: string) => void texts.delete(key),
+      watch: () => () => {},
+    });
+    /** Opens the app again, which only knows what it kept. */
+    const readPlace = () =>
+      createMembershipStore({
+        client,
+        storage: storageOf(kept),
+        marks: storageOf(marks),
+        newId: randomUUID,
+      });
+    const device = new Device({ getTicket: () => Promise.reject(new Error()), openSocket, fill });
+    devices.push(device);
+    const app = {
+      device,
+      client,
+      membership: readPlace(),
+      restart: () => {
+        device.close();
+        app.membership = readPlace();
+      },
+      /** Connects to its space of now. */
+      async connect() {
+        const place = app.membership.getState();
+        if (place.status !== 'member') throw new Error(`Not in a space: ${place.status}`);
+        device.close();
+        device.access = place.access;
+        await device.open();
+      },
+    };
+    return app;
+  }
+
+  /** What the app has after someone signed in with the account. */
+  async function signIn(account: string): Promise<GoogleProof> {
+    const verifier = newToken();
+    const { DB } = await worker.getEnv();
+    const grant = await createGrant(DB, account, { challenge: await hashSecret(verifier) });
+    if (grant === undefined) throw new Error('No grant');
+    secrets.push(grant, verifier);
+    return { grant, verifier };
+  }
+
   type Member = Awaited<ReturnType<typeof addDevice>>;
 
   /** Asks the test Worker (`test-room.ts`) for something. */
@@ -135,5 +200,16 @@ export function useSpaces(vars?: Readonly<Record<string, number>>) {
     });
   }
 
-  return { worker, addDevice, createClient, address, openSocket, inspect, run, untilEqual };
+  return {
+    worker,
+    addDevice,
+    addApp,
+    signIn,
+    createClient,
+    address,
+    openSocket,
+    inspect,
+    run,
+    untilEqual,
+  };
 }
