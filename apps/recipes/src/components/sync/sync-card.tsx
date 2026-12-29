@@ -13,8 +13,11 @@ import {
   failedDeletion,
 } from '@/components/sync/delete-data-dialog';
 import { DisconnectDialog, type Leaving } from '@/components/sync/disconnect-dialog';
+import { DialogButton } from '@/components/sync/dialog-button';
 import { GoogleDialog } from '@/components/sync/google-dialog';
+import { GoogleSection } from '@/components/sync/google-section';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
+import { QuestionDialog } from '@/components/sync/question-dialog';
 import { ReplaceCodeDialog } from '@/components/sync/replace-code-dialog';
 import { SyncCode } from '@/components/sync/sync-code';
 import { SyncQr } from '@/components/sync/sync-qr';
@@ -147,7 +150,8 @@ const noWatch = () => () => undefined;
 const isStoppedBy = (state: AppSyncState, reason: StopReason) =>
   state.status === 'stopped' && state.reason === reason;
 
-type OpenDialog = 'create' | 'google' | 'join' | 'replace' | 'disconnect' | 'delete';
+type OpenDialog =
+  'create' | 'google' | 'join' | 'replace' | 'disconnect' | 'delete' | 'unlink' | 'goBack';
 
 /** A link that was opened: another object each time. */
 export type SyncLink = Readonly<{ code: string }>;
@@ -191,6 +195,8 @@ export function SyncCard({ heading, link }: SyncCardProps) {
   const [leftBy, setLeftBy] = useState<'left' | 'deleted'>();
   const [deletion, setDeletion] = useState<DeletionRequest>({ status: 'idle' });
   const [hasRetriedReading, setHasRetriedReading] = useState(false);
+  /** The place that `unlink` and `goBack` ask about. Another tab may have changed it since. */
+  const [askedId, setAskedId] = useState('');
   /** The buttons that the card had when one of them opened the dialog. */
   const [openedFrom, setOpenedFrom] = useState<typeof buttons>();
   const creation = useSpaceRequest();
@@ -232,12 +238,15 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     }
     return codeMayBeOld ? 'codeInDoubt' : 'member';
   }
-  const buttons = isRemoved ? 'removed' : membership.status;
+  const isMoving = isMember && membership.isMoving === true;
+  /** What the buttons depend on. */
+  const buttons = [membership.status, isRemoved, isMoving, access, google.isOffered].join();
   const view = viewOfSync(state, {
     storageStatus,
     isOnline: useSyncExternalStore(watchIsOnline, isOnline, isOnline),
     isWeb,
     tooLarge,
+    isMoving,
   });
   /** Read again each time that the state of sync changes, as the mark has no watchers of its own. */
   const readFirstSync = () => isMember && membership.access.firstSyncDone();
@@ -297,6 +306,9 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     }
     if (next === 'replace') {
       replacement.reset(); // Unless it is still being asked.
+    }
+    if (isMember) {
+      setAskedId(membership.id);
     }
     if (next === 'delete' && isMember) {
       const { id } = membership;
@@ -375,16 +387,19 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     }
   }
 
+  // Done, here or in another tab, or there is nothing left to ask about.
+  if ((dialog === 'unlink' && access === 'none') || (dialog === 'goBack' && !isMoving)) {
+    close();
+  }
+
   // What came back from Google goes on by itself. A creation whose dialog was closed says how it ended.
   if (google.entry !== seenEntry) {
     setSeenEntry(google.entry);
     const { status: step } = google.entry;
-    if (step === 'entered' && dialog === 'google') {
+    const isOver = step === 'entered' && google.entry.hasLostCode !== true;
+    if (isOver && dialog === 'google') {
       close();
-    } else if (
-      (step === 'entering' || step === 'created' || step === 'failed') &&
-      dialog !== 'google'
-    ) {
+    } else if (['entering', 'linking', 'created', 'failed'].includes(step) && dialog !== 'google') {
       open('google');
     }
   }
@@ -397,6 +412,11 @@ export function SyncCard({ heading, link }: SyncCardProps) {
     } else if (link !== undefined && status === 'none' && cannotStart === undefined) {
       open('join', link.code);
     } // Otherwise the card already says what is wrong.
+  }
+
+  function openGoogle() {
+    appGoogleEntry.reset();
+    open('google');
   }
 
   return (
@@ -415,14 +435,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
             <HStack space="md" className="flex-wrap">
               {/* Both are as good a way to start. */}
               {google.isOffered ? (
-                <CardButton
-                  isMain
-                  label={strings.continueWithGoogle}
-                  onPress={() => {
-                    appGoogleEntry.reset();
-                    open('google');
-                  }}
-                />
+                <CardButton isMain label={strings.continueWithGoogle} onPress={openGoogle} />
               ) : null}
               <CardButton
                 isMain
@@ -463,8 +476,10 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         <>
           {linkText === undefined ? null : <Text bold>{linkText}</Text>}
           <StatusRow look={view.look} title={view.title} detail={view.detail} extra={view.extra} />
-          {hasGoogle && tooLarge === undefined && isStoppedBy(state, 'spaceFull') ? (
-            <Text size="sm">{strings.fullWithGoogle}</Text>
+          {hasGoogle && !isMoving && tooLarge === undefined && isStoppedBy(state, 'spaceFull') ? (
+            <Text size="sm">
+              {google.isOffered ? strings.fullTakeGoogleAway : strings.fullWithGoogle}
+            </Text>
           ) : null}
           {view.canRetry ? (
             <HStack>
@@ -479,10 +494,27 @@ export function SyncCard({ heading, link }: SyncCardProps) {
               />
             </HStack>
           ) : null}
-          {isRemoved && !isSpaceDeleted && google.isOffered ? (
+          {isMoving ? (
+            <>
+              {state.status === 'stopped' ? null : (
+                <>
+                  <Text bold>{strings.moving.title}</Text>
+                  <Text>{strings.moving.detail}</Text>
+                </>
+              )}
+              <HStack>
+                <CardButton
+                  isMain={state.status === 'stopped'}
+                  label={strings.moving.goBack}
+                  onPress={() => open('goBack')}
+                />
+              </HStack>
+            </>
+          ) : null}
+          {isRemoved && !isSpaceDeleted && !isMoving && google.isOffered ? (
             <Text size="sm">{strings.removedWithGoogle}</Text>
           ) : null}
-          {isRemoved ? null : (
+          {isRemoved || isMoving ? null : (
             <CodeSection
               code={goodCode}
               isOld={codeIsOld}
@@ -492,20 +524,31 @@ export function SyncCard({ heading, link }: SyncCardProps) {
               onReplace={() => open('replace')}
             />
           )}
-          <Text className="text-muted-foreground">{strings.staysHere}</Text>
-          <HStack space="md" className="flex-wrap">
-            <CardButton
-              label={isRemoved && !isSpaceDeleted ? strings.leaveToJoin : strings.disconnect}
-              // It can't leave until the new code comes, or the code could be lost.
-              onPress={() => open(isReplacing ? 'replace' : 'disconnect')}
+          {isRemoved || isMoving ? null : (
+            <GoogleSection
+              membership={membership}
+              isOffered={google.isOffered}
+              onSignIn={() => (isReplacing ? open('replace') : openGoogle())}
+              onUnlink={() => open(isReplacing ? 'replace' : 'unlink')}
             />
-            {isRemoved && !canDeleteAgain ? null : (
+          )}
+          <Text className="text-muted-foreground">{strings.staysHere}</Text>
+          {/* Until it has moved it can only go back: leaving would forget both places. */}
+          {isMoving ? null : (
+            <HStack space="md" className="flex-wrap">
               <CardButton
-                label={strings.deleteData}
-                onPress={() => open(isReplacing ? 'replace' : 'delete')}
+                label={isRemoved && !isSpaceDeleted ? strings.leaveToJoin : strings.disconnect}
+                // It can't leave until the new code comes, or the code could be lost.
+                onPress={() => open(isReplacing ? 'replace' : 'disconnect')}
               />
-            )}
-          </HStack>
+              {isRemoved && !canDeleteAgain ? null : (
+                <CardButton
+                  label={strings.deleteData}
+                  onPress={() => open(isReplacing ? 'replace' : 'delete')}
+                />
+              )}
+            </HStack>
+          )}
         </>
       ) : null}
       <CreateSpaceDialog
@@ -518,8 +561,14 @@ export function SyncCard({ heading, link }: SyncCardProps) {
       <GoogleDialog
         visible={dialog === 'google' && mayOpenAlone}
         entry={google.entry}
-        onLeave={() => void appGoogleEntry.leave(save)}
+        ownSpace={
+          isMember
+            ? { code: goodCode, hasAccount: hasGoogle, isBehind: view.look !== 'good' }
+            : undefined
+        }
+        onLeave={() => void appGoogleEntry.leave(save, isMember ? membership.id : undefined)}
         onCreate={() => void appGoogleEntry.create()}
+        onMove={() => void appGoogleEntry.move()}
         onRetry={() => void appGoogleEntry.retry()}
         onClose={() => {
           appGoogleEntry.cancel();
@@ -564,6 +613,48 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         onClose={close}
         onClosed={onDialogClosed}
       />
+      <QuestionDialog
+        visible={dialog === 'unlink'}
+        title={strings.unlinkDialog.title}
+        confirmLabel={strings.unlinkDialog.confirm}
+        pendingLabel={strings.unlinkDialog.pending}
+        destructive
+        isBlocked={goodCode === undefined}
+        onConfirm={() => appMembership.unlinkGoogle(askedId)}
+        onClose={close}
+        onClosed={onDialogClosed}
+      >
+        <Text>{strings.unlinkDialog.message}</Text>
+        {goodCode === undefined ? (
+          <>
+            <Text bold>{strings.unlinkDialog.needsCode}</Text>
+            <DialogButton
+              label={strings.replaceCode}
+              onPress={() => {
+                setNextDialog('replace');
+                close();
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <Text bold>{strings.unlinkDialog.saveCode}</Text>
+            <SyncCode code={goodCode} />
+          </>
+        )}
+      </QuestionDialog>
+      <QuestionDialog
+        visible={dialog === 'goBack'}
+        title={strings.goBackDialog.title}
+        confirmLabel={strings.goBackDialog.confirm}
+        pendingLabel={strings.goBackDialog.confirm}
+        onConfirm={() => appMembership.goBack(askedId)}
+        onClose={close}
+        onClosed={onDialogClosed}
+      >
+        <Text>{strings.goBackDialog.message}</Text>
+        <Text>{strings.goBackDialog.merged}</Text>
+      </QuestionDialog>
       <DisconnectDialog
         visible={dialog === 'disconnect'}
         leaving={{ reason: whyLeaving(), code: goodCode }}

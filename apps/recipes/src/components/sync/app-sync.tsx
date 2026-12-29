@@ -25,9 +25,11 @@ import {
   isDismissed,
   isOfOneTab,
   isOut,
+  isUpToDate,
   NONE_DISMISSED,
   parseDismissed,
   problemOfCode,
+  problemOfMove,
   seeSync,
   stillDismissed,
   type SyncProblem,
@@ -118,10 +120,17 @@ function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProvid
   const kept = useKept(keptLost, NONE_LOST, membershipId);
   const recipes = lostRecipesNow(kept, useRecipes(), useDeletedRecipes());
   const dismissed = useKept(keptDismissed, NONE_DISMISSED, membershipId);
-  // A removed device can't ask for a new code.
+  // The same object while it is about the same move, as `useLasting` needs.
+  const [moved, setMoved] = useState(() => problemOfMove(code));
+  const movedNow = problemOfMove(code);
+  if (movedNow?.key !== moved?.key) {
+    setMoved(movedNow);
+  }
+  // A removed device can't ask for a new code, nor take its place anywhere.
   const lasting = [
     useLasting(seen.problem),
     useLasting(isOut(state) ? undefined : problemOfCode(code), code?.askedAt),
+    useLasting(isOut(state) ? undefined : moved),
   ];
   const problem =
     membershipId === undefined
@@ -176,10 +185,10 @@ function SyncNoticesProvider({ membershipId, code, children }: SyncNoticesProvid
   return <SyncNoticesContext value={notices}>{children}</SyncNoticesContext>;
 }
 
-type CodeCheckProps = Readonly<{ membership: MembershipStore; current: MembershipState }>;
+type CheckProps = Readonly<{ membership: MembershipStore; current: MembershipState }>;
 
 /** Settles a code in doubt while connected, instead of waiting for the next connection. */
-function CodeCheck({ membership, current }: CodeCheckProps) {
+function CodeCheck({ membership, current }: CheckProps) {
   const { status } = useSync().state;
   const isConnected = status === 'synced' || status === 'firstSync';
   useEffect(
@@ -189,6 +198,19 @@ function CodeCheck({ membership, current }: CodeCheckProps) {
         : undefined,
     [membership, current, isConnected],
   );
+  return null;
+}
+
+/** Ends a move to another space once this device is up to date there. Until then it can go back. */
+function MoveCheck({ membership, current }: CheckProps) {
+  const isDone = isUpToDate(useSync().state);
+  const movingId = current.status === 'member' && current.isMoving ? current.id : undefined;
+  useEffect(() => {
+    // The state may still be that of the space before. `finishMove` asks for the first sync's mark.
+    if (isDone && movingId !== undefined) {
+      membership.finishMove(movingId);
+    }
+  }, [membership, movingId, isDone]);
   return null;
 }
 
@@ -215,6 +237,7 @@ export function AppSync({
       }}
     >
       <CodeCheck membership={membership} current={state} />
+      <MoveCheck membership={membership} current={state} />
       <SyncNoticesProvider
         membershipId={membershipId}
         code={state.status === 'member' ? state : undefined}

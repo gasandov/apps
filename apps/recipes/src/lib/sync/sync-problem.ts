@@ -11,7 +11,8 @@ import type { TooLarge } from './too-large';
  *
  * Each is about what the space refused after it let the device in (`content`), about the whole
  * device, or only about one tab, while another one may sync well. Those about the code have nothing
- * to do with the connection: see `codeMayBeOld` in `MembershipState`.
+ * to do with the connection: see `codeMayBeOld` in `MembershipState`. Nor has `spaceMoved`: sync works,
+ * but without the devices that moved.
  */
 const KINDS = {
   spaceFull: 'content',
@@ -26,6 +27,7 @@ const KINDS = {
   codeInDoubt: 'code',
   codeOld: 'code',
   noWayBack: 'code',
+  spaceMoved: 'move',
 } as const;
 
 export type SyncProblem = Readonly<{
@@ -43,7 +45,7 @@ const NOT_LOADED_DELAY_MS = 40_000;
 /** What is known of the code, from `MembershipState`. */
 export type CodeState = Pick<
   Extract<MembershipState, { status: 'member' }>,
-  'code' | 'codeMayBeOld' | 'codeIsOld' | 'askedAt' | 'google'
+  'code' | 'codeMayBeOld' | 'codeIsOld' | 'askedAt' | 'google' | 'spaceMovedAt'
 >;
 
 /**
@@ -91,6 +93,12 @@ export function problemOfCode(code?: CodeState): SyncProblem | undefined {
   return code.codeIsOld ? CODE_OLD : CODE_IN_DOUBT;
 }
 
+/** Another device left for the space of a Google account. A notice for each time that one does. */
+export const problemOfMove = (code?: CodeState): SyncProblem | undefined =>
+  code?.spaceMovedAt === undefined
+    ? undefined
+    : { kind: 'spaceMoved', key: `spaceMoved:${code.spaceMovedAt}` };
+
 function problemOf(state: AppSyncState, tooLarge: TooLarge | undefined): SyncProblem | undefined {
   if (state.status === 'waiting') {
     return state.reason === 'wrongClock' || state.reason === 'notLoaded'
@@ -124,6 +132,10 @@ export function nextProblem(
 
 /** Its dismissal is only for this tab, while it is open, and the others neither see it nor end it. */
 export const isOfOneTab = ({ kind }: SyncProblem) => KINDS[kind] === 'tab';
+
+/** Whether all that this device had to send and receive is done, but for changes that must wait. */
+export const isUpToDate = (state: AppSyncState): boolean =>
+  state.status === 'synced' && !state.isWorking && !state.hasProblem && state.recipesLeft === 0;
 
 /** More than there can be at once, unless recipes with long texts keep coming. */
 const MAX_DISMISSED = 20;
@@ -173,6 +185,7 @@ export function stillDismissed(
   const isSolved = (key: string) => {
     // Not by what this tab knows of Google, which may be older than what another one dismissed.
     if (key === NO_WAY_BACK.key) return code?.code !== undefined;
+    if (key.startsWith('spaceMoved:')) return false; // The next one has another key.
     if (key === CODE_IN_DOUBT.key || key === CODE_OLD.key) return isCodeSolved;
     return isDone || (isLetIn && isConnection(key));
   };
@@ -247,6 +260,10 @@ export function textOfProblem(
     case 'codeOld':
     case 'noWayBack':
       return notices[kind];
+    case 'spaceMoved': {
+      const { title, browser, phone } = notices.spaceMoved;
+      return { title, message: isWeb ? browser : phone };
+    }
     case 'revoked':
     case 'spaceDeleted':
     case 'spaceFull':
