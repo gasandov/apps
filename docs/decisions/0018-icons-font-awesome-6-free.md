@@ -20,3 +20,6 @@ Option 1. The owner chose "FontAwesome6 font (Recommended)": no new package, fre
 - Tabs that have no outline glyph show which tab is active with the existing pill and label color, not a filled versus outline icon.
 - `react-native-svg` stays installed, because `@gluestack-ui/core` still depends on it.
 - Revisit if `@expo/vector-icons` drops Font Awesome 6 or ships a version 7.
+
+## Amendment: smaller fonts on web (2026-12-28)
+The web app downloads fonts with only the icons of `src/components/icon-names.ts`; phones keep the whole ones. After changing that list, run `uv run scripts/make-web-fonts.py` in `apps/recipes` and commit what it makes; a test fails if an icon is missing. The fonts of Font Awesome Free are under SIL OFL 1.1, which allows changed copies but reserves the name "Font Awesome", so ours are called "Recetas Icons" and keep the copyright notice and the licence.

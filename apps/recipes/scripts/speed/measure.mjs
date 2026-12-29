@@ -111,7 +111,7 @@ function startNumbers({ cards, paints, longTasks, reads, writes, json, resources
   const scripts = resources.filter(
     ({ name, startTime }) => name.endsWith('.js') && startTime < paints['first-contentful-paint'],
   );
-  const fonts = resources.filter(({ name }) => name.endsWith('.ttf'));
+  const fonts = resources.filter(({ name }) => /\.(ttf|woff2)$/.test(name));
   const read = reads.find(([key]) => key === 'content') ?? [undefined, 0, 0, 0];
   const after = longTasks.filter(([start, duration]) => start + duration > listShown);
   return {

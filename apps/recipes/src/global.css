@@ -126,3 +126,19 @@
   --font-sans-bold: DMSans_700Bold;
   --font-heading: DMSans_700Bold;
 }
+
+/* What DM Sans doesn't have (emoji, Cyrillic, ⅓) in the system's font. Browsers would use a serif
+   one. Phones do it by themselves, and take one name only. Outside the layers, so it wins. */
+@variant web {
+  html, /* fields take it from here */
+  .font-body {
+    font-family: DMSans_400Regular, system-ui, sans-serif;
+  }
+  .font-sans-medium {
+    font-family: DMSans_500Medium, system-ui, sans-serif;
+  }
+  .font-sans-bold,
+  .font-heading {
+    font-family: DMSans_700Bold, system-ui, sans-serif;
+  }
+}

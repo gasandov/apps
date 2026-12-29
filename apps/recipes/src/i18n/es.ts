@@ -10,6 +10,16 @@ export const es = {
     back: 'Regresar',
   },
   loading: 'Cargando…',
+  /** When the app or a screen can't open, on web. */
+  loadError: {
+    appTitle: 'No se pudo abrir la app',
+    screenTitle: 'No se pudo abrir esta pantalla',
+    message:
+      'Puede que no tengas conexión o que haya una versión nueva. Tus recetas guardadas no se borran.',
+    offline:
+      'No tienes conexión a internet. Cuando vuelva, aquí podrás cargarla de nuevo. Tus recetas guardadas no se borran.',
+    reload: 'Volver a cargar',
+  },
   backup: {
     /** Name of the backup file. `date` is "2026-12-27" and `hour` is "1432". */
     fileName: (date: string, hour: string) => `recetas-${date}-${hour}.zip`,
