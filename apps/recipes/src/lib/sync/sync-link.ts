@@ -29,13 +29,19 @@ export function codeInLink(text: string): string {
   return code === undefined ? typed.slice(0, LONGEST_TEXT) : formatSyncCode(code);
 }
 
+/** What comes before the API's answer after signing in with Google (`docs/hosting.md`). */
+const GOOGLE_MARK = '#google=';
+const GOOGLE_ERROR_MARK = '#google-error=';
+/** What the page's script takes out of the address. */
+export const LINK_MARKS = [LINK_MARK, GOOGLE_MARK, GOOGLE_ERROR_MARK] as const;
+
 /** The parts of `window` that a link needs. */
 export type LinkPage = Readonly<{
   location: Readonly<{ hash: string }>;
   history: Pick<History, 'state' | 'replaceState'>;
   addEventListener: (event: 'popstate' | 'hashchange', listener: () => void) => void;
 }> & {
-  /** The text of a link that nobody has read yet. Only in memory. */
+  /** What a link has from `#` on, until somebody reads it. Only in memory. */
   syncLinkText?: string;
 };
 
@@ -46,18 +52,18 @@ declare global {
 }
 
 /**
- * Web page script: takes the code of a link out of the address, before anything else can see it,
- * and keeps it for `takeLinkedCode`. Also for a link opened in a tab that already has the app,
- * which doesn't load the page again: it listens before the router does, so the router never gets
- * the code. `+html.tsx` inlines it with `toString()`, so it must stand alone: no imports, helpers
- * or outside names.
+ * Web page script: takes the secret of a link, or of an answer from Google, out of the address, before
+ * anything else can see it, and keeps it for `takeLink`. Also for a link opened in a tab that already
+ * has the app, which doesn't load the page again: it listens before the router does, so the router
+ * never gets the secret. `+html.tsx` inlines it with `toString()`, so it must stand alone: no imports,
+ * helpers or outside names.
  */
-export function catchSyncLinks(page: LinkPage, mark: string, address: string): void {
+export function catchSyncLinks(page: LinkPage, marks: readonly string[], address: string): void {
   function take() {
     const { hash } = page.location;
-    if (hash.startsWith(mark)) {
+    if (marks.some((mark) => hash.startsWith(mark))) {
       page.history.replaceState(page.history.state, '', address);
-      page.syncLinkText = hash.slice(mark.length);
+      page.syncLinkText = hash;
     }
   }
   take();
@@ -65,13 +71,28 @@ export function catchSyncLinks(page: LinkPage, mark: string, address: string): v
   page.addEventListener('hashchange', take);
 }
 
-/** The code of the link that opened the app, if any, and only once. */
-export function takeLinkedCode(page: LinkPage | undefined = globalThis.window): string | undefined {
+export type TakenLink =
+  | Readonly<{ kind: 'code'; code: string }>
+  | Readonly<{ kind: 'google'; grant: string }>
+  | Readonly<{ kind: 'googleError'; error: string }>;
+
+/** Whether `takeLink` has something to give. */
+export const hasLink = (page: LinkPage | undefined = globalThis.window): boolean =>
+  page?.syncLinkText !== undefined;
+
+/** What the link that opened the app brought, if any, and only once. */
+export function takeLink(page: LinkPage | undefined = globalThis.window): TakenLink | undefined {
   // There is a `window` on phones too, where nothing sets it.
   const text = page?.syncLinkText;
   if (page === undefined || text === undefined) {
     return undefined;
   }
   delete page.syncLinkText;
-  return codeInLink(text);
+  if (text.startsWith(GOOGLE_MARK)) {
+    return { kind: 'google', grant: text.slice(GOOGLE_MARK.length) };
+  }
+  if (text.startsWith(GOOGLE_ERROR_MARK)) {
+    return { kind: 'googleError', error: text.slice(GOOGLE_ERROR_MARK.length) };
+  }
+  return { kind: 'code', code: codeInLink(text.slice(LINK_MARK.length)) };
 }

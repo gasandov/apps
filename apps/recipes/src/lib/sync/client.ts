@@ -14,6 +14,12 @@ export type SyncErrorKind =
   /** This device, or its network, has created or joined too many spaces today (UTC). */
   | 'daily_limit'
   | 'bot_check'
+  /** The sign-in with Google took too long, or was used already. Sign in again. */
+  | 'invalid_grant'
+  /** The Google account has no space. Nothing was done, and the same sign-in is still good. */
+  | 'account_without_space'
+  /** The Google account has a space already. The same. */
+  | 'account_has_space'
   /** This device is no longer in the space: it was removed, or the code was replaced. */
   | 'revoked'
   /** No answer came back. What was asked may still have been done. */
@@ -27,6 +33,14 @@ type Failure<Kind extends SyncErrorKind = SyncErrorKind> = Readonly<{ error: Kin
 
 /** The device's place in a space. Both are secrets: never log them nor put them in an error. */
 export type Entry = Readonly<{ code: string; token: string }>;
+
+/** What shows that a person signed in with Google from this browser. Both are secrets, for 10 minutes. */
+export type GoogleProof = Readonly<{
+  /** What came back from Google. */
+  grant: string;
+  /** What this browser kept meanwhile. */
+  verifier: string;
+}>;
 
 /** What only the device's place in the space needs. Not there if the server can't tell. */
 export type PlaceTicketAnswer = TicketAnswer &
@@ -46,6 +60,12 @@ export type SyncClient = Readonly<{
   createSpace: () => Promise<Entry | Failure>;
   /** Joins with a code as a person types it. */
   joinSpace: (typedCode: string) => Promise<Entry | Failure>;
+  /** Whether the server lets people in with Google. False too if it doesn't answer. */
+  hasGoogle: (signal: AbortSignal) => Promise<boolean>;
+  /** Joins the space of the Google account, whose code this device won't know. */
+  enterWithGoogle: (proof: GoogleProof) => Promise<Pick<Entry, 'token'> | Failure>;
+  /** Creates the space of an account that has none. */
+  createWithGoogle: (proof: GoogleProof) => Promise<Entry | Failure>;
   /** Cancels the space's code, if it has one, and removes its other devices. */
   replaceCode: (token: string) => Promise<NewCode | Failure>;
   /** Removes this device from the space. `revoked` if it was no longer there. */
@@ -68,9 +88,12 @@ export const SYNC_LIMIT_MS = 30_000;
 /** The answers that mean something. The status counts too: another server could be in between. */
 const ERROR_KINDS: ReadonlyMap<string, SyncErrorKind> = new Map([
   ['400 invalid_code', 'invalid_code'],
+  ['400 invalid_grant', 'invalid_grant'],
   ['401 invalid_token', 'revoked'],
   ['403 bot_check_failed', 'bot_check'],
   ['404 code_not_found', 'code_not_found'],
+  ['404 account_without_space', 'account_without_space'],
+  ['409 account_has_space', 'account_has_space'],
   ['429 daily_limit', 'daily_limit'],
 ]);
 
@@ -131,16 +154,31 @@ export function createSyncClient({
 
   const asDevice = (token: string) => ({ headers: { Authorization: `Bearer ${token}` } });
 
+  async function create(path: string, body?: unknown): Promise<Entry | Failure> {
+    const reply = await sendAsGuest(path, body);
+    if ('error' in reply) {
+      return reply;
+    }
+    const code = readCode(reply.fields.code);
+    const token = readText(reply.fields.token);
+    return code !== undefined && token !== undefined ? { code, token } : { error: 'unavailable' };
+  }
+
   return {
-    async createSpace() {
-      const reply = await sendAsGuest('spaces');
+    createSpace: () => create('spaces'),
+    async hasGoogle(signal) {
+      const reply = await send('ways', { method: 'GET' }, signal);
+      return 'fields' in reply && reply.fields.google === true;
+    },
+    async enterWithGoogle(proof) {
+      const reply = await sendAsGuest('google/enter', proof);
       if ('error' in reply) {
         return reply;
       }
-      const code = readCode(reply.fields.code);
       const token = readText(reply.fields.token);
-      return code !== undefined && token !== undefined ? { code, token } : { error: 'unavailable' };
+      return token === undefined ? { error: 'unavailable' } : { token };
     },
+    createWithGoogle: (proof) => create('google/create', proof),
     async joinSpace(typedCode) {
       const code = parseSyncCode(typedCode);
       if (code === undefined) {

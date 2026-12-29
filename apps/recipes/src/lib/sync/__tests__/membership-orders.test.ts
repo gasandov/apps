@@ -85,6 +85,9 @@ function createWorld(random: () => number, isOrderly: boolean) {
     const membership = createMembershipStore({
       client: {
         createSpace: async () => ({ code: newCode(), token: 'token' }),
+        hasGoogle: async () => false,
+        enterWithGoogle: async () => ({ error: 'offline' }),
+        createWithGoogle: async () => ({ error: 'offline' }),
         joinSpace: async () => ({ error: 'offline' }),
         replaceCode: () => whileOpen(replaceCode()),
         disconnect: async () => ({ done: true }),

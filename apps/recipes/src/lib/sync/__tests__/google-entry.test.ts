@@ -1,0 +1,234 @@
+import type { GoogleProof } from '../client';
+import { createGoogleEntry, type GoogleEntryState, LEAVE_LIMIT_MS } from '../google-entry';
+import type { SignInResult } from '../google-sign-in';
+import type { EntryAnswer, MembershipAnswer } from '../membership';
+
+const PROOF: GoogleProof = { grant: 'grant', verifier: 'verifier' };
+const CAME_BACK = { kind: 'google', grant: 'grant' } as const;
+const GONE = 'https://api.test/auth/start';
+
+function setUp() {
+  const device: { isOnline: boolean; ended?: SignInResult; onReturn?: () => void } = {
+    isOnline: true,
+    ended: { proof: PROOF },
+  };
+  const enterWithGoogle = jest.fn(
+    async (_proof: GoogleProof, _signal: AbortSignal): Promise<EntryAnswer> => ({ entered: true }),
+  );
+  const createWithGoogle = jest.fn(async (_proof: GoogleProof): Promise<MembershipAnswer> => ({
+    code: 'CODE',
+  }));
+  const signIn = { begin: jest.fn(async () => GONE), end: jest.fn(() => device.ended) };
+  const goTo = jest.fn((_address: string, onReturn: () => void) => {
+    device.onReturn = onReturn;
+  });
+  const entry = createGoogleEntry({
+    membership: { enterWithGoogle, createWithGoogle },
+    signIn,
+    isOnline: () => device.isOnline,
+    goTo,
+  });
+  const seen: GoogleEntryState['status'][] = [];
+  entry.watch(() => seen.push(entry.getState().status));
+  return { entry, device, enterWithGoogle, createWithGoogle, signIn, goTo, seen };
+}
+const isSaved = async () => true;
+
+beforeEach(() => jest.useFakeTimers());
+afterEach(() => jest.useRealTimers());
+
+describe('leaving for Google', () => {
+  it('goes only once everything is saved', async () => {
+    const { entry, goTo } = setUp();
+    let end: (isDone: boolean) => void = () => undefined;
+    const leaving = entry.leave(() => new Promise((resolve) => (end = resolve)));
+    await jest.advanceTimersByTimeAsync(0);
+    expect(entry.getState()).toEqual({ status: 'leaving' });
+    expect(goTo).not.toHaveBeenCalled();
+    end(true);
+    await leaving;
+    expect(goTo).toHaveBeenCalledWith(GONE, expect.any(Function));
+  });
+
+  it('stays if something is not saved', async () => {
+    const { entry, goTo, signIn } = setUp();
+    await entry.leave(async () => false);
+    expect(goTo).not.toHaveBeenCalled();
+    expect(signIn.end).toHaveBeenCalled();
+    expect(entry.getState()).toEqual({ status: 'notLeft', reason: 'notSaved' });
+  });
+
+  it('stays without a network, or if the browser keeps nothing', async () => {
+    const { entry, device, goTo, signIn } = setUp();
+    device.isOnline = false;
+    await entry.leave(isSaved);
+    expect(signIn.begin).not.toHaveBeenCalled();
+    expect(entry.getState()).toEqual({ status: 'notLeft', reason: 'not_asked' });
+    device.isOnline = true;
+    signIn.begin.mockRejectedValueOnce(new Error('Blocked'));
+    await entry.leave(isSaved);
+    expect(entry.getState()).toEqual({ status: 'notLeft', reason: 'storage' });
+    expect(goTo).not.toHaveBeenCalled();
+  });
+
+  it('stays if the person closes the dialog meanwhile', async () => {
+    const { entry, goTo } = setUp();
+    await entry.leave(async () => {
+      entry.cancel();
+      return true;
+    });
+    expect(goTo).not.toHaveBeenCalled();
+    expect(entry.getState()).toEqual({ status: 'idle' });
+  });
+
+  it('can go again if the page never left, and says so if the browser brought it back', async () => {
+    const { entry, device } = setUp();
+    await entry.leave(isSaved);
+    jest.advanceTimersByTime(LEAVE_LIMIT_MS);
+    expect(entry.getState()).toEqual({ status: 'idle' });
+    device.onReturn?.();
+    expect(entry.getState()).toEqual({ status: 'idle' });
+    await entry.leave(isSaved);
+    device.onReturn?.();
+    expect(entry.getState()).toEqual({ status: 'idle', problem: 'noAnswer' });
+  });
+
+  it('goes once for two presses', async () => {
+    const { entry, goTo } = setUp();
+    await Promise.all([entry.leave(isSaved), entry.leave(isSaved)]);
+    expect(goTo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('coming back', () => {
+  it('gets in by itself', async () => {
+    const { entry, enterWithGoogle, seen } = setUp();
+    await entry.arrive(CAME_BACK);
+    expect(enterWithGoogle).toHaveBeenCalledWith(PROOF, expect.any(AbortSignal));
+    expect(seen).toEqual(['entering', 'entered']);
+  });
+
+  it('asks for nothing when Google brought nothing', async () => {
+    const { entry, device, enterWithGoogle } = setUp();
+    device.ended = { problem: 'cancelled' };
+    await entry.arrive({ kind: 'googleError', error: 'cancelled' });
+    expect(entry.getState()).toEqual({ status: 'idle', problem: 'cancelled' });
+    await entry.retry();
+    await entry.create();
+    expect(enterWithGoogle).not.toHaveBeenCalled();
+    entry.reset();
+    expect(entry.getState()).toEqual({ status: 'idle' });
+  });
+
+  it('is noted without an answer, but not while one waits to be read', () => {
+    const { entry, device, signIn } = setUp();
+    device.ended = { problem: 'noAnswer' };
+    Object.assign(window, { syncLinkText: '#google=x' });
+    entry.noteReturn();
+    expect(signIn.end).not.toHaveBeenCalled();
+    delete window.syncLinkText;
+    entry.noteReturn();
+    expect(entry.getState()).toEqual({ status: 'idle', problem: 'noAnswer' });
+    device.ended = undefined;
+    entry.reset();
+    entry.noteReturn();
+    expect(entry.getState()).toEqual({ status: 'idle' });
+  });
+
+  it('asks before creating a space, and creates it with the same sign-in', async () => {
+    const { entry, enterWithGoogle, createWithGoogle } = setUp();
+    enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    await entry.arrive(CAME_BACK);
+    expect(entry.getState()).toEqual({ status: 'asking' });
+    expect(createWithGoogle).not.toHaveBeenCalled();
+    await Promise.all([entry.create(), entry.create()]);
+    expect(createWithGoogle).toHaveBeenCalledTimes(1);
+    expect(createWithGoogle).toHaveBeenCalledWith(PROOF);
+    expect(entry.getState()).toEqual({ status: 'created', code: 'CODE', isSaved: true });
+  });
+
+  it('hands over a code that this device could not keep', async () => {
+    const { entry, createWithGoogle } = setUp();
+    createWithGoogle.mockResolvedValue({ error: 'not_saved', code: 'CODE' });
+    await entry.arrive(CAME_BACK);
+    await entry.arrive(CAME_BACK);
+    await entry.create();
+    expect(entry.getState().status).toBe('entered'); // That sign-in was spent on entering.
+    const other = setUp();
+    other.enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    other.createWithGoogle.mockResolvedValue({ error: 'not_saved', code: 'CODE' });
+    await other.entry.arrive(CAME_BACK);
+    await other.entry.create();
+    expect(other.entry.getState()).toEqual({ status: 'created', code: 'CODE', isSaved: false });
+  });
+
+  it('gets in if another device created the space meanwhile', async () => {
+    const { entry, enterWithGoogle, createWithGoogle } = setUp();
+    enterWithGoogle.mockResolvedValueOnce({ error: 'account_without_space' });
+    createWithGoogle.mockResolvedValue({ error: 'account_has_space' });
+    await entry.arrive(CAME_BACK);
+    await entry.create();
+    expect(entry.getState()).toEqual({ status: 'entered' });
+  });
+
+  it.each(['offline', 'unavailable', 'bot_check', 'storage', 'busy'] as const)(
+    'asks the same again after %s',
+    async (error) => {
+      const { entry, enterWithGoogle, createWithGoogle } = setUp();
+      enterWithGoogle.mockResolvedValueOnce({ error });
+      await entry.arrive(CAME_BACK);
+      expect(entry.getState()).toEqual({ status: 'failed', error, retry: 'enter' });
+      enterWithGoogle.mockResolvedValueOnce({ error: 'account_without_space' });
+      await entry.retry();
+      createWithGoogle.mockResolvedValueOnce({ error });
+      await entry.create();
+      expect(entry.getState()).toEqual({ status: 'failed', error, retry: 'create' });
+      await entry.retry();
+      expect(entry.getState().status).toBe('created');
+    },
+  );
+
+  it.each(['invalid_grant', 'daily_limit', 'already_member'] as const)(
+    'has nothing to ask again after %s',
+    async (error) => {
+      const { entry, enterWithGoogle } = setUp();
+      enterWithGoogle.mockResolvedValueOnce({ error });
+      await entry.arrive(CAME_BACK);
+      expect(entry.getState()).toEqual({ status: 'failed', error });
+      await entry.retry();
+      expect(enterWithGoogle).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
+describe('closing the dialog', () => {
+  it('cancels getting in, and forgets the sign-in', async () => {
+    const { entry, enterWithGoogle } = setUp();
+    let signal: AbortSignal | undefined;
+    let answer: (value: EntryAnswer) => void = () => undefined;
+    enterWithGoogle.mockImplementation((_proof, given) => {
+      signal = given;
+      return new Promise((resolve) => (answer = resolve));
+    });
+    const arriving = entry.arrive(CAME_BACK);
+    entry.cancel();
+    expect(signal?.aborted).toBe(true);
+    answer({ error: 'cancelled' });
+    await arriving;
+    expect(entry.getState()).toEqual({ status: 'idle' });
+    await entry.create();
+    expect(entry.getState()).toEqual({ status: 'idle' });
+  });
+
+  it('does not stop a creation, whose code must be seen', async () => {
+    const { entry, enterWithGoogle } = setUp();
+    enterWithGoogle.mockResolvedValue({ error: 'account_without_space' });
+    await entry.arrive(CAME_BACK);
+    const creating = entry.create();
+    entry.cancel();
+    entry.reset();
+    expect(entry.getState()).toEqual({ status: 'creating' });
+    await creating;
+    expect(entry.getState()).toMatchObject({ status: 'created', code: 'CODE' });
+  });
+});

@@ -129,7 +129,7 @@ export function ReplaceCodeDialog({
         <>
           {goodCode === undefined && request.status === 'done' && !request.isSaved ? (
             <Text bold role="alert">
-              {texts.notSaved}
+              {request.mayBeOld ? texts.notSavedInDoubt : texts.notSaved}
             </Text>
           ) : null}
           {/* Another code starts without «Código copiado». */}
