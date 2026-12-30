@@ -699,7 +699,7 @@ export const es = {
     title: 'Fotos anteriores',
     link: (count: number) => `Fotos anteriores (${count})`,
     intro:
-      'Son las fotos que cambiaste o quitaste en esta receta. Las guardamos 30 días. Si recuperas una, la que tiene ahora la receta pasa a esta lista.',
+      'Son las fotos que cambiaste o quitaste en esta receta. Las guardamos 30 días. Si recuperas una, la que tiene ahora la receta pasa a esta lista cuando ya esté en la nube.',
     offline: 'Podrás recuperarlas cuando este dispositivo se conecte.',
     empty: 'Esta receta no tiene fotos anteriores.',
     notHere: 'No pudimos descargar esta foto. Inténtalo más tarde.',
