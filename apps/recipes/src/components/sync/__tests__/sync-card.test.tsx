@@ -141,11 +141,12 @@ jest.mock('@/store/store-provider', () => ({
   useDeviceStorage: () => ({ save: async () => mockGoogle.isSaved }),
 }));
 
-const mockPhotos = { left: 0, isFull: false };
+const mockPhotos = { left: 0, isFull: false, hasPrevious: false };
 jest.mock('@/hooks/use-shown-photo', () => ({
   useMissingPhotos: () => ({ count: 0, state: 'ready' }),
   usePhotosLeft: () => mockPhotos.left,
   useIsPhotoSpaceFull: () => mockPhotos.isFull,
+  useHasPreviousPhotos: () => mockPhotos.hasPrevious,
 }));
 
 const mockInside = ({ children }: PropsWithChildren) => children;
@@ -370,7 +371,7 @@ beforeEach(() => {
   mockClient.deleteSpace.mockReset().mockResolvedValue({ done: true });
   mockClient.getTicket.mockReset();
   mockMakeBackup.mockReset();
-  Object.assign(mockPhotos, { left: 0, isFull: false });
+  Object.assign(mockPhotos, { left: 0, isFull: false, hasPrevious: false });
   mockSync.state = SYNCED;
   mockSync.retry.mockReset();
   mockStorage.status = 'ok';
@@ -523,6 +524,20 @@ describe('in a space', () => {
     mockSync.state = { status: 'stopped', reason: 'revoked' };
     await draw();
     expect(said()).toEqual([]);
+  });
+
+  it('says what becomes of the photos of before, only if there are any', async () => {
+    const { leave, delete: deletion } = es.previousPhotos.lostBy;
+    await start({ isMember: true });
+    await press(strings.disconnect);
+    expect(mockScreen.texts).not.toContain(leave);
+    mockPhotos.hasPrevious = true;
+    await draw();
+    expect(mockScreen.texts).toContain(leave);
+    await closeDialog();
+    await endFade();
+    await press(strings.deleteData);
+    expect(mockScreen.texts).toContain(deletion);
   });
 
   it('hides the code until asked', async () => {

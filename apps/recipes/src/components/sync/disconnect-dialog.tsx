@@ -5,6 +5,7 @@ import { AppDialog } from '@/components/app-dialog';
 import { ConfirmActions } from '@/components/confirm-dialog';
 import { FieldError } from '@/components/recipes/form-field';
 import { MissingPhotos } from '@/components/recipes/missing-photos';
+import { PreviousPhotosNote } from '@/components/recipes/previous-photos-note';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { SyncCode } from '@/components/sync/sync-code';
 import { Text } from '@/components/ui/text';
@@ -123,7 +124,12 @@ export function DisconnectDialog({
         </>
       ) : null}
       {/* The others can't download anything any more. */}
-      {reason === 'member' || needsCode ? <MissingPhotos before="leave" /> : null}
+      {reason === 'member' || needsCode ? (
+        <>
+          <MissingPhotos before="leave" />
+          <PreviousPhotosNote before="leave" />
+        </>
+      ) : null}
       <Text>{message()}</Text>
       {reason === 'member' ? <Text bold>{texts.saveCode}</Text> : null}
       {code === undefined ? null : <SyncCode code={code} />}

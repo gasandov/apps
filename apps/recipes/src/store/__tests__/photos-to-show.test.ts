@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { type AppStore, createAppStore } from '../create-store';
 import { placePhoto } from '../photo-places';
 import { keepDownloaded, photosToSend, photosToShow, photoToShow } from '../recipe-photos';
-import { addRecipe } from '../recipes';
+import { addRecipe, isPhotoUsed } from '../recipes';
 import { pastaInput, testDeps } from './helpers';
 import { SPACE } from './sync-helpers';
 
@@ -102,24 +102,34 @@ describe('a downloaded photo', () => {
     expect(photosToSend(store, SPACE, NOW)).toEqual([]);
   });
 
-  it('never takes the place of one that is only here', () => {
-    for (const photoUri of [`photo:${randomUUID()}`, 'photo:old', 'https://x.test/a.jpg']) {
+  it('takes the place of one that is only here, which still goes up', () => {
+    const own = randomUUID();
+    const { store, id, photoId, keep } = open(`photo:${own}`);
+    keep();
+    expect(photoUriOf(store, id)).toBe(`photo:${photoId}`);
+    expect(photosToSend(store, SPACE, NOW)).toMatchObject([{ photoId: own, recipeId: id }]);
+    expect(isPhotoUsed(store, `photo:${own}`)).toBe(true); // So nothing deletes its file.
+  });
+
+  it('never takes the place of one that could not go up', () => {
+    for (const photoUri of ['photo:old', 'https://x.test/a.jpg']) {
       const { store, id, keep } = open(photoUri);
       keep();
       expect(photoUriOf(store, id)).toBe(photoUri);
     }
   });
 
-  it('takes the place of one that the space has, and not of one that only another space has', () => {
+  it('takes the place of one that a space has, and only sends that of another one', () => {
     const { store, id, photoId, keep } = open();
     const before = addPhoto(store, id, { pickedAt: 1, replacedAt: 2 });
     const elsewhere = addPhoto(store, id, { pickedAt: 1, replacedAt: 2, space: 'other' });
     store.setCell('recipes', id, 'photoUri', `photo:${elsewhere}`);
     keep();
-    expect(photoUriOf(store, id)).toBe(`photo:${elsewhere}`);
+    expect(photoUriOf(store, id)).toBe(`photo:${photoId}`);
     store.setCell('recipes', id, 'photoUri', `photo:${before}`);
     keep();
     expect(photoUriOf(store, id)).toBe(`photo:${photoId}`);
+    expect(photosToSend(store, SPACE, NOW).map((photo) => photo.photoId)).toEqual([elsewhere]);
   });
 
   it('changes nothing if it came late: another one shows, or it is of another space', () => {

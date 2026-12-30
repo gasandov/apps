@@ -6,6 +6,7 @@ import { CardButton } from '@/components/card-button';
 import { TurnstileHost } from '@/components/chef/turnstile-host';
 import { ConfirmActions } from '@/components/confirm-dialog';
 import { MissingPhotos } from '@/components/recipes/missing-photos';
+import { PreviousPhotosNote } from '@/components/recipes/previous-photos-note';
 import { Announcer } from '@/components/sync/announcer';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { GoogleButton } from '@/components/sync/google-button';
@@ -76,6 +77,7 @@ function AskingMove({ code, hasAccount, isBehind }: OwnSpace) {
       )}
       {isBehind ? <Text bold>{texts.behind}</Text> : null}
       <MissingPhotos before="leave" />
+      <PreviousPhotosNote before="move" />
       <Text>{texts.question}</Text>
       <Text>{texts.others}</Text>
       {code === undefined ? null : <Text>{withCode}</Text>}

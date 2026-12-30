@@ -6,7 +6,7 @@ import { appPhotoClient } from '@/lib/cloud-photos/app-photo-client';
 import { createCloudPhotos } from '@/lib/cloud-photos/cloud-photos';
 import { devicePhotos } from '@/lib/cloud-photos/device-photos';
 import { appMembership } from '@/lib/sync/app-membership';
-import { isUpToDate } from '@/lib/sync/sync-problem';
+import { isUpToDate, mayGetPhotos } from '@/lib/sync/sync-problem';
 import { useAppStore, useDeviceStorage } from '@/store/store-provider';
 import { useSync, useUpToDate } from '@/sync/sync-provider';
 
@@ -19,9 +19,7 @@ export function CloudPhotosProvider({ children }: Readonly<PropsWithChildren>) {
   const { whenSaved } = useDeviceStorage();
   const membership = useMembership();
   const { state } = useSync();
-  // A space full of recipes still gives its photos, and whoever leaves it needs them all first.
-  const mayDownload =
-    state.status === 'synced' || (state.status === 'stopped' && state.reason === 'spaceFull');
+  const mayDownload = mayGetPhotos(state);
   const isSettled = isUpToDate(state);
   const [photos] = useState(() => createCloudPhotos({ store, whenSaved, device: devicePhotos }));
   const spaceId = membership.status === 'member' ? membership.id : undefined;

@@ -156,8 +156,8 @@ it('keeps showing the photo of before until the later one is here, and keeps its
   expect(asked).not.toContain(`${before} full`);
 });
 
-it('never takes the place in `photoUri` of a photo that is only here', async () => {
-  const { photos, connect, add, arrive, shown, own, keepBoth } = setup();
+it('keeps the file of a photo that is only here once another one takes its place', async () => {
+  const { store, files, photos, connect, add, arrive, shown, own, keepBoth } = setup();
   const onlyHere = randomUUID();
   keepBoth(onlyHere);
   const id = add(uriOf(onlyHere));
@@ -165,7 +165,11 @@ it('never takes the place in `photoUri` of a photo that is only here', async () 
   photos.open(id);
   connect();
   await pass(0);
-  expect([shown(id), own(id)]).toEqual([uriOf(later), uriOf(onlyHere)]);
+  expect([shown(id), own(id)]).toEqual([uriOf(later), uriOf(later)]);
+  connect(); // Which removes the files that nobody needs.
+  await pass(0);
+  expect(files).toContain(`${onlyHere} full`);
+  expect(store.getRowIds('photosWaiting')).toEqual([onlyHere]);
 });
 
 it('does not download what this device has, and does if the browser cleared it', async () => {

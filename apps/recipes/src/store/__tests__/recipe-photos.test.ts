@@ -1075,6 +1075,37 @@ describe('a photo that was replaced before it went up', () => {
     expect(replacedPhotos(two.store, SPACE).map(({ id }) => id)).toEqual([first]);
   });
 
+  it('makes way for the one of another device that is shown, also in a new space', () => {
+    const { one, two, recipeId, exchange } = household();
+    const own = pick(one, recipeId); // It never went up.
+    const other = pick(two, recipeId);
+    send(two);
+    exchange();
+    expect(shownOn(one, recipeId)).toBe(other);
+    keepDownloaded(one.store, recipeId, { photoId: other, photoUri: `photo:${other}` }, SPACE);
+    expect(one.store.getCell('recipes', recipeId, 'photoUri')).toBe(`photo:${other}`);
+    expect(isPhotoUsed(one.store, `photo:${own}`)).toBe(true);
+    for (const photo of photosToSend(one.store, 'space-2', now())) {
+      photoSent(one.store, photo, 'space-2', now());
+    }
+    expect(photoToShow(one.store, recipeId, 'space-2')).toEqual({
+      kind: 'local',
+      photoUri: `photo:${other}`,
+    });
+    expect(replacedPhotos(one.store, 'space-2').map(({ id }) => id)).toEqual([own]);
+  });
+
+  it('is never set aside if the person picked it last', () => {
+    const { one, two, recipeId, exchange } = household();
+    const other = pick(two, recipeId);
+    send(two);
+    exchange();
+    const own = pick(one, recipeId);
+    keepDownloaded(one.store, recipeId, { photoId: other, photoUri: `photo:${other}` }, SPACE);
+    expect(one.store.getCell('recipes', recipeId, 'photoUri')).toBe(`photo:${own}`);
+    expect(waitingIds(one)).toEqual([]);
+  });
+
   it('is not remembered if the space has it', () => {
     const { one, recipeId } = household();
     const first = pick(one, recipeId);

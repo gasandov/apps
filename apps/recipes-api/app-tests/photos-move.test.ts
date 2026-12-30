@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import type { AppStore } from '@/store/create-store';
 import {
   deleteReplacedPhotos,
+  keepDownloaded,
   photoSent,
   photosToSend,
   photoToShow,
@@ -48,9 +49,10 @@ function shownOn({ store }: Device, id: string, spaceId: string): string | undef
   return shown?.kind === 'local' ? shown.photoUri.replace('photo:', '') : shown?.photoId;
 }
 
-/** Downloads the photo that a recipe shows, as a device does before it leaves. */
+/** The photo that a recipe shows is downloaded, as a device does before it leaves. */
 function download({ store }: Device, id: string, photoId: string) {
-  store.setCell('recipes', id, 'photoUri', uriOf(photoId));
+  keepDownloaded(store, id, { photoId, photoUri: uriOf(photoId) }, SPACE);
+  expect(store.getCell('recipes', id, 'photoUri')).toBe(uriOf(photoId));
 }
 
 /** The same device in another space: a new one, or that of `code`. */
@@ -96,6 +98,26 @@ it('shows the same photos to all, also to a new device, when two move at differe
     expect(shownOn(device, id, NEXT)).toBe(photoId);
     expect(shownOn(device, later.id, NEXT)).toBe(later.photoId);
   }
+});
+
+it('takes the photo that was shown, and not one of its own that never went up', async () => {
+  const { one, two, id } = await household();
+  const own = pick(one.store, 'Mole', id);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const shown = pick(two.store, 'Mole', id);
+  sendPhotos(two, SPACE);
+  await until(() => expect(shownOn(one, id, SPACE)).toBe(shown.photoId));
+  download(one, id, shown.photoId);
+  const moved = await move(one, NEXT);
+  expect(sendPhotos(moved, NEXT).sort()).toEqual([own.photoId, shown.photoId].sort());
+  const next = await addDevice({ spaceId: NEXT, code: moved.code });
+  await until(() => expect(next.store.getRowIds('recipePhotos')).toHaveLength(2));
+  await untilEqual(moved, next);
+  expect([shownOn(moved, id, NEXT), shownOn(next, id, NEXT)]).toEqual([
+    shown.photoId,
+    shown.photoId,
+  ]);
+  expect(replacedPhotos(next.store, NEXT).map((photo) => photo.id)).toEqual([own.photoId]);
 });
 
 it('has the photos again after going back, and brings those picked meanwhile', async () => {

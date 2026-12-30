@@ -61,6 +61,10 @@ export function usePreviousPhotos(recipeId: string, today: Date): readonly Repla
   return photosToRecover(photos, today.getTime());
 }
 
+/** Whether any recipe has some of `usePreviousPhotos`. */
+export const useHasPreviousPhotos = (): boolean =>
+  useCloudPhotos((all) => all?.hasReplaced() ?? false);
+
 /** One of `usePreviousPhotos`, whose thumbnail comes while this is on screen. '' until it is here. */
 export function usePreviousPhoto(photoId: string): Readonly<{ uri: string; isComing: boolean }> {
   const photos = useContext(CloudPhotosContext);

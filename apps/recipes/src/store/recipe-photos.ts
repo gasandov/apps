@@ -24,8 +24,8 @@ import { MOCK_ID_PREFIX } from './synced-data';
  * aren't in the new one until someone uploads them there (`photo-places.ts`).
  *
  * `photoUri` is this device's own copy, and never syncs. If the space doesn't have that photo, it
- * may be only here, so nothing may take its place in `photoUri` before it is uploaded, even if a
- * later one is shown.
+ * may be only here, so whatever takes its place in `photoUri` must remember it (`photosWaiting`),
+ * also if a later one of another device is shown.
  */
 
 const TABLE = 'recipePhotos';
@@ -259,9 +259,9 @@ export function photosToShow(
 }
 
 /**
- * Makes a downloaded photo this device's own copy, in `photoUri`, so it goes in a backup and stays
- * after leaving the space. Changes nothing if it isn't the one shown, or if the one in `photoUri`
- * may be only here, as it isn't in the space yet.
+ * Makes a downloaded photo this device's own copy, in `photoUri`, so it goes in a backup, stays after
+ * leaving the space and goes to the next one. Changes nothing if it isn't the one shown. One in
+ * `photoUri` that the space doesn't have yet waits to go up as a replaced one.
  */
 export function keepDownloaded(
   store: AppStore,
@@ -272,10 +272,15 @@ export function keepDownloaded(
   const shown = photoToShow(store, recipeId, spaceId);
   const own = store.getCell('recipes', recipeId, 'photoUri') ?? '';
   const ownId = photoIdOf(own);
-  const isSafe = own === '' || (ownId !== undefined && isPhotoIn(store, ownId, spaceId));
-  if (shown?.kind === 'remote' && shown.photoId === photoId && isSafe) {
+  // A link: it could never go up, so nothing would remember it.
+  const isLink = own !== '' && ownId === undefined;
+  if (shown?.kind === 'remote' && shown.photoId === photoId && !isLink) {
     const photoPickedAt = store.getCell(TABLE, photoId, 'pickedAt') ?? 0;
-    store.setPartialRow('recipes', recipeId, { photoUri, photoPickedAt });
+    store.transaction(() =>
+      rememberUnsent(store, recipeId, { spaceId, shownUri: photoUri, now: Date.now() }, () => {
+        store.setPartialRow('recipes', recipeId, { photoUri, photoPickedAt });
+      }),
+    );
   }
 }
 
