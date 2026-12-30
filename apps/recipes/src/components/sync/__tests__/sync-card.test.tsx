@@ -141,6 +141,13 @@ jest.mock('@/store/store-provider', () => ({
   useDeviceStorage: () => ({ save: async () => mockGoogle.isSaved }),
 }));
 
+const mockPhotos = { left: 0, isFull: false };
+jest.mock('@/hooks/use-shown-photo', () => ({
+  useMissingPhotos: () => ({ count: 0, state: 'ready' }),
+  usePhotosLeft: () => mockPhotos.left,
+  useIsPhotoSpaceFull: () => mockPhotos.isFull,
+}));
+
 const mockInside = ({ children }: PropsWithChildren) => children;
 jest.mock('react-native', () => ({
   Platform: { OS: 'web' },
@@ -363,6 +370,7 @@ beforeEach(() => {
   mockClient.deleteSpace.mockReset().mockResolvedValue({ done: true });
   mockClient.getTicket.mockReset();
   mockMakeBackup.mockReset();
+  Object.assign(mockPhotos, { left: 0, isFull: false });
   mockSync.state = SYNCED;
   mockSync.retry.mockReset();
   mockStorage.status = 'ok';
@@ -499,6 +507,24 @@ describe('joining with a code', () => {
 });
 
 describe('in a space', () => {
+  it('says how many photos are only here, also when no more fit', async () => {
+    const said = () => mockScreen.texts.filter((text) => /fotos? (por subir|no cabe)/.test(text));
+    await start({ isMember: true });
+    expect(said()).toEqual([]);
+    mockPhotos.left = 600;
+    await draw();
+    expect(said()).toEqual([
+      'Faltan 600 fotos por subir. Por ahora están solo en este dispositivo.',
+    ]);
+    Object.assign(mockPhotos, { left: 1, isFull: true });
+    await draw();
+    expect(said()).toEqual([strings.photosDoNotFit(1)]);
+    // Out of the space nothing will go up.
+    mockSync.state = { status: 'stopped', reason: 'revoked' };
+    await draw();
+    expect(said()).toEqual([]);
+  });
+
   it('hides the code until asked', async () => {
     await start({ isMember: true });
     expect(mockScreen.texts).not.toContain(SHOWN);

@@ -19,6 +19,7 @@ import { GoogleButton } from '@/components/sync/google-button';
 import { GoogleDialog } from '@/components/sync/google-dialog';
 import { GoogleSection } from '@/components/sync/google-section';
 import { JoinSpaceDialog } from '@/components/sync/join-space-dialog';
+import { PhotosLeft } from '@/components/sync/photos-left';
 import { QuestionDialog } from '@/components/sync/question-dialog';
 import { ReplaceCodeDialog } from '@/components/sync/replace-code-dialog';
 import { SyncCode } from '@/components/sync/sync-code';
@@ -490,6 +491,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         <>
           {placeText === undefined ? null : <Text bold>{placeText}</Text>}
           <StatusRow look={view.look} title={view.title} detail={view.detail} extra={view.extra} />
+          <PhotosLeft />
           {hasGoogle && !isMoving && tooLarge === undefined && isStoppedBy(state, 'spaceFull') ? (
             <Text size="sm">
               {google.isOffered ? strings.fullTakeGoogleAway : strings.fullWithGoogle}
