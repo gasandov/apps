@@ -171,18 +171,32 @@ it('sends a photo picked while connected', async () => {
   expect(sent).toEqual([photoId]);
 });
 
-it('stops for hours after some refused in a row, and then tries others first', async () => {
+it('waits longer and longer if all are refused, and tries others first', async () => {
   const { sent, state, connect, rows } = setup(50);
   state.answer = async () => 'refused';
   connect();
-  await pass(HOUR);
+  await pass(0);
   expect(sent).toHaveLength(3);
-  await pass(22 * HOUR);
-  expect(sent).toHaveLength(3 + 3); // One each 6 hours, and never the same in a day.
-  expect(new Set(sent).size).toBe(6);
-  state.answer = async (photoId) => (sent.indexOf(photoId) < 3 ? 'refused' : 'stored');
+  await pass(23 * HOUR);
+  expect(sent).toHaveLength(3 + 4 + 3); // After 1, 5 and 30 minutes and 2 hours, and then each 6 hours.
+  expect(new Set(sent).size).toBe(10);
+  const bad = new Set(sent.slice(0, 3));
+  state.answer = async (photoId) => (bad.has(photoId) ? 'refused' : 'stored');
   await pass(48 * HOUR);
   expect(rows()).toHaveLength(47); // The three that are bad don't stop the others.
+});
+
+it.each([3, 7])('sends the good ones though the first %i are always refused', async (count) => {
+  const { sent, state, connect, rows } = setup(20);
+  const bad = new Set<string>();
+  state.answer = async (photoId) => {
+    if (bad.size < count) bad.add(photoId);
+    return bad.has(photoId) ? 'refused' : 'stored';
+  };
+  connect();
+  await pass(count === 3 ? 2 * 60_000 : 23 * HOUR);
+  expect(rows()).toHaveLength(20 - count);
+  expect(sent).toHaveLength(20);
 });
 
 it('knows which photos have no files here', async () => {
