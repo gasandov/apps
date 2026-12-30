@@ -137,6 +137,14 @@ export const isOfOneTab = ({ kind }: SyncProblem) => KINDS[kind] === 'tab';
 export const isUpToDate = (state: AppSyncState): boolean =>
   state.status === 'synced' && !state.isWorking && !state.hasProblem && state.recipesLeft === 0;
 
+/**
+ * Whether the server still gives the photos of the space. Also if its recipes no longer fit, as whoever
+ * leaves it for that needs its photos first.
+ */
+export const mayGetPhotos = (state: AppSyncState): boolean =>
+  state.status === 'synced' ||
+  (state.status === 'stopped' && (state.reason === 'spaceFull' || state.reason === 'partTooLarge'));
+
 /** More than there can be at once, unless recipes with long texts keep coming. */
 const MAX_DISMISSED = 20;
 

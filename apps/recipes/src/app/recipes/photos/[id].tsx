@@ -11,6 +11,7 @@ import { useMembership } from '@/hooks/use-membership';
 import { usePreviousPhotos } from '@/hooks/use-shown-photo';
 import { useToday } from '@/hooks/use-today';
 import { es } from '@/i18n/es';
+import { mayGetPhotos } from '@/lib/sync/sync-problem';
 import { useRecipes } from '@/store/hooks';
 import { recoverPhoto } from '@/store/recipe-photos';
 import { useAppStore } from '@/store/store-provider';
@@ -30,8 +31,9 @@ export default function PreviousPhotosScreen() {
   const today = useToday();
   const photos = usePreviousPhotos(id, today);
   const membership = useMembership();
-  // A recovery made offline could arrive once the photo was deleted for good.
-  const isConnected = useSync().state.status === 'synced';
+  // A recovery made offline could arrive once the photo was deleted for good. In a space that is full it
+  // goes with whoever leaves it.
+  const isConnected = mayGetPhotos(useSync().state);
   const [isRecovered, setIsRecovered] = useState(false);
   const goBack = useGoBack({ pathname: '/recipes/[id]', params: { id } });
 

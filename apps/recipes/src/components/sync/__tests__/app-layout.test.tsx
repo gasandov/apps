@@ -1,8 +1,10 @@
-import { act, type PropsWithChildren } from 'react';
+import { act, type PropsWithChildren, useContext } from 'react';
 
 import type * as Layout from '@/app/_layout';
 import type * as AppSync from '@/components/sync/app-sync';
+import type * as ShownPhoto from '@/hooks/use-shown-photo';
 import type { PhotoFile } from '@/lib/cloud-photos/client';
+import type { CloudPhotos } from '@/lib/cloud-photos/cloud-photos';
 import { MEMBERSHIP_KEY } from '@/lib/sync/membership';
 import { FIRST_SYNC_KEY } from '@/lib/sync/sync-access';
 import type { AppStore } from '@/store/create-store';
@@ -58,7 +60,7 @@ jest.mock('@/lib/cloud-photos/device-photos', () => ({
   devicePhotos: {
     uriOf: (photoId: string) => `photo:${photoId}`,
     list: async () => [...mockFiles].map((photoId) => ({ photoId, size: 'thumbnail' })),
-    isKept: async ({ photoId }: PhotoFile) => mockFiles.has(photoId),
+    isKept: async ({ photoId, size }: PhotoFile) => size === 'thumbnail' && mockFiles.has(photoId),
     keep: async ({ photoId }: PhotoFile) => void mockFiles.add(photoId),
     read: async () => new Uint8Array([1]),
     remove: () => undefined,
@@ -106,13 +108,15 @@ const { useSyncNotices, LOST_RECIPES_KEY, DISMISSED_KEY } = jest.requireActual<t
 /** What the screens get, each time. */
 const seen: AppSync.SyncNotices[] = [];
 const note = (now: AppSync.SyncNotices) => void seen.push(now);
+const { CloudPhotosContext } = jest.requireActual<typeof ShownPhoto>('@/hooks/use-shown-photo');
 const { useAppStore } = jest.requireActual<typeof Store>('@/store/store-provider');
-const mockStore: { now?: AppStore } = {};
-const noteStore = (store: AppStore) => void (mockStore.now = store);
+const mockStore: { now?: AppStore; photos?: CloudPhotos } = {};
+const noteStore = (now: AppStore, photos?: CloudPhotos) =>
+  void Object.assign(mockStore, { now, photos });
 /** In the place of all the screens. */
 function MockScreens() {
   note(useSyncNotices());
-  noteStore(useAppStore());
+  noteStore(useAppStore(), useContext(CloudPhotosContext));
   return null;
 }
 
@@ -290,6 +294,32 @@ describe('the photos of other devices', () => {
     expect(mockStore.now?.getRow('recipePhotos', photoId)).toMatchObject({ recipeId: 'mole' });
     expect(mockStore.now?.getCell('recipes', 'mole', 'photoUri')).toBe(`photo:${photoId}`);
   });
+
+  it.each(['spaceFull', 'partTooLarge'] as const)(
+    'still come in full if stopped by %s',
+    async (reason) => {
+      const [photoId = ''] = PHOTOS;
+      const { become } = await openMember();
+      await act(async () => {
+        mockStore.now?.setRow('recipes', 'mole', { title: 'Mole' });
+        mockStore.now?.setRow('photoPlaces', photoId, { space: 'one' });
+        const row = { recipeId: 'mole', pickedAt: 1, replacedAt: null };
+        mockStore.now?.setRow('recipePhotos', photoId, row);
+      });
+      await become({ status: 'stopped', reason: 'revoked' });
+      await settle();
+      expect(mockFetch).not.toHaveBeenCalled();
+      await become({ status: 'stopped', reason });
+      await settle();
+      await act(async () => void mockStore.photos?.bringMissing());
+      await settle();
+      expect(mockFetch.mock.calls.map(([address]) => address)).toEqual([
+        `https://api.test/photos/${photoId}/thumbnail`,
+        `https://api.test/photos/${photoId}`,
+      ]);
+      expect(mockStore.photos?.countMissing()).toBe(0);
+    },
+  );
 
   it('of another space are not asked for', async () => {
     const { become } = await openMember();

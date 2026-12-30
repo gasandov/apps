@@ -705,6 +705,14 @@ export const es = {
     notHere: 'No pudimos descargar esta foto. Inténtalo más tarde.',
     photo: (position: number, title: string) => `Foto anterior ${position} de «${title}»`,
     recover: 'Recuperar',
+    /** Before the device leaves its space. */
+    lostBy: {
+      leave:
+        'Las fotos anteriores de tus recetas se quedarán en la nube: solo podrás recuperarlas desde otro dispositivo que siga conectado. Si quieres alguna aquí, recupérala antes.',
+      move: 'Las fotos anteriores de tus recetas no pasarán. Si quieres alguna, recupérala antes.',
+      delete:
+        'También se eliminarán las fotos anteriores de tus recetas. Si quieres alguna, recupérala antes.',
+    },
     recoverLabel: (position: number) => `Recuperar la foto anterior ${position}`,
   },
   menu: {

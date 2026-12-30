@@ -8,6 +8,7 @@ import { Announcer, useSpokenText } from '@/components/sync/announcer';
 import { useSyncNotices } from '@/components/sync/app-sync';
 import { CreateSpaceDialog } from '@/components/sync/create-space-dialog';
 import { MissingPhotos } from '@/components/recipes/missing-photos';
+import { PreviousPhotosNote } from '@/components/recipes/previous-photos-note';
 import {
   DeleteDataDialog,
   type DeletionRequest,
@@ -669,6 +670,7 @@ export function SyncCard({ heading, link }: SyncCardProps) {
         onClosed={onDialogClosed}
       >
         <MissingPhotos before="leave" />
+        <PreviousPhotosNote before="move" />
         <Text>{strings.goBackDialog.message}</Text>
         <Text>{strings.goBackDialog.merged}</Text>
         <Text>{strings.goBackDialog.deleted}</Text>

@@ -4,6 +4,7 @@ import { AppDialog } from '@/components/app-dialog';
 import { CardButton } from '@/components/card-button';
 import { ConfirmActions } from '@/components/confirm-dialog';
 import { MissingPhotos } from '@/components/recipes/missing-photos';
+import { PreviousPhotosNote } from '@/components/recipes/previous-photos-note';
 import { Announcer } from '@/components/sync/announcer';
 import { DialogButton } from '@/components/sync/dialog-button';
 import { HStack } from '@/components/ui/hstack';
@@ -128,6 +129,7 @@ export function DeleteDataDialog({
         <>
           {isBehind ? <Text bold>{texts.behind}</Text> : null}
           <MissingPhotos before="delete" />
+          <PreviousPhotosNote before="delete" />
           <Text>{mayHaveGoogle ? texts.cloudWithGoogle : texts.cloud}</Text>
           <Text>{texts.devices}</Text>
           <Text>{texts.pending}</Text>

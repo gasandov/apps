@@ -5,6 +5,7 @@ import { hasRecipe } from '@/store/recently-deleted';
 import {
   type CloudPhotoOfRecipe,
   keepDownloaded,
+  photosToRecover,
   photosToSend,
   photosToShow,
   type ReplacedPhoto,
@@ -438,6 +439,13 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     /** The photos that a recipe had, the last one first. The same list until something changes. */
     replacedOf: (recipeId: string): readonly ReplacedPhoto[] =>
       allReplaced().get(recipeId) ?? NO_PHOTOS,
+    /** Whether there is any to recover, in the recipes that aren't deleted. */
+    hasReplaced(): boolean {
+      const time = (timing?.now ?? Date.now)();
+      return [...allReplaced()].some(
+        ([recipeId, all]) => hasRecipe(store, recipeId) && photosToRecover(all, time).length > 0,
+      );
+    },
     /** The URI of a replaced photo, or '' if nothing of it is on this device. */
     previewOf: (photoId: string): string => (hasAny(photoId) ? device.uriOf(photoId) : ''),
     isPreviewComing: (photoId: string): boolean =>
