@@ -2,7 +2,13 @@ import type { AppStore } from '@/store/create-store';
 import type { DeviceStorage } from '@/store/device-storage';
 import { isPhotoIn, photoCells } from '@/store/photo-places';
 import { hasRecipe } from '@/store/recently-deleted';
-import { type CloudPhotoOfRecipe, keepDownloaded, photosToShow } from '@/store/recipe-photos';
+import {
+  type CloudPhotoOfRecipe,
+  keepDownloaded,
+  photosToShow,
+  type ReplacedPhoto,
+  replacedByRecipe,
+} from '@/store/recipe-photos';
 import { isPhotoUsed } from '@/store/recipes';
 
 import { KEPT_PHOTO_PREFIX, photoIdOf, type PhotoSize } from '../photo-files';
@@ -49,6 +55,8 @@ export type CloudPhotosOptions = Readonly<{
 const MAX_THUMBNAIL = 500_000;
 
 /** An id comes from another device, and goes into an address and the name of a file. */
+const NO_PHOTOS: readonly ReplacedPhoto[] = [];
+
 const isPhotoId = (id: string) => photoIdOf(`${KEPT_PHOTO_PREFIX}${id}`) === id;
 
 /**
@@ -68,6 +76,9 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
   let kept: Readonly<Record<PhotoSize, Set<string>>> | undefined;
   let isListing = false;
   let known: ReadonlyMap<string, CloudPhotoOfRecipe> | undefined;
+  let replaced: ReadonlyMap<string, readonly ReplacedPhoto[]> | undefined;
+  /** The replaced photos that someone looks at, and in how many places. */
+  const previewed = new Map<string, number>();
   let isLookPending = false;
   /** Rows or `photoUri` changed in the transaction that is ending. */
   let isDirty = false;
@@ -75,6 +86,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
   let bringing = 0;
 
   const recipes = () => (known ??= photosToShow(store, spaceId));
+  const allReplaced = () => (replaced ??= replacedByRecipe(store, spaceId));
   const has = (photoId: string, size: PhotoSize) => kept?.[size].has(photoId) === true;
   const hasAny = (photoId: string) => has(photoId, 'thumbnail') || has(photoId, 'full');
 
@@ -115,13 +127,19 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
       );
     const urgency = ({ recipeId, isOpen }: (typeof lacking)[number]) =>
       isOpen ? 0 : hasRecipe(store, recipeId) ? 1 : 2;
-    return lacking
-      .sort((a, b) => urgency(a) - urgency(b))
-      .map(({ photoId }) => ({
-        photoId,
-        // Whoever has the full photo has its thumbnail too, as when a photo is picked.
-        size: has(photoId, 'thumbnail') ? 'full' : 'thumbnail',
-      }));
+    const previews = [...previewed.keys()].filter(
+      (id) => isPhotoId(id) && isPhotoIn(store, id, spaceId) && !hasAny(id),
+    );
+    return [
+      ...previews.map((photoId): PhotoFile => ({ photoId, size: 'thumbnail' })),
+      ...lacking
+        .sort((a, b) => urgency(a) - urgency(b))
+        .map(({ photoId }): PhotoFile => ({
+          photoId,
+          // Whoever has the full photo has its thumbnail too, as when a photo is picked.
+          size: has(photoId, 'thumbnail') ? 'full' : 'thumbnail',
+        })),
+    ];
   }
 
   const downloads = createDownloads({
@@ -172,12 +190,14 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
   /** A transaction may change hundreds of cells, and each look goes through all the rows. */
   const noteChange = () => {
     known = undefined;
+    replaced = undefined;
     isDirty = true;
   };
 
   /** After a change of the rows, or of the space. */
   function changed() {
     known = undefined;
+    replaced = undefined;
     refresh();
   }
 
@@ -375,6 +395,27 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     upload: (target: UploadTarget): (() => void) => uploads.connect(target),
     /** Whether photos of this device stay only here because no more fit in the cloud. */
     isFull: uploads.isFull,
+    /** The photos that a recipe had, the last one first. The same list until something changes. */
+    replacedOf: (recipeId: string): readonly ReplacedPhoto[] =>
+      allReplaced().get(recipeId) ?? NO_PHOTOS,
+    /** The URI of a replaced photo, or '' if nothing of it is on this device. */
+    previewOf: (photoId: string): string => (hasAny(photoId) ? device.uriOf(photoId) : ''),
+    isPreviewComing: (photoId: string): boolean =>
+      downloads.isComing({ photoId, size: 'thumbnail' }),
+    /** Someone looks at a replaced photo, so its thumbnail is wanted. Returns how to stop. */
+    preview(photoId: string): () => void {
+      previewed.set(photoId, (previewed.get(photoId) ?? 0) + 1);
+      downloads.askAgain({ photoId, size: 'thumbnail' });
+      refresh();
+      return () => {
+        const left = (previewed.get(photoId) ?? 1) - 1;
+        if (left > 0) {
+          previewed.set(photoId, left);
+        } else {
+          previewed.delete(photoId);
+        }
+      };
+    },
     /** Someone looks at a recipe, so its full photo is wanted. Returns how to say that it closed. */
     open(recipeId: string): () => void {
       opened.set(recipeId, (opened.get(recipeId) ?? 0) + 1);

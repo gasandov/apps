@@ -1,13 +1,17 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 
 import type { CloudPhotos, MissingState, PhotoDetail } from '@/lib/cloud-photos/cloud-photos';
+import { photosToRecover, type ReplacedPhoto } from '@/store/recipe-photos';
 
 /** Filled by CloudPhotosProvider. Without it, each recipe shows only its own `photoUri`. */
 export const CloudPhotosContext = createContext<CloudPhotos | undefined>(undefined);
 
 const noWatch = () => () => undefined;
 
-function useCloudPhotos<Value extends string | number | boolean>(
+const NO_PHOTOS: readonly ReplacedPhoto[] = [];
+
+/** `read` must give the same value until something changes, so a list has to be a kept one. */
+function useCloudPhotos<Value extends string | number | boolean | readonly ReplacedPhoto[]>(
   read: (photos?: CloudPhotos) => Value,
 ): Value {
   const photos = useContext(CloudPhotosContext);
@@ -45,5 +49,21 @@ export function useMissingPhotos(
   return {
     count: useCloudPhotos((all) => all?.countMissing() ?? 0),
     state: useCloudPhotos((all) => all?.missingState() ?? 'stuck'),
+  };
+}
+
+/** The photos that a recipe had and that can still be recovered, the last one first. */
+export function usePreviousPhotos(recipeId: string, today: Date): readonly ReplacedPhoto[] {
+  const photos = useCloudPhotos((all) => all?.replacedOf(recipeId) ?? NO_PHOTOS);
+  return photosToRecover(photos, today.getTime());
+}
+
+/** One of `usePreviousPhotos`, whose thumbnail comes while this is on screen. '' until it is here. */
+export function usePreviousPhoto(photoId: string): Readonly<{ uri: string; isComing: boolean }> {
+  const photos = useContext(CloudPhotosContext);
+  useEffect(() => photos?.preview(photoId), [photos, photoId]);
+  return {
+    uri: useCloudPhotos((all) => all?.previewOf(photoId) ?? ''),
+    isComing: useCloudPhotos((all) => all?.isPreviewComing(photoId) ?? false),
   };
 }

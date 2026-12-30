@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 
 import { type AppStore, createAppStore } from '@/store/create-store';
 import { placePhoto } from '@/store/photo-places';
-import { deleteReplacedPhotos, removePhotos } from '@/store/recipe-photos';
+import { deleteReplacedPhotos, recoverPhoto, removePhotos } from '@/store/recipe-photos';
 import { mergeChanges } from '@/store/mergeable-content';
 import { addRecipe, deleteRecipe } from '@/store/recipes';
 import { moveToRecentlyDeleted } from '@/store/recently-deleted';
@@ -388,4 +388,61 @@ it('tells once of a change of many recipes', async () => {
     );
   });
   expect(watcher).toHaveBeenCalledTimes(1);
+});
+
+describe('the photos that a recipe had', () => {
+  it('are downloaded only while someone looks at them, and just their thumbnails', async () => {
+    const { store, photos, asked, connect, add, arrive } = setup();
+    const id = add();
+    const [old, now] = [arrive(id, undefined, 1), arrive(id, undefined, 2)];
+    replaced(store, old);
+    connect();
+    photos.open(id);
+    await pass(60_000);
+    expect(asked).toEqual([`${now} thumbnail`, `${now} full`]);
+    expect(photos.replacedOf(id).map((photo) => photo.id)).toEqual([old]);
+    expect(photos.replacedOf(id)).toBe(photos.replacedOf(id));
+    expect(photos.previewOf(old)).toBe('');
+    photos.preview(old);
+    expect(photos.isPreviewComing(old)).toBe(true);
+    await pass(0);
+    expect(asked.slice(2)).toEqual([`${old} thumbnail`]);
+    expect(photos.previewOf(old)).toBe(uriOf(old));
+  });
+
+  it('do not come once the screen closed, nor from another space', async () => {
+    const { store, photos, asked, connect, add, arrive, enter, leave } = setup();
+    const id = add();
+    const old = arrive(id);
+    replaced(store, old);
+    photos.preview(old)();
+    connect();
+    await pass(60_000);
+    expect(asked).toEqual([]);
+    leave();
+    enter('space-2');
+    connect();
+    photos.preview(old);
+    await pass(60_000);
+    expect([asked, photos.replacedOf(id)]).toEqual([[], []]);
+  });
+
+  it('take the place of the one shown once recovered, which can be recovered in turn', async () => {
+    const { store, photos, connect, add, arrive, shown, own } = setup();
+    const id = add();
+    const [old, now] = [arrive(id, undefined, 1), arrive(id, undefined, 2)];
+    replaced(store, old);
+    connect();
+    photos.open(id);
+    photos.preview(old);
+    await pass(0);
+    expect(own(id)).toBe(uriOf(now));
+    expect(recoverPhoto(store, old, SPACE, Date.now())).toBe(true);
+    expect(shown(id)).toBe(uriOf(old)); // At once, as its thumbnail is here.
+    await pass(0);
+    expect(own(id)).toBe(uriOf(old));
+    expect(photos.replacedOf(id).map((photo) => photo.id)).toEqual([now]);
+    expect(recoverPhoto(store, now, SPACE, Date.now())).toBe(true);
+    expect(shown(id)).toBe(uriOf(now));
+  });
 });

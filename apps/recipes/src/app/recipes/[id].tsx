@@ -9,6 +9,7 @@ import { HeaderIconButton } from '@/components/navigation/header-icon-button';
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
 import { FavoriteButton } from '@/components/recipes/favorite-button';
 import { OpenRecipePhoto } from '@/components/recipes/open-recipe-photo';
+import { PreviousPhotosLink } from '@/components/recipes/previous-photos-link';
 import { ServingsStepper } from '@/components/recipes/servings-stepper';
 import { useLostRecipes } from '@/components/sync/app-sync';
 import { Heading } from '@/components/ui/heading';
@@ -107,6 +108,10 @@ function RecipeDetail({
         recipeId={recipe.id}
         title={recipe.title}
         photoUri={recipe.photoUri}
+        className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
+      />
+      <PreviousPhotosLink
+        recipeId={recipe.id}
         className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
       />
       <VStack space="lg" className={`mx-auto w-full ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}>

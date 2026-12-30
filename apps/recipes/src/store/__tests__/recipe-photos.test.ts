@@ -472,7 +472,7 @@ describe('a replaced photo', () => {
     const { store, old } = await setUp();
     const [{ replacedAt } = { replacedAt: 0 }] = replacedPhotos(store, SPACE);
     const offered = (day: number) =>
-      photosToRecover(store, SPACE, replacedAt + day * DAY).map(({ id }) => id);
+      photosToRecover(replacedPhotos(store, SPACE), replacedAt + day * DAY).map(({ id }) => id);
     expect([offered(0), offered(29.9), offered(30.1)]).toEqual([[old], [old], []]);
     expect(recoverPhoto(store, old, SPACE, now())).toBe(true);
   });
@@ -530,7 +530,9 @@ describe('a replaced photo', () => {
       expect(deleted).toEqual([x]);
       expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([undefined, undefined]);
       for (const { store } of [one, two]) {
-        expect(photosToRecover(store, SPACE, now()).map(({ id }) => id)).toEqual([y]);
+        expect(photosToRecover(replacedPhotos(store, SPACE), now()).map(({ id }) => id)).toEqual([
+          y,
+        ]);
       }
       expect(recoverPhoto(one.store, y, SPACE, now())).toBe(true);
       expect(shownOn(one, recipeId)).toBe(y);
