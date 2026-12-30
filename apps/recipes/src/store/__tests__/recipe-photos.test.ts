@@ -12,6 +12,7 @@ import { moveToRecentlyDeleted } from '../recently-deleted';
 import {
   capPickDates,
   deleteReplacedPhotos,
+  keepDownloaded,
   photosToRecover,
   photosToSend,
   type PhotoToSend,
@@ -1053,6 +1054,22 @@ describe('a photo that was replaced before it went up', () => {
     send(one);
     exchange();
     expect(shownOn(two, recipeId)).toBeUndefined();
+    expect(replacedPhotos(two.store, SPACE).map(({ id }) => id)).toEqual([first]);
+  });
+
+  it('does not come back over the one of another device, although it was picked later', () => {
+    const { one, two, recipeId, exchange } = household();
+    const other = pick(two, recipeId);
+    send(two);
+    const first = pick(one, recipeId);
+    change(one, recipeId, '', `photo:${first}`); // It never went up.
+    exchange();
+    expect(shownOn(one, recipeId)).toBe(other);
+    // It is downloaded, so the recipe has a photo here.
+    keepDownloaded(one.store, recipeId, { photoId: other, photoUri: `photo:${other}` }, SPACE);
+    expect(send(one).map(({ photoId }) => photoId)).toEqual([first]);
+    exchange();
+    expect([shownOn(one, recipeId), shownOn(two, recipeId)]).toEqual([other, other]);
     expect(replacedPhotos(two.store, SPACE).map(({ id }) => id)).toEqual([first]);
   });
 

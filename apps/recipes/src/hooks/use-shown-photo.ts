@@ -7,7 +7,7 @@ export const CloudPhotosContext = createContext<CloudPhotos | undefined>(undefin
 
 const noWatch = () => () => undefined;
 
-function useCloudPhotos<Value extends string | number>(
+function useCloudPhotos<Value extends string | number | boolean>(
   read: (photos?: CloudPhotos) => Value,
 ): Value {
   const photos = useContext(CloudPhotosContext);
@@ -19,7 +19,14 @@ function useCloudPhotos<Value extends string | number>(
 export const useShownPhoto = (recipeId: string, photoUri: string): string =>
   useCloudPhotos((photos) => photos?.uriOf(recipeId, photoUri) ?? photoUri);
 
-/** The same for the recipe's screen, which brings the full photo while it is open. */
+/** Whether photos of this device stay only here because no more fit in the cloud. */
+export const useIsPhotoSpaceFull = (): boolean =>
+  useCloudPhotos((photos) => photos?.isFull() ?? false);
+
+/** How many photos are only on this device; 0 while they are just going up. */
+export const usePhotosLeft = (): number => useCloudPhotos((photos) => photos?.photosLeft() ?? 0);
+
+/** `useShownPhoto` for the recipe's screen, which brings the full photo while it is open. */
 export function useOpenPhoto(
   recipeId: string,
   photoUri: string,

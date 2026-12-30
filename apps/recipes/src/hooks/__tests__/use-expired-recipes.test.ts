@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 
 import type { MembershipState } from '@/lib/sync/membership';
 import { createFirstSyncMark, createSyncAccess } from '@/lib/sync/sync-access';
-import { deleteExpired } from '@/store/delete-expired';
+import { deleteExpired, deleteExpiredPhotos } from '@/store/delete-expired';
 import { renderHook } from '@/test-utils/render-hook';
 
 import { useExpiredRecipes } from '../use-expired-recipes';
@@ -17,6 +17,7 @@ const mockNow: { membership: MembershipState; tellUpToDate: OnUpToDate; deleted:
 jest.mock('@/store/delete-expired', () => ({
   LOOK_EVERY_MS: 3_600_000,
   deleteExpired: jest.fn(async () => []),
+  deleteExpiredPhotos: jest.fn(async () => []),
 }));
 jest.mock('@/lib/chef/device-storage', () => ({ deviceStorage: {} }));
 jest.mock('@/store/store-provider', () => ({
@@ -51,6 +52,7 @@ let tellActive: (state: 'active') => void;
 beforeEach(() => {
   jest.useFakeTimers({ now: 1_000 });
   look.mockClear();
+  jest.mocked(deleteExpiredPhotos).mockClear();
   tellActive = () => undefined;
   Object.assign(mockNow, { membership: { status: 'none' }, deleted: [] });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
@@ -96,4 +98,6 @@ it('in a space only looks when told that all is here, by the clock of the server
   isStillUpToDate = false;
   expect(readClock()).toBeUndefined();
   await hook.unmount();
+  // The replaced photos too, which out of a space nobody else would hear of.
+  expect(deleteExpiredPhotos).toHaveBeenCalledTimes(look.mock.calls.length);
 });

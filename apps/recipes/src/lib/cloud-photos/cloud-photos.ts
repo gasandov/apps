@@ -2,18 +2,26 @@ import type { AppStore } from '@/store/create-store';
 import type { DeviceStorage } from '@/store/device-storage';
 import { isPhotoIn, photoCells } from '@/store/photo-places';
 import { hasRecipe } from '@/store/recently-deleted';
-import { type CloudPhotoOfRecipe, keepDownloaded, photosToShow } from '@/store/recipe-photos';
+import {
+  type CloudPhotoOfRecipe,
+  keepDownloaded,
+  photosToSend,
+  photosToShow,
+} from '@/store/recipe-photos';
 import { isPhotoUsed } from '@/store/recipes';
+
+import { setRealTimer } from '@/sync/waits';
 
 import { KEPT_PHOTO_PREFIX, photoIdOf, type PhotoSize } from '../photo-files';
 
-import type { PhotoFile } from './client';
+import type { PhotoBytes, PhotoFile } from './client';
 import {
   createDownloads,
   type DownloadsOptions,
   type PhotoKeeper,
   type PhotoSource,
 } from './downloads';
+import { createUploads, type UploadTarget } from './uploads';
 
 /** The photos kept on this device, those of the cloud under their id. */
 export type DevicePhotos = PhotoKeeper &
@@ -21,6 +29,8 @@ export type DevicePhotos = PhotoKeeper &
     /** The URI that a kept photo has here, for `usePhotoSource` and `photoUri`. */
     uriOf: (photoId: string) => string;
     list: () => Promise<readonly PhotoFile[]>;
+    /** Undefined if it isn't here. */
+    read: (file: PhotoFile) => Promise<Uint8Array<ArrayBuffer> | undefined>;
     /** Both files. A failure only leaves strays. */
     remove: (photoId: string) => void;
   }>;
@@ -42,13 +52,20 @@ export type CloudPhotosOptions = Readonly<{
   timing?: Pick<DownloadsOptions, 'now' | 'setTimer' | 'random'>;
 }>;
 
+/** The most that the server takes for a thumbnail. */
+const MAX_THUMBNAIL = 500_000;
+
+/** A photo just picked goes up in less, and there is nothing to say. */
+export const LATE_MS = 20_000;
+
 /** An id comes from another device, and goes into an address and the name of a file. */
 const isPhotoId = (id: string) => photoIdOf(`${KEPT_PHOTO_PREFIX}${id}`) === id;
 
 /**
  * The photos that other devices picked: which one each recipe shows here, and getting those that
  * this device lacks (task S8.4). Thumbnails come by themselves, and each full photo when its recipe
- * is opened. While no recipe has a row in `recipePhotos`, it does nothing at all.
+ * is opened. While no recipe has a row in `recipePhotos`, it downloads nothing and doesn't even look.
+ * And it sends those that only this device has (task S8.5, `uploads.ts`).
  *
  * What is shown goes away only once what takes its place is here. The files are what says whether a
  * photo is here, not a note of ours, so one that the browser cleared is downloaded again.
@@ -66,6 +83,11 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
   let isDirty = false;
   /** How many asked for all the full photos. */
   let bringing = 0;
+  /** How many photos only this device has. */
+  let left = 0;
+  /** For longer than `LATE_MS` there has always been some. */
+  let isLate = false;
+  let cancelLate: (() => void) | undefined;
 
   const recipes = () => (known ??= photosToShow(store, spaceId));
   const has = (photoId: string, size: PhotoSize) => kept?.[size].has(photoId) === true;
@@ -128,6 +150,29 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     onChange: tell,
   });
 
+  async function readBoth(photoUri: string): Promise<PhotoBytes | undefined> {
+    const photoId = photoIdOf(photoUri) ?? '';
+    const full = await device.read({ photoId, size: 'full' });
+    if (full === undefined) {
+      return undefined;
+    }
+    // One that lost its thumbnail is its own, if it is small enough.
+    const small = full.length <= MAX_THUMBNAIL ? full : undefined;
+    const thumbnail = (await device.read({ photoId, size: 'thumbnail' })) ?? small;
+    return thumbnail && { full, thumbnail };
+  }
+
+  const uploads = createUploads({
+    ...timing,
+    store,
+    read: readBoth,
+    inTurn: (photoId, signal, action) => device.inTurn({ photoId, size: 'full' }, signal, action),
+    onChange() {
+      countLeft();
+      tell();
+    },
+  });
+
   function tell() {
     [...watchers].forEach((watcher) => watcher());
   }
@@ -167,7 +212,33 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     }
   }
 
+  /** It goes through all the recipes, so only once after each change, and not when it is read. */
+  function countLeft() {
+    const before = left;
+    const time = (timing?.now ?? Date.now)();
+    left =
+      spaceId === undefined
+        ? 0
+        : photosToSend(store, spaceId, time).filter(({ photoId }) => !uploads.isLost(photoId))
+            .length;
+    if (left === 0) {
+      cancelLate?.();
+      cancelLate = undefined;
+      isLate = false;
+    } else if (!isLate) {
+      cancelLate ??= (timing?.setTimer ?? setRealTimer)(() => {
+        isLate = true;
+        tell();
+      }, LATE_MS);
+    }
+    if (left !== before) {
+      tell();
+    }
+  }
+
   function look() {
+    countLeft();
+    uploads.look();
     if (recipes().size === 0) {
       return;
     }
@@ -280,6 +351,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
       const listeners = [
         store.addTableListener('recipePhotos', noteChange),
         store.addTableListener('photoPlaces', noteChange),
+        store.addTableListener('photosWaiting', noteChange),
         store.addRowIdsListener('recipes', noteChange),
         store.addCellListener(
           'recipes',
@@ -308,6 +380,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
       return () => {
         spaceId = undefined;
         downloads.changeSpace();
+        uploads.leave();
         changed();
       };
     },
@@ -342,6 +415,12 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
         refresh();
       };
     },
+    /** While up to date with that space: the photos of this device go up. Returns how to stop. */
+    upload: (target: UploadTarget): (() => void) => uploads.connect(target),
+    /** Whether photos of this device stay only here because no more fit in the cloud. */
+    isFull: uploads.isFull,
+    /** How many are only on this device; 0 while they are just going up. */
+    photosLeft: (): number => (isLate || uploads.isFull() ? left : 0),
     /** Someone looks at a recipe, so its full photo is wanted. Returns how to say that it closed. */
     open(recipeId: string): () => void {
       opened.set(recipeId, (opened.get(recipeId) ?? 0) + 1);

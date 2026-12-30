@@ -9,8 +9,9 @@ import { moveToRecentlyDeleted } from '@/store/recently-deleted';
 import { pastaInput } from '@/store/__tests__/helpers';
 
 import { photoIdOf } from '../../photo-files';
-import type { PhotoAnswer, PhotoFile } from '../client';
-import { createCloudPhotos, type DevicePhotos } from '../cloud-photos';
+import type { PhotoAnswer, PhotoFile, UploadAnswer } from '../client';
+import { createCloudPhotos, type DevicePhotos, LATE_MS } from '../cloud-photos';
+import type { UploadTarget } from '../uploads';
 
 const SPACE = 'space-1';
 const BYTES = new Uint8Array([1]);
@@ -42,6 +43,7 @@ function setup({ store = createAppStore() }: Readonly<{ store?: AppStore }> = {}
     },
     isKept: async (file) => files.has(nameOf(file)),
     keep: async (file) => void files.add(nameOf(file)),
+    read: async (file) => (files.has(nameOf(file)) ? BYTES : undefined),
     remove(photoId) {
       files.delete(nameOf({ photoId, size: 'full' }));
       files.delete(nameOf({ photoId, size: 'thumbnail' }));
@@ -387,4 +389,57 @@ it('tells once of a change of many recipes', async () => {
     );
   });
   expect(watcher).toHaveBeenCalledTimes(1);
+});
+
+describe('the photos that are only on this device', () => {
+  const target = (answer: UploadAnswer): UploadTarget => ({
+    spaceId: SPACE,
+    send: async () => answer,
+    serverNow: () => Date.now(),
+    hasRoom: () => true,
+  });
+  const addOwn = ({ add, keepBoth }: ReturnType<typeof setup>) => {
+    const photoId = randomUUID();
+    keepBoth(photoId);
+    add(uriOf(photoId));
+  };
+
+  it('are counted once they take a while, and not for one that is just going up', async () => {
+    const all = setup();
+    const { photos } = all;
+    photos.upload(target('stored'));
+    addOwn(all);
+    const seen: number[] = [];
+    photos.watch(() => void seen.push(photos.photosLeft()));
+    await pass(2 * LATE_MS);
+    expect([photos.photosLeft(), Math.max(0, ...seen)]).toEqual([0, 0]);
+    photos.upload(target('unavailable'));
+    [1, 2, 3].forEach(() => addOwn(all));
+    await pass(LATE_MS - 1);
+    expect(photos.photosLeft()).toBe(0);
+    await pass(1);
+    expect(photos.photosLeft()).toBe(3);
+    photos.upload(target('stored'));
+    await pass(10 * 60_000);
+    expect(photos.photosLeft()).toBe(0);
+  });
+
+  it('are counted at once if they do not fit, and no longer after leaving', async () => {
+    const all = setup();
+    addOwn(all);
+    all.photos.upload(target('full'));
+    await pass(0);
+    expect([all.photos.isFull(), all.photos.photosLeft()]).toEqual([true, 1]);
+    all.leave();
+    await pass(2 * LATE_MS);
+    expect(all.photos.photosLeft()).toBe(0);
+  });
+
+  it('do not count the ones without files, which nothing can send', async () => {
+    const all = setup();
+    all.add(uriOf(randomUUID()));
+    all.photos.upload(target('stored'));
+    await pass(2 * LATE_MS);
+    expect(all.photos.photosLeft()).toBe(0);
+  });
 });

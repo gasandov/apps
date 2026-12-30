@@ -59,7 +59,7 @@ export const es = {
       /** Many recipes never had a photo, so it only says what happens if there is one elsewhere. */
       photosElsewhere: 'Si alguna foto está solo en otro dispositivo, no va en esta copia.',
       otherDevices:
-        'Solo incluye las fotos que están en este dispositivo. Para guardar las de tus otros dispositivos, haz una copia en cada uno.',
+        'Solo incluye las fotos que ya están en este dispositivo. Si acabas de agregar una en otro, espera a verla aquí y haz otra copia.',
       linkedPhotos: (count: number) =>
         count === 1
           ? 'Además, 1 foto es un enlace a un sitio web: no está en el archivo y depende de ese sitio.'
@@ -140,7 +140,7 @@ export const es = {
       title: '¿Restaurar esta copia?',
       madeOn: (day: string, year: number) => `Copia del ${day} de ${year}.`,
       nothingDeleted: 'No se eliminará ninguna receta.',
-      synced: 'El cambio llegará a todos tus dispositivos sincronizados, pero sin las fotos.',
+      synced: 'El cambio llegará a todos tus dispositivos sincronizados.',
       /** On a device that isn't connected: what it restores may be deleted when it joins. */
       joinFirst: {
         title: '¿Tienes recetas en otro dispositivo?',
@@ -294,18 +294,18 @@ export const es = {
     synced: {
       browser: {
         where:
-          'Tus recetas, menús, lista del súper y fotos se guardan en este navegador. Las recetas, los menús y la lista del súper que ya se sincronizaron también están en la nube.',
-        loss: 'Si borras los datos del navegador, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás necesitas tu código. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
+          'Tus recetas, menús, lista del súper y fotos se guardan en este navegador. Todo eso está también en la nube, menos lo que falte por sincronizar.',
+        loss: 'Si borras los datos del navegador, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás necesitas tu código. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
         /** On a device that got in with Google. */
         lossWithoutCode:
-          'Si borras los datos del navegador, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
+          'Si borras los datos del navegador, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
       },
       phone: {
         where:
-          'Tus recetas, menús, lista del súper y fotos se guardan en este dispositivo. Las recetas, los menús y la lista del súper que ya se sincronizaron también están en la nube.',
-        loss: 'Si desinstalas la app, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás guarda tu código.',
+          'Tus recetas, menús, lista del súper y fotos se guardan en este dispositivo. Todo eso está también en la nube, menos lo que falte por sincronizar.',
+        loss: 'Si desinstalas la app, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás guarda tu código.',
         lossWithoutCode:
-          'Si desinstalas la app, perderás las fotos, las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo.',
+          'Si desinstalas la app, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo.',
       },
     },
     used: ({ amount, unit }: RoundedSpace) =>
@@ -332,11 +332,11 @@ export const es = {
         browser: {
           title: 'Tus recetas también se guardan en este navegador',
           message:
-            'Si borras sus datos, perderás las fotos y lo que falte por sincronizar. Al tocar «Entendido», el navegador puede pedirte permiso para conservarlos.',
+            'Si borras sus datos, perderás lo que falte por sincronizar. Al tocar «Entendido», el navegador puede pedirte permiso para conservarlos.',
         },
         phone: {
           title: 'Tus recetas también se guardan en este dispositivo',
-          message: 'Si desinstalas la app, perderás las fotos y lo que falte por sincronizar.',
+          message: 'Si desinstalas la app, perderás lo que falte por sincronizar.',
         },
       },
     },
@@ -856,12 +856,27 @@ export const es = {
   sync: {
     section: 'Sincronizar entre dispositivos',
     intro:
-      'Ten las mismas recetas, menús y lista del súper en todos tus dispositivos. No necesitas una cuenta, solo un código. Se guarda una copia en la nube.',
+      'Ten las mismas recetas, fotos, menús y lista del súper en todos tus dispositivos. No necesitas una cuenta, solo un código. Se guarda una copia en la nube.',
     /** Instead of `intro`, where people can get in with Google. */
     introWithGoogle:
-      'Ten las mismas recetas, menús y lista del súper en todos tus dispositivos. Puedes usar tu cuenta de Google o un código. Se guarda una copia en la nube.',
+      'Ten las mismas recetas, fotos, menús y lista del súper en todos tus dispositivos. Puedes usar tu cuenta de Google o un código. Se guarda una copia en la nube.',
     staysHere:
-      'Por ahora, las fotos se quedan en cada dispositivo. Las conversaciones con CHEF tampoco se sincronizan.',
+      'Las fotos se sincronizan después de las recetas, también con datos móviles. Las conversaciones con CHEF se quedan en cada dispositivo.',
+    /** Once for each space, when its photos or those of everyone reach their limit. */
+    photosFull: {
+      title: 'Las fotos nuevas se quedan en este dispositivo',
+      message:
+        'Ya no caben más fotos en la nube, así que tus otros dispositivos no las verán. Tus recetas se siguen sincronizando y no se borró ninguna foto.',
+    },
+    /** In Ajustes, when they take more than a moment. */
+    photosLeft: (count: number) =>
+      count === 1
+        ? 'Falta 1 foto por subir. Por ahora está solo en este dispositivo.'
+        : `Faltan ${count} fotos por subir. Por ahora están solo en este dispositivo.`,
+    photosDoNotFit: (count: number) =>
+      count === 1
+        ? '1 foto no cabe en la nube y está solo en este dispositivo. Guarda una copia para no perderla.'
+        : `${count} fotos no caben en la nube y están solo en este dispositivo. Guarda una copia para no perderlas.`,
     create: 'Crear un código',
     join: 'Tengo un código',
     continueWithGoogle: 'Continuar con Google',
@@ -899,7 +914,7 @@ export const es = {
     createDialog: {
       title: 'Crear un código',
       intro:
-        'Subiremos una copia de tus recetas, menús y lista del súper a la nube. Con el código conectarás tus otros dispositivos.',
+        'Subiremos una copia de tus recetas, fotos, menús y lista del súper a la nube. Con el código conectarás tus otros dispositivos.',
       confirm: 'Crear código',
       pending: 'Creando…',
       doneTitle: 'Este es tu código',
@@ -910,7 +925,7 @@ export const es = {
     joinDialog: {
       title: 'Escribe tu código',
       combine:
-        'Se juntarán las recetas, los menús y la lista del súper de este dispositivo con los de tus otros dispositivos. Después, lo que cambies o elimines en uno cambiará en todos.',
+        'Se juntarán las recetas, las fotos, los menús y la lista del súper de este dispositivo con los de tus otros dispositivos. Después, lo que cambies o elimines en uno cambiará en todos.',
       // «Es posible»: a sample recipe deleted here comes back instead (decision 0024).
       deletedBefore:
         'Si una receta estaba también en esos dispositivos y la eliminaste en ellos, se eliminará aquí. Si la eliminaste aquí, es posible que se elimine en ellos. Las que creaste aquí y no has sincronizado se conservarán.',
@@ -1079,9 +1094,9 @@ export const es = {
     deleteDialog: {
       title: '¿Eliminar tus datos de la nube?',
       cloud:
-        'Se borrará la copia de tus recetas, menús y lista del súper que está en la nube, y tu código dejará de funcionar. No se puede deshacer.',
+        'Se borrará la copia de tus recetas, fotos, menús y lista del súper que está en la nube, y tu código dejará de funcionar. No se puede deshacer.',
       cloudWithGoogle:
-        'Se borrará la copia de tus recetas, menús y lista del súper que está en la nube. Ya no podrás entrar a ella con tu código ni con Google. No se puede deshacer.',
+        'Se borrará la copia de tus recetas, fotos, menús y lista del súper que está en la nube. Ya no podrás entrar a ella con tu código ni con Google. No se puede deshacer.',
       devices:
         'Todos tus dispositivos dejarán de sincronizarse. Cada uno conservará las recetas y fotos que tiene.',
       pending: 'Lo que un dispositivo todavía no haya recibido se quedará solo donde está.',

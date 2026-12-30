@@ -64,6 +64,13 @@ describe('firstNotice', () => {
     expect(firstNotice({ storage, hasSyncProblem: false, hasLostRecipes: false })).toBe('storage');
   });
 
+  it('says last of all that no more photos fit', () => {
+    const none = { storage: undefined, hasSyncProblem: false, hasLostRecipes: false } as const;
+    expect(firstNotice({ ...none, hasPhotosFull: true })).toBe('photosFull');
+    expect(firstNotice({ ...none, storage: 'lowSpace', hasPhotosFull: true })).toBe('storage');
+    expect(firstNotice({ ...all, storage: undefined, hasPhotosFull: true })).toBe('lostRecipes');
+  });
+
   it('is none if there is nothing to say', () => {
     expect(
       firstNotice({ storage: undefined, hasSyncProblem: false, hasLostRecipes: false }),
