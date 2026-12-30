@@ -19,7 +19,9 @@ export function CloudPhotosProvider({ children }: Readonly<PropsWithChildren>) {
   const { whenSaved } = useDeviceStorage();
   const membership = useMembership();
   const { state } = useSync();
-  const isSynced = state.status === 'synced';
+  // A space full of recipes still gives its photos, and whoever leaves it needs them all first.
+  const mayDownload =
+    state.status === 'synced' || (state.status === 'stopped' && state.reason === 'spaceFull');
   const isSettled = isUpToDate(state);
   const [photos] = useState(() => createCloudPhotos({ store, whenSaved, device: devicePhotos }));
   const spaceId = membership.status === 'member' ? membership.id : undefined;
@@ -37,7 +39,7 @@ export function CloudPhotosProvider({ children }: Readonly<PropsWithChildren>) {
   useEffect(() => photos.enter(spaceId), [photos, spaceId]);
   useEffect(
     () =>
-      isSynced && spaceId !== undefined
+      mayDownload && spaceId !== undefined
         ? photos.connect({
             async ask(file, signal) {
               const token = appMembership.tokenOf(spaceId);
@@ -48,7 +50,7 @@ export function CloudPhotosProvider({ children }: Readonly<PropsWithChildren>) {
             serverNow: () => access?.serverNow?.(),
           })
         : undefined,
-    [photos, spaceId, access, isSynced],
+    [photos, spaceId, access, mayDownload],
   );
 
   // Only while no recipe waits to go up or to be saved: they always go first.

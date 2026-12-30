@@ -291,6 +291,25 @@ describe('the photos of other devices', () => {
     expect(mockStore.now?.getCell('recipes', 'mole', 'photoUri')).toBe(`photo:${photoId}`);
   });
 
+  it('still come from a space full of recipes, which is left only with them', async () => {
+    const [photoId = ''] = PHOTOS;
+    const { become } = await openMember();
+    await act(async () => {
+      mockStore.now?.setRow('recipes', 'mole', { title: 'Mole' });
+      mockStore.now?.setRow('photoPlaces', photoId, { space: 'one' });
+      const row = { recipeId: 'mole', pickedAt: 1, replacedAt: null };
+      mockStore.now?.setRow('recipePhotos', photoId, row);
+    });
+    await become({ status: 'stopped', reason: 'revoked' });
+    await settle();
+    expect(mockFetch).not.toHaveBeenCalled();
+    await become({ status: 'stopped', reason: 'spaceFull' });
+    await settle();
+    expect(mockFetch.mock.calls.map(([address]) => address)).toEqual([
+      `https://api.test/photos/${photoId}/thumbnail`,
+    ]);
+  });
+
   it('of another space are not asked for', async () => {
     const { become } = await openMember();
     await become(SYNCED);
