@@ -363,7 +363,10 @@ export function photoSent(
   spaceId: string,
   now: number,
 ): void {
-  const isRemoved = store.getCell('recipes', recipeId, 'photoUri') === '';
+  const own = store.getCell('recipes', recipeId, 'photoUri');
+  // Also if another device picked one since: this one must not come back over it.
+  const isLeftBehind = store.hasRow(WAITING, photoId) && photoIdOf(own ?? '') !== photoId;
+  const isRemoved = own === '' || isLeftBehind;
   const [known] = readPhotos(store, [photoId]); // From another space, or it was already told.
   store.transaction(() => {
     if (photoCells(store, photoId) === undefined) {

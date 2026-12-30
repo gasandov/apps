@@ -2,6 +2,7 @@ import { Platform } from 'react-native';
 
 import { BackupSection } from '@/components/backup/backup-section';
 import { Icon } from '@/components/icon';
+import { PhotosLeft } from '@/components/sync/photos-left';
 import { Heading } from '@/components/ui/heading';
 import { HStack } from '@/components/ui/hstack';
 import { Text } from '@/components/ui/text';
@@ -39,6 +40,7 @@ export function StorageCard() {
       <Heading size="lg">{strings.section}</Heading>
       <Text>{where}</Text>
       <Text className="text-muted-foreground">{loss}</Text>
+      <PhotosLeft />
       {spaceUse ? <Text>{strings.used(roundSpace(spaceUse.usedBytes))}</Text> : null}
       {spaceUse && isSpaceLow(spaceUse) ? (
         <HStack space="md" className="items-center" role="status">

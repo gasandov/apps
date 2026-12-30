@@ -60,9 +60,9 @@ export type UploadAnswer =
   | 'daily_limit'
   /** This device is no longer in the space. */
   | 'revoked'
-  /** It will never take this one, or not for some hours. */
+  /** It doesn't take this photo, and others may go up. */
   | 'refused'
-  /** No answer, or a server with problems. The same can be sent again. */
+  /** No answer, or one that would be the same for any photo. The same can be sent again. */
   | 'unavailable';
 
 /**
@@ -79,8 +79,14 @@ function uploadAnswerOf(status: number): UploadAnswer {
       return 'daily_limit';
     case 507:
       return 'full';
+    case 400:
+    case 409:
+    case 413:
+    case 415:
+      return 'refused';
     default:
-      return status >= 400 && status < 500 ? 'refused' : 'unavailable';
+      // Also a 404 of an older API, or what something in between answers: no photo would go up.
+      return 'unavailable';
   }
 }
 

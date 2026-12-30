@@ -27,6 +27,9 @@ export const useShownPhoto = (recipeId: string, photoUri: string): string =>
 export const useIsPhotoSpaceFull = (): boolean =>
   useCloudPhotos((photos) => photos?.isFull() ?? false);
 
+/** How many photos are only on this device; 0 while they are just going up. */
+export const usePhotosLeft = (): number => useCloudPhotos((photos) => photos?.photosLeft() ?? 0);
+
 /** `useShownPhoto` for the recipe's screen, which brings the full photo while it is open. */
 export function useOpenPhoto(
   recipeId: string,

@@ -295,17 +295,17 @@ export const es = {
       browser: {
         where:
           'Tus recetas, menús, lista del súper y fotos se guardan en este navegador. Todo eso está también en la nube, menos lo que falte por sincronizar.',
-        loss: 'Si borras los datos del navegador, perderás las conversaciones con CHEF y lo que falte por sincronizar, como las fotos más recientes. Para recuperar lo demás necesitas tu código. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
+        loss: 'Si borras los datos del navegador, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás necesitas tu código. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
         /** On a device that got in with Google. */
         lossWithoutCode:
-          'Si borras los datos del navegador, perderás las conversaciones con CHEF y lo que falte por sincronizar, como las fotos más recientes. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
+          'Si borras los datos del navegador, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo. Algunos navegadores también borran los datos si pasas tiempo sin abrir la app.',
       },
       phone: {
         where:
           'Tus recetas, menús, lista del súper y fotos se guardan en este dispositivo. Todo eso está también en la nube, menos lo que falte por sincronizar.',
-        loss: 'Si desinstalas la app, perderás las conversaciones con CHEF y lo que falte por sincronizar, como las fotos más recientes. Para recuperar lo demás guarda tu código.',
+        loss: 'Si desinstalas la app, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para recuperar lo demás guarda tu código.',
         lossWithoutCode:
-          'Si desinstalas la app, perderás las conversaciones con CHEF y lo que falte por sincronizar, como las fotos más recientes. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo.',
+          'Si desinstalas la app, perderás las conversaciones con CHEF y lo que falte por sincronizar. Para poder recuperar lo demás, genera un código en «Sincronizar entre dispositivos» y guárdalo.',
       },
     },
     used: ({ amount, unit }: RoundedSpace) =>
@@ -881,6 +881,15 @@ export const es = {
       message:
         'Ya no caben más fotos en la nube, así que tus otros dispositivos no las verán. Tus recetas se siguen sincronizando y no se borró ninguna foto.',
     },
+    /** In Ajustes, when they take more than a moment. */
+    photosLeft: (count: number) =>
+      count === 1
+        ? 'Falta 1 foto por subir. Por ahora está solo en este dispositivo.'
+        : `Faltan ${count} fotos por subir. Por ahora están solo en este dispositivo.`,
+    photosDoNotFit: (count: number) =>
+      count === 1
+        ? '1 foto no cabe en la nube y está solo en este dispositivo. Guarda una copia para no perderla.'
+        : `${count} fotos no caben en la nube y están solo en este dispositivo. Guarda una copia para no perderlas.`,
     create: 'Crear un código',
     join: 'Tengo un código',
     continueWithGoogle: 'Continuar con Google',

@@ -170,3 +170,27 @@ it('sends a photo picked while connected', async () => {
   await pass(0);
   expect(sent).toEqual([photoId]);
 });
+
+it('stops for hours after some refused in a row, and then tries others first', async () => {
+  const { sent, state, connect, rows } = setup(50);
+  state.answer = async () => 'refused';
+  connect();
+  await pass(HOUR);
+  expect(sent).toHaveLength(3);
+  await pass(22 * HOUR);
+  expect(sent).toHaveLength(3 + 3); // One each 6 hours, and never the same in a day.
+  expect(new Set(sent).size).toBe(6);
+  state.answer = async (photoId) => (sent.indexOf(photoId) < 3 ? 'refused' : 'stored');
+  await pass(48 * HOUR);
+  expect(rows()).toHaveLength(47); // The three that are bad don't stop the others.
+});
+
+it('knows which photos have no files here', async () => {
+  const { uploads, state, photoIds, connect, onChange } = setup(2);
+  const [gone = '', good = ''] = photoIds;
+  state.lost.add(`photo:${gone}`);
+  connect();
+  await pass(HOUR);
+  expect([uploads.isLost(gone), uploads.isLost(good)]).toEqual([true, false]);
+  expect(onChange).toHaveBeenCalledTimes(1);
+});

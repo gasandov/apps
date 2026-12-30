@@ -5,11 +5,14 @@ import { hasRecipe } from '@/store/recently-deleted';
 import {
   type CloudPhotoOfRecipe,
   keepDownloaded,
+  photosToSend,
   photosToShow,
   type ReplacedPhoto,
   replacedByRecipe,
 } from '@/store/recipe-photos';
 import { isPhotoUsed } from '@/store/recipes';
+
+import { setRealTimer } from '@/sync/waits';
 
 import { KEPT_PHOTO_PREFIX, photoIdOf, type PhotoSize } from '../photo-files';
 
@@ -54,6 +57,9 @@ export type CloudPhotosOptions = Readonly<{
 /** The most that the server takes for a thumbnail. */
 const MAX_THUMBNAIL = 500_000;
 
+/** A photo just picked goes up in less, and there is nothing to say. */
+export const LATE_MS = 20_000;
+
 /** An id comes from another device, and goes into an address and the name of a file. */
 const NO_PHOTOS: readonly ReplacedPhoto[] = [];
 
@@ -84,6 +90,11 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
   let isDirty = false;
   /** How many asked for all the full photos. */
   let bringing = 0;
+  /** How many photos only this device has. */
+  let left = 0;
+  /** For longer than `LATE_MS` there has always been some. */
+  let isLate = false;
+  let cancelLate: (() => void) | undefined;
 
   const recipes = () => (known ??= photosToShow(store, spaceId));
   const allReplaced = () => (replaced ??= replacedByRecipe(store, spaceId));
@@ -170,7 +181,10 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     store,
     read: readBoth,
     inTurn: (photoId, signal, action) => device.inTurn({ photoId, size: 'full' }, signal, action),
-    onChange: tell,
+    onChange() {
+      countLeft();
+      tell();
+    },
   });
 
   function tell() {
@@ -214,7 +228,32 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     }
   }
 
+  /** It goes through all the recipes, so only once after each change, and not when it is read. */
+  function countLeft() {
+    const before = left;
+    const time = (timing?.now ?? Date.now)();
+    left =
+      spaceId === undefined
+        ? 0
+        : photosToSend(store, spaceId, time).filter(({ photoId }) => !uploads.isLost(photoId))
+            .length;
+    if (left === 0) {
+      cancelLate?.();
+      cancelLate = undefined;
+      isLate = false;
+    } else if (!isLate) {
+      cancelLate ??= (timing?.setTimer ?? setRealTimer)(() => {
+        isLate = true;
+        tell();
+      }, LATE_MS);
+    }
+    if (left !== before) {
+      tell();
+    }
+  }
+
   function look() {
+    countLeft();
     uploads.look();
     if (recipes().size === 0) {
       return;
@@ -328,6 +367,7 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
       const listeners = [
         store.addTableListener('recipePhotos', noteChange),
         store.addTableListener('photoPlaces', noteChange),
+        store.addTableListener('photosWaiting', noteChange),
         store.addRowIdsListener('recipes', noteChange),
         store.addCellListener(
           'recipes',
@@ -416,6 +456,8 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
         }
       };
     },
+    /** How many are only on this device; 0 while they are just going up. */
+    photosLeft: (): number => (isLate || uploads.isFull() ? left : 0),
     /** Someone looks at a recipe, so its full photo is wanted. Returns how to say that it closed. */
     open(recipeId: string): () => void {
       opened.set(recipeId, (opened.get(recipeId) ?? 0) + 1);

@@ -7,6 +7,10 @@ import { DAY, HOUR, MINUTE, untilNextDay } from './waits';
 
 /** After each failure in a row; the last one from then on. Each try may count as one of the day. */
 const RETRIES = [MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR] as const;
+/** So many refused in a row, and the trouble may not be in the photos. */
+const REFUSED_IN_A_ROW = 3;
+/** Less than what each of them waits, so that others go first then. */
+const REFUSED_PAUSE_MS = 6 * HOUR;
 /** How often it looks again whether a photo fits, which goes through the whole space. */
 const PHOTOS_PER_WEIGHING = 10;
 
@@ -31,7 +35,7 @@ export type UploadsOptions = Readonly<{
     signal: AbortSignal,
     action: () => Promise<Result>,
   ) => Promise<Result>;
-  /** After a change of what `isFull` says. */
+  /** After a change of what `isFull` or `isLost` say. */
   onChange: () => void;
   /** Only tests change them. */
   now?: () => number;
@@ -66,6 +70,10 @@ export function createUploads({
   let pause = { until: 0, failures: 0 };
   /** Those that wait by themselves, by their id. */
   const waiting = new Map<string, number>();
+  /** Those whose files aren't here, by their id: there is nothing to send. */
+  const lost = new Set<string>();
+  /** In a row. Only one that goes up starts again, so each try after that pauses too. */
+  let refusals = 0;
   let sentSinceWeighing = 0;
   let cancelTimer: (() => void) | undefined;
 
@@ -100,6 +108,8 @@ export function createUploads({
       }
       const files = await read(photo.photoUri);
       if (files === undefined) {
+        lost.add(photoId);
+        onChange();
         return 'no_file';
       }
       const answer = await to.send(photoId, files, signal);
@@ -114,6 +124,7 @@ export function createUploads({
     switch (outcome) {
       case 'stored':
         pause = { until: 0, failures: 0 };
+        refusals = 0;
         setFull(false);
         return;
       case 'gone':
@@ -129,6 +140,11 @@ export function createUploads({
         setFull(true);
         return;
       case 'refused':
+        waiting.set(photoId, now() + DAY);
+        if (++refusals >= REFUSED_IN_A_ROW) {
+          pauseFor(REFUSED_PAUSE_MS);
+        }
+        return;
       case 'no_file':
         waiting.set(photoId, now() + DAY);
         return;
@@ -190,6 +206,8 @@ export function createUploads({
     look,
     /** Whether the photos of this device stay here because no more fit. */
     isFull: () => isFull,
+    /** Whether it found that the files of a photo aren't on this device. */
+    isLost: (photoId: string) => lost.has(photoId),
     /** Starts, until the function that it returns is called. One on its way then still ends. */
     connect(to: UploadTarget): () => void {
       target = to;
@@ -208,6 +226,8 @@ export function createUploads({
       [target, isSending, isOut] = [undefined, false, false];
       pause = { until: 0, failures: 0 };
       sentSinceWeighing = 0;
+      refusals = 0;
+      lost.clear();
       waiting.clear();
       setFull(false);
       look();
