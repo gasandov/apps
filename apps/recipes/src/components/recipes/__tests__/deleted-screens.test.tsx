@@ -74,6 +74,7 @@ jest.mock('@/components/icon', () => ({ Icon: mockNothing }));
 jest.mock('@/components/chef/recipe-chat-sheet', () => ({ RecipeChatSheet: mockNothing }));
 jest.mock('@/components/navigation/header-icon-button', () => ({ HeaderIconButton: mockNothing }));
 jest.mock('@/components/recipes/favorite-button', () => ({ FavoriteButton: mockNothing }));
+jest.mock('@/components/recipes/previous-photos-link', () => ({ PreviousPhotosLink: mockNothing }));
 jest.mock('@/components/recipes/recipe-photo', () => ({ RecipePhoto: mockNothing }));
 jest.mock('@/components/recipes/servings-stepper', () => ({ ServingsStepper: mockNothing }));
 jest.mock('@/components/sync/app-sync', () => ({ useLostRecipes: () => ({ forget: jest.fn() }) }));

@@ -694,6 +694,19 @@ export const es = {
     confirmSynced: 'También se eliminará en tus otros dispositivos.',
     cancel: 'Cancelar',
   },
+  /** The photos that a recipe had, of `/recipes/photos/[id]`. */
+  previousPhotos: {
+    title: 'Fotos anteriores',
+    link: (count: number) => `Fotos anteriores (${count})`,
+    intro:
+      'Son las fotos que cambiaste o quitaste en esta receta. Las guardamos 30 días. Si recuperas una, la que tiene ahora la receta pasa a esta lista cuando ya esté en la nube.',
+    offline: 'Podrás recuperarlas cuando este dispositivo se conecte.',
+    empty: 'Esta receta no tiene fotos anteriores.',
+    notHere: 'No pudimos descargar esta foto. Inténtalo más tarde.',
+    photo: (position: number, title: string) => `Foto anterior ${position} de «${title}»`,
+    recover: 'Recuperar',
+    recoverLabel: (position: number) => `Recuperar la foto anterior ${position}`,
+  },
   menu: {
     title: 'Menú semanal',
     previousWeek: 'Semana anterior',
@@ -861,7 +874,7 @@ export const es = {
     introWithGoogle:
       'Ten las mismas recetas, fotos, menús y lista del súper en todos tus dispositivos. Puedes usar tu cuenta de Google o un código. Se guarda una copia en la nube.',
     staysHere:
-      'Las fotos se sincronizan después de las recetas, también con datos móviles. Las conversaciones con CHEF se quedan en cada dispositivo.',
+      'Las fotos se sincronizan después de las recetas, también con datos móviles. Si cambias o quitas una, puedes recuperarla desde su receta durante 30 días. Las conversaciones con CHEF se quedan en cada dispositivo.',
     /** Once for each space, when its photos or those of everyone reach their limit. */
     photosFull: {
       title: 'Las fotos nuevas se quedan en este dispositivo',

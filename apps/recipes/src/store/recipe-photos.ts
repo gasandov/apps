@@ -466,9 +466,16 @@ export function replacedPhotos(store: AppStore, spaceId: string | undefined): Re
     .sort((a, b) => b.replacedAt - a.replacedAt || (a.id < b.id ? -1 : 1));
 }
 
-/** Those to offer: the ones whose 30 days aren't over. `recoverPhoto` takes any, as it may arrive late. */
-export const photosToRecover = (store: AppStore, spaceId: string, now: number): ReplacedPhoto[] =>
-  replacedPhotos(store, spaceId).filter(({ replacedAt }) => daysLeft(replacedAt, now) !== 0);
+/** `replacedPhotos` of each recipe, by its id. */
+export const replacedByRecipe = (
+  store: AppStore,
+  spaceId: string | undefined,
+): ReadonlyMap<string, readonly ReplacedPhoto[]> =>
+  groupBy(replacedPhotos(store, spaceId), ({ recipeId }) => recipeId);
+
+/** Those of `replacedPhotos` to offer: the ones whose 30 days aren't over. `recoverPhoto` takes any, as it may arrive late. */
+export const photosToRecover = (photos: readonly ReplacedPhoto[], now: number): ReplacedPhoto[] =>
+  photos.filter(({ replacedAt }) => daysLeft(replacedAt, now) !== 0);
 
 /**
  * Deletes for good some photos that were replaced, on every device. Merge it, as if it came from
