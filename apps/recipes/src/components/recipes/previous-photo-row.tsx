@@ -14,7 +14,7 @@ type PreviousPhotoRowProps = Readonly<{
   position: number;
   title: string;
   today: Date;
-  /** Undefined while this device isn't connected. */
+  /** Undefined while it can't be recovered, as without a connection. */
   onRecover?: () => void;
 }>;
 
@@ -48,7 +48,8 @@ export function PreviousPhotoRow({
       {/* They wrap, so that large text doesn't leave the card. */}
       <View className="flex-row flex-wrap items-center justify-between gap-3">
         <Text className="shrink">{days === undefined ? '' : es.deletedRecipes.daysLeft(days)}</Text>
-        {onRecover === undefined ? null : (
+        {/* Not one that can't be seen: the recipe would seem not to change. */}
+        {onRecover === undefined || uri === '' ? null : (
           <CardButton
             label={strings.recover}
             spokenLabel={strings.recoverLabel(position)}

@@ -60,9 +60,9 @@ const MAX_THUMBNAIL = 500_000;
 /** A photo just picked goes up in less, and there is nothing to say. */
 export const LATE_MS = 20_000;
 
-/** An id comes from another device, and goes into an address and the name of a file. */
 const NO_PHOTOS: readonly ReplacedPhoto[] = [];
 
+/** An id comes from another device, and goes into an address and the name of a file. */
 const isPhotoId = (id: string) => photoIdOf(`${KEPT_PHOTO_PREFIX}${id}`) === id;
 
 /**

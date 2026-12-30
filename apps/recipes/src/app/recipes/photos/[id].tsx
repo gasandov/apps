@@ -1,4 +1,5 @@
 import { useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
 import { ScrollView } from 'react-native';
 
 import { PAGE_PADDING_CLASS, PAGE_WIDTH_CLASS } from '@/components/page-width';
@@ -25,12 +26,13 @@ export default function PreviousPhotosScreen() {
   const params = useLocalSearchParams<{ id: string }>();
   const id = typeof params.id === 'string' ? params.id : '';
   const store = useAppStore();
-  const title = useRecipes()[id]?.title ?? '';
+  const recipe = useRecipes()[id];
   const today = useToday();
   const photos = usePreviousPhotos(id, today);
   const membership = useMembership();
   // A recovery made offline could arrive once the photo was deleted for good.
   const isConnected = useSync().state.status === 'synced';
+  const [isRecovered, setIsRecovered] = useState(false);
   const goBack = useGoBack({ pathname: '/recipes/[id]', params: { id } });
 
   function recover(photoId: string) {
@@ -38,6 +40,7 @@ export default function PreviousPhotosScreen() {
       return;
     }
     if (recoverPhoto(store, photoId, membership.id, nowOf(membership.access))) {
+      setIsRecovered(true); // Another press meanwhile would leave the recipe too.
       goBack(); // The recipe shows it.
     }
   }
@@ -47,8 +50,10 @@ export default function PreviousPhotosScreen() {
       className="flex-1 bg-background"
       contentContainerClassName={`w-full self-center gap-4 pb-14 pt-4 ${PAGE_WIDTH_CLASS} ${PAGE_PADDING_CLASS}`}
     >
-      {photos.length === 0 ? (
-        <Text className="text-muted-foreground">{strings.empty}</Text>
+      {recipe === undefined || photos.length === 0 ? (
+        <Text className="text-muted-foreground">
+          {recipe === undefined ? es.recipeDetail.notFound : strings.empty}
+        </Text>
       ) : (
         <>
           <Text className="text-muted-foreground">{strings.intro}</Text>
@@ -59,9 +64,9 @@ export default function PreviousPhotosScreen() {
                 key={photo.id}
                 photo={photo}
                 position={index + 1}
-                title={title}
+                title={recipe.title}
                 today={today}
-                onRecover={isConnected ? () => recover(photo.id) : undefined}
+                onRecover={isConnected && !isRecovered ? () => recover(photo.id) : undefined}
               />
             ))}
           </VStack>

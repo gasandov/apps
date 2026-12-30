@@ -113,6 +113,16 @@ it('offers those of the last 30 days, recovers one at once and goes back to the 
   expect(photoToShow(store, id, SPACE)).toEqual({ kind: 'remote', photoId: 'old' });
   expect(store.getCell('recipePhotos', 'now', 'replacedAt')).toEqual(expect.any(Number));
   expect(mockGoBack).toHaveBeenCalledTimes(1);
+  // While it goes back, another press would leave the recipe too.
+  expect(mockScreen.rows.at(-1)?.onRecover).toBeUndefined();
+});
+
+it('says that the recipe is not there if it was deleted meanwhile', async () => {
+  addPhoto('old', 20);
+  store.setCell('recipes', id, 'deletedAt', Date.now());
+  await open();
+  expect(mockScreen.rows).toEqual([]);
+  expect(mockScreen.texts).toEqual([es.recipeDetail.notFound]);
 });
 
 it('says why it can not recover any without a connection', async () => {
