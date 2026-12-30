@@ -46,6 +46,7 @@ jest.mock('@/hooks/use-today', () => {
   const today = new Date();
   return { useToday: () => today };
 });
+jest.mock('@/lib/uuid', () => ({ newId: () => jest.requireActual('crypto').randomUUID() }));
 jest.mock('@/store/store-provider', () => ({ useAppStore: () => mockNow.store }));
 jest.mock('@/sync/sync-provider', () => ({
   useSync: () => ({ state: { status: mockNow.status } }),

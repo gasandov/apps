@@ -443,6 +443,8 @@ describe('the photos that a recipe had', () => {
     await pass(0);
     expect(own(id)).toBe(uriOf(old));
     expect(photos.replacedOf(id).map((photo) => photo.id)).toEqual([now]);
+    photos.preview(now);
+    await pass(0);
     expect(recoverPhoto(store, now, SPACE, Date.now())).toBe(true);
     expect(shown(id)).toBe(uriOf(now));
   });
