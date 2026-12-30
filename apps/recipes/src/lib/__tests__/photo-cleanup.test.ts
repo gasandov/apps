@@ -56,6 +56,21 @@ describe('updateRecipeAndPhoto', () => {
       store.getCell('recipePhotos', B ?? '', 'replacedAt'),
     ];
 
+    it('never deletes one that waits to go up and that the person was not seeing', () => {
+      for (const picked of ['', 'photo:new']) {
+        const { store, id, removed, save } = setUp(`photo:${A}`);
+        addRow(store, id, B);
+        save(picked, `photo:${B}`);
+        expect(removed).toEqual([]);
+        expect(store.getRow('photosWaiting', A ?? '')).toMatchObject({ recipeId: id });
+      }
+      // Without a space, the one that they saw goes as always.
+      const { store, removed, save } = setUp(`photo:${A}`);
+      save('', `photo:${A}`);
+      expect(removed).toEqual([`photo:${A}`]);
+      expect(store.getRowIds('photosWaiting')).toEqual([]);
+    });
+
     it('leaves one that the person did not touch as it is, whatever is in `photoUri`', () => {
       for (const own of ['', `photo:${A}`, 'photo:only-here']) {
         const { store, id, removed, save } = setUp(own);

@@ -31,8 +31,8 @@ const WAITS: Readonly<
   offline: { photo: SOON, all: PAUSES },
   unavailable: { photo: SOON, all: PAUSES },
   old_server: { all: [DAY] },
-  // The device is full, and each try is a download that counts.
-  not_saved: { all: [6 * HOUR] },
+  // The device may be full, and each try is a download that counts.
+  not_saved: { all: [10 * MINUTE, HOUR] },
 };
 
 /** So that not all devices ask again in the first second of the day. */
@@ -259,6 +259,8 @@ export function createDownloads({
         failed.set(keyOf(file), { ...failure, until: 0 });
       }
     },
+    /** Whether there is a connection and nothing stops all of them. */
+    canStart: () => source !== undefined && !isPaused(),
     /** Whether it is on its way or about to be. */
     isComing(file: PhotoFile): boolean {
       const key = keyOf(file);

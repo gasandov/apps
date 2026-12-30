@@ -1,13 +1,15 @@
 import { createContext, useContext, useEffect, useSyncExternalStore } from 'react';
 
-import type { CloudPhotos, PhotoDetail } from '@/lib/cloud-photos/cloud-photos';
+import type { CloudPhotos, MissingState, PhotoDetail } from '@/lib/cloud-photos/cloud-photos';
 
 /** Filled by CloudPhotosProvider. Without it, each recipe shows only its own `photoUri`. */
 export const CloudPhotosContext = createContext<CloudPhotos | undefined>(undefined);
 
 const noWatch = () => () => undefined;
 
-function useCloudPhotos<Value extends string>(read: (photos?: CloudPhotos) => Value): Value {
+function useCloudPhotos<Value extends string | number>(
+  read: (photos?: CloudPhotos) => Value,
+): Value {
   const photos = useContext(CloudPhotosContext);
   const readNow = () => read(photos);
   return useSyncExternalStore(photos?.watch ?? noWatch, readNow, readNow);
@@ -27,5 +29,17 @@ export function useOpenPhoto(
   return {
     uri: useShownPhoto(recipeId, photoUri),
     detail: useCloudPhotos((all) => all?.detailOf(recipeId, photoUri) ?? 'full'),
+  };
+}
+
+/** The full photos of the space that this device lacks. Brings them all while `isAsked`. */
+export function useMissingPhotos(
+  isAsked = false,
+): Readonly<{ count: number; state: MissingState }> {
+  const photos = useContext(CloudPhotosContext);
+  useEffect(() => (isAsked ? photos?.bringMissing() : undefined), [photos, isAsked]);
+  return {
+    count: useCloudPhotos((all) => all?.countMissing() ?? 0),
+    state: useCloudPhotos((all) => all?.missingState() ?? 'stuck'),
   };
 }

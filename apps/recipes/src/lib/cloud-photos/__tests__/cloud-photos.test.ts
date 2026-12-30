@@ -330,3 +330,61 @@ it('copes with 900 photos, a few minutes at most', async () => {
   await pass(3 * 60_000);
   expect([files.size, asked.length]).toEqual([900, 900]);
 });
+
+describe('the full photos that are missing', () => {
+  it('are counted, and come all when asked, also those of recently deleted recipes', async () => {
+    const { store, photos, files, connect, add, arrive, own } = setup();
+    const ids = Array.from({ length: 5 }, () => add());
+    const photoIds = ids.map((id) => arrive(id));
+    moveToRecentlyDeleted(store, ids[4] ?? '');
+    await pass(0);
+    expect([photos.countMissing(), photos.missingState()]).toEqual([5, 'stuck']);
+    connect();
+    await pass(0);
+    expect([photos.countMissing(), photos.missingState()]).toEqual([5, 'ready']);
+    const stop = photos.bringMissing();
+    expect(photos.missingState()).toBe('coming');
+    await pass(0);
+    expect(photos.countMissing()).toBe(0);
+    expect(photoIds.every((photoId) => files.has(`${photoId} full`))).toBe(true);
+    // In `photoUri`, so a backup has them, also after leaving.
+    expect(ids.map(own)).toEqual(photoIds.map(uriOf));
+    stop();
+  });
+
+  it('stop coming when the question closes, and say so if they can not come', async () => {
+    const { photos, asked, state, connect, add, arrive } = setup();
+    for (let count = 0; count < 9; count++) arrive(add());
+    connect();
+    await pass(0);
+    state.answer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return { bytes: BYTES };
+    };
+    const stop = photos.bringMissing();
+    await pass(0);
+    stop();
+    await pass(60_000);
+    expect(asked.filter((name) => name.endsWith('full'))).toHaveLength(3);
+    expect(photos.countMissing()).toBe(6);
+    state.answer = async () => ({ error: 'daily_limit' });
+    photos.bringMissing();
+    await pass(0);
+    expect(photos.missingState()).toBe('stuck');
+  });
+});
+
+it('tells once of a change of many recipes', async () => {
+  const { store, photos, add, arrive } = setup();
+  const ids = Array.from({ length: 50 }, () => add());
+  arrive(ids[0] ?? '');
+  await pass(0);
+  const watcher = jest.fn();
+  photos.watch(watcher);
+  store.transaction(() => {
+    ids.forEach((id) =>
+      store.setPartialRow('recipes', id, { photoUri: 'photo:x', photoPickedAt: 5 }),
+    );
+  });
+  expect(watcher).toHaveBeenCalledTimes(1);
+});

@@ -1,7 +1,7 @@
 import type { AppStore } from '@/store/create-store';
 import type { DeviceStorage } from '@/store/device-storage';
 import { photoCells } from '@/store/photo-places';
-import { removePhotos } from '@/store/recipe-photos';
+import { rememberUnsent, removePhotos } from '@/store/recipe-photos';
 import { isPhotoUsed, type RecipeInput, updateRecipe } from '@/store/recipes';
 
 import { photoIdOf, photoToDelete } from './photo-files';
@@ -36,6 +36,8 @@ type EditOptions = Readonly<{
   shownPhoto?: string;
   /** The server's clock, for a photo of the cloud that the person takes away. */
   now?: () => number;
+  /** The space of this device, if it is in one. */
+  spaceId?: string;
 }>;
 
 /**
@@ -49,18 +51,20 @@ export function updateRecipeAndPhoto(
   store: AppStore,
   recipeId: string,
   input: RecipeInput,
-  { removePhoto, shownPhoto = '', now = Date.now }: EditOptions,
+  { removePhoto, shownPhoto = '', now = Date.now, spaceId }: EditOptions,
 ): void {
   const previous = store.getCell('recipes', recipeId, 'photoUri') ?? '';
   const picked = input.photoUri ?? '';
   const isOfCloud = isCloudPhoto(store, shownPhoto) || isCloudPhoto(store, previous);
   const photoUri = isOfCloud && picked === shownPhoto ? previous : picked;
-  updateRecipe(store, recipeId, { ...input, photoUri });
+  rememberUnsent(store, recipeId, { spaceId, shownUri: shownPhoto, now: now() }, () => {
+    updateRecipe(store, recipeId, { ...input, photoUri });
+  });
   if (picked === '' && shownPhoto !== '') {
     removePhotos(store, recipeId, now());
   }
   const replaced = photoToDelete(previous, photoUri);
-  if (replaced !== undefined) {
+  if (replaced !== undefined && !isPhotoUsed(store, replaced)) {
     removePhoto(replaced);
   }
 }

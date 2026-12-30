@@ -70,6 +70,12 @@ export function createAppStore(uniqueId?: string, getNow?: () => number) {
       photoPlaces: {
         space: { type: 'string', default: '' },
       },
+      // Photos of this device that were replaced before they went up, by their id. It never syncs.
+      photosWaiting: {
+        recipeId: { type: 'string', default: '' },
+        photoUri: { type: 'string', default: '' },
+        pickedAt: { type: 'number', default: 0 },
+      },
       ingredients: {
         name: { type: 'string', default: '' },
         storeSection: { type: 'string', default: '' },

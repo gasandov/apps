@@ -31,6 +31,9 @@ export type DevicePhotos = PhotoKeeper &
  */
 export type PhotoDetail = PhotoSize | 'loading' | 'later';
 
+/** How it goes with the full photos that this device lacks. `stuck`: none can come now. */
+export type MissingState = 'ready' | 'coming' | 'stuck';
+
 export type CloudPhotosOptions = Readonly<{
   store: AppStore;
   whenSaved: DeviceStorage['whenSaved'];
@@ -59,6 +62,10 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
   let isListing = false;
   let known: ReadonlyMap<string, CloudPhotoOfRecipe> | undefined;
   let isLookPending = false;
+  /** Rows or `photoUri` changed in the transaction that is ending. */
+  let isDirty = false;
+  /** How many asked for all the full photos. */
+  let bringing = 0;
 
   const recipes = () => (known ??= photosToShow(store, spaceId));
   const has = (photoId: string, size: PhotoSize) => kept?.[size].has(photoId) === true;
@@ -96,7 +103,9 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
         const photoId = wantedOf(photo);
         return photoId === undefined ? [] : [{ recipeId, photoId, isOpen: opened.has(recipeId) }];
       })
-      .filter(({ photoId, isOpen }) => !(isOpen ? has(photoId, 'full') : hasAny(photoId)));
+      .filter(
+        ({ photoId, isOpen }) => !(isOpen || bringing > 0 ? has(photoId, 'full') : hasAny(photoId)),
+      );
     const urgency = ({ recipeId, isOpen }: (typeof lacking)[number]) =>
       isOpen ? 0 : hasRecipe(store, recipeId) ? 1 : 2;
     return lacking
@@ -122,6 +131,22 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
   function tell() {
     [...watchers].forEach((watcher) => watcher());
   }
+
+  /** The full photos of the space that this device doesn't have, also of recently deleted recipes. */
+  function missing(): PhotoFile[] {
+    return kept === undefined
+      ? []
+      : [...recipes().values()].flatMap((photo) => {
+          const photoId = wantedOf(photo);
+          return photoId === undefined || has(photoId, 'full') ? [] : [{ photoId, size: 'full' }];
+        });
+  }
+
+  /** A transaction may change hundreds of cells, and each look goes through all the rows. */
+  const noteChange = () => {
+    known = undefined;
+    isDirty = true;
+  };
 
   /** After a change of the rows, or of the space. */
   function changed() {
@@ -253,19 +278,25 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
     /** Follows the recipes, until the function that it returns is called. */
     start(): () => void {
       const listeners = [
-        store.addTableListener('recipePhotos', changed),
-        store.addTableListener('photoPlaces', changed),
-        store.addRowIdsListener('recipes', changed),
+        store.addTableListener('recipePhotos', noteChange),
+        store.addTableListener('photoPlaces', noteChange),
+        store.addRowIdsListener('recipes', noteChange),
         store.addCellListener(
           'recipes',
           null,
           'photoUri',
           (_store, _table, _id, _cell, after, before) => {
             noteOwn(before, after);
-            changed();
+            noteChange();
           },
         ),
-        store.addCellListener('recipes', null, 'photoPickedAt', changed),
+        store.addCellListener('recipes', null, 'photoPickedAt', noteChange),
+        store.addDidFinishTransactionListener(() => {
+          if (isDirty) {
+            isDirty = false;
+            changed();
+          }
+        }),
       ];
       changed();
       return () => listeners.forEach((listener) => store.delListener(listener));
@@ -288,6 +319,28 @@ export function createCloudPhotos({ store, whenSaved, device, timing }: CloudPho
         void list().then(removeThoseOver);
       }
       return disconnect;
+    },
+    /** How many full photos of the space aren't on this device. */
+    countMissing: () => missing().length,
+    missingState(): MissingState {
+      const isComing = bringing > 0 && missing().some((file) => downloads.isComing(file));
+      if (isComing) {
+        return 'coming';
+      }
+      return bringing === 0 && downloads.canStart() ? 'ready' : 'stuck';
+    },
+    /** Brings them all, until the function that it returns is called. */
+    bringMissing(): () => void {
+      bringing++;
+      missing().forEach(({ photoId }) => {
+        downloads.askAgain({ photoId, size: 'thumbnail' });
+        downloads.askAgain({ photoId, size: 'full' });
+      });
+      refresh();
+      return () => {
+        bringing--;
+        refresh();
+      };
     },
     /** Someone looks at a recipe, so its full photo is wanted. Returns how to say that it closed. */
     open(recipeId: string): () => void {
