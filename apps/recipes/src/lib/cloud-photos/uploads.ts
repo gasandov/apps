@@ -9,8 +9,8 @@ import { DAY, HOUR, MINUTE, untilNextDay } from './waits';
 const RETRIES = [MINUTE, 5 * MINUTE, 30 * MINUTE, 2 * HOUR, 6 * HOUR] as const;
 /** So many refused in a row, and the trouble may not be in the photos. */
 const REFUSED_IN_A_ROW = 3;
-/** Less than what each of them waits, so that others go first then. */
-const REFUSED_PAUSE_MS = 6 * HOUR;
+const waitAfter = (failures: number): number =>
+  RETRIES[Math.min(failures, RETRIES.length) - 1] ?? DAY;
 /** How often it looks again whether a photo fits, which goes through the whole space. */
 const PHOTOS_PER_WEIGHING = 10;
 
@@ -72,8 +72,10 @@ export function createUploads({
   const waiting = new Map<string, number>();
   /** Those whose files aren't here, by their id: there is nothing to send. */
   const lost = new Set<string>();
-  /** In a row. Only one that goes up starts again, so each try after that pauses too. */
+  /** In a row. Only one that goes up starts again, so each try after that pauses too, and for longer. */
   let refusals = 0;
+  /** Those that the server refused, by their id: the others go first. */
+  const refused = new Set<string>();
   let sentSinceWeighing = 0;
   let cancelTimer: (() => void) | undefined;
 
@@ -141,8 +143,9 @@ export function createUploads({
         return;
       case 'refused':
         waiting.set(photoId, now() + DAY);
+        refused.add(photoId);
         if (++refusals >= REFUSED_IN_A_ROW) {
-          pauseFor(REFUSED_PAUSE_MS);
+          pauseFor(waitAfter(refusals - REFUSED_IN_A_ROW + 1));
         }
         return;
       case 'no_file':
@@ -150,7 +153,7 @@ export function createUploads({
         return;
       case 'unavailable': {
         const failures = pause.failures + 1;
-        pauseFor(RETRIES[Math.min(failures, RETRIES.length) - 1] ?? DAY, failures);
+        pauseFor(waitAfter(failures), failures);
         // Another one goes first next time, in case the trouble is this one.
         waiting.set(photoId, pause.until + MINUTE);
       }
@@ -191,7 +194,8 @@ export function createUploads({
       comeBackAt(pause.until);
       return;
     }
-    const next = photos.find(({ photoId }) => (waiting.get(photoId) ?? 0) <= time);
+    const due = photos.filter(({ photoId }) => (waiting.get(photoId) ?? 0) <= time);
+    const next = due.find(({ photoId }) => !refused.has(photoId)) ?? due[0];
     if (next === undefined) {
       comeBackAt(Math.min(...photos.map(({ photoId }) => waiting.get(photoId) ?? time)));
     } else if (hasRoom(target)) {
@@ -227,6 +231,7 @@ export function createUploads({
       pause = { until: 0, failures: 0 };
       sentSinceWeighing = 0;
       refusals = 0;
+      refused.clear();
       lost.clear();
       waiting.clear();
       setFull(false);
